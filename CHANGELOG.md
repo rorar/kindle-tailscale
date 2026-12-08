@@ -4,7 +4,9 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - unreleased
+## [0.1.2] - 2026-12-09
+
+First release. Versions 0.1.0 and 0.1.1 were test builds on a Kindle Paperwhite 4.
 
 ### Added
 
@@ -17,3 +19,8 @@ All notable changes to this project are listed here. The format follows
 - Optional autostart with a kill switch file.
 - Settings file with validation.
 - Documentation in German and English for 8 groups of readers.
+
+### Fixed during device tests
+
+- busybox `pgrep -x` and `pkill -x` do not find tailscaled on the Kindle. Start and stop now use `pidof`.
+- Start waits until a stopping tailscaled frees the proxy port.

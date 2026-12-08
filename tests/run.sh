@@ -29,7 +29,7 @@ setup() {
     export PATH
 
     # Kindle tools: record calls, change nothing.
-    for t in modprobe mknod iptables pkill killall pgrep lipc-set-prop mntroot; do
+    for t in modprobe mknod iptables pidof lipc-set-prop mntroot; do
         printf '#!/bin/sh\necho "%s $*" >>"$STUB/calls"\nexit 1\n' "$t" >"$R/stubs/$t"
     done
     printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"

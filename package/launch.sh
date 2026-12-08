@@ -54,17 +54,19 @@ kill_daemon() {
         kill -9 "$_p" 2>/dev/null
     fi
     # Older Tailscale setups on the Kindle start their own tailscaled with
-    # the same proxy port. Only one tailscaled can run.
-    if command -v pkill >/dev/null 2>&1; then
-        sys pkill -x tailscaled 2>/dev/null
-    else
-        sys killall tailscaled 2>/dev/null
-    fi
+    # the same proxy port. Only one tailscaled can run. busybox "pgrep -x"
+    # and "pkill -x" do not match on the Kindle, "pidof" does.
+    for _p in $(sys pidof tailscaled 2>/dev/null); do
+        kill "$_p" 2>/dev/null
+    done
     # A stopping tailscaled holds the proxy port for a few seconds.
     _n=0
-    while sys pgrep -x tailscaled >/dev/null 2>&1 && [ "$_n" -lt 10 ]; do
+    while [ -n "$(sys pidof tailscaled 2>/dev/null)" ] && [ "$_n" -lt 10 ]; do
         sleep 1
         _n=$((_n + 1))
+    done
+    for _p in $(sys pidof tailscaled 2>/dev/null); do
+        kill -9 "$_p" 2>/dev/null
     done
     sleep 1
     rm -f "$RUN_DIR/tailscaled.pid" "$SOCKET"
