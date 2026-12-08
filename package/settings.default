@@ -1,0 +1,33 @@
+# kindle-tailscale settings.
+# One setting per line: name=value. Lines that start with # are ignored.
+# Changes take effect at the next "Tailscale Start".
+
+# Device name in your tailnet. Letters, digits and "-". Default: kindle
+hostname=kindle
+
+# Network mode. userspace works on every Kindle. tun needs TUN support in
+# the kernel and falls back to userspace if it fails. Default: userspace
+mode=userspace
+
+# Local proxy for KOReader and other apps. SOCKS5 and HTTP share this port.
+# In KOReader: Settings > Network > HTTP proxy. Default: 127.0.0.1:1055
+proxy=127.0.0.1:1055
+
+# Tailscale SSH: lets devices in your tailnet open a root shell on this
+# Kindle, if your tailnet policy allows it. on or off. Default: off
+ssh=off
+
+# Folder for files received with Taildrop. Must be below /mnt/us.
+# Default: /mnt/us/documents
+taildrop_dir=/mnt/us/documents
+
+# on: tailscaled sends no logs to Tailscale. Tailscale support then cannot
+# help with problems. on or off. Default: off
+no_logs=off
+
+# Language of screen messages: en or de. Default: en
+lang=en
+
+# Extra flags for "tailscale up", on one line. Example: --accept-routes
+# Default: empty
+extra_up_args=

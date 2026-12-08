@@ -1,0 +1,304 @@
+#!/bin/sh
+# tests/run.sh - tests for kindle-tailscale.
+#
+# Runs with any POSIX sh: "sh tests/run.sh". It also runs on a Kindle with
+# busybox ash. Every test uses its own KT_ROOT, a temporary folder that
+# stands in for the Kindle file system. Stub programs replace tailscale,
+# tailscaled and the Kindle tools, so no test touches the real system.
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
+PASS=0
+FAIL=0
+TMP_BASE=${TMPDIR:-/tmp}/kts-test.$$
+
+ok() { PASS=$((PASS + 1)); echo "ok   - $1"; }
+not_ok() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
+check() { if eval "$2"; then ok "$1"; else not_ok "$1"; fi; }
+
+# setup builds a fresh fake Kindle and exports the stub environment.
+setup() {
+    R=$TMP_BASE/$1
+    rm -rf "$R"
+    mkdir -p "$R/pkg" "$R/stubs" "$R/stubstate" "$R/mnt/us/documents" \
+        "$R/var/local" "$R/tmp" "$R/etc/upstart" "$R/var/run"
+    cp -R "$REPO/package/." "$R/pkg/"
+    export KT_ROOT="$R" PKG_DIR="$R/pkg" STUB="$R/stubstate"
+    export STUB_KERNEL=4.1.15-lab126
+    PATH="$R/stubs:$ORIG_PATH"
+    export PATH
+
+    # Kindle tools: record calls, change nothing.
+    for t in modprobe mknod iptables pkill killall lipc-set-prop mntroot; do
+        printf '#!/bin/sh\necho "%s $*" >>"$STUB/calls"\nexit 1\n' "$t" >"$R/stubs/$t"
+    done
+    printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"
+    printf '#!/bin/sh\necho "lipc-set-prop $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/lipc-set-prop"
+    printf '#!/bin/sh\n[ "$1" = -r ] && echo "$STUB_KERNEL" || echo Linux\n' >"$R/stubs/uname"
+    printf '#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use%% Mounted"\necho "fsp 6000000 100 ${STUB_FREE_KB:-5000000} 1%% /mnt/us"\n' >"$R/stubs/df"
+    # Network: fail unless a fixture exists.
+    cat >"$R/stubs/curl" <<'EOF'
+#!/bin/sh
+out=""; url=""
+while [ $# -gt 0 ]; do
+    case "$1" in -o) out=$2; shift ;; -*) ;; *) url=$1 ;; esac
+    shift
+done
+echo "curl $url" >>"$STUB/calls"
+f="$STUB/net/$(echo "$url" | sed 's|.*/||')"
+[ -f "$f" ] || exit 22
+cp "$f" "$out"
+EOF
+    chmod 755 "$R/stubs/"*
+}
+
+# make_ts_stubs DIR VERSION writes fake tailscale and tailscaled to DIR.
+make_ts_stubs() {
+    mkdir -p "$1"
+    cat >"$1/tailscale" <<EOF
+#!/bin/sh
+case "\$1" in --socket=*) shift ;; esac
+case "\$1" in
+    version) echo "$2"; echo "  tailscale commit: test" ;;
+    status)
+        [ -f "\$STUB/daemon" ] || exit 1
+        echo "{\"BackendState\": \"\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)\"}" ;;
+    ip) echo 100.64.0.1 ;;
+    up)
+        shift
+        echo "\$*" >"\$STUB/up_args"
+        case "\$*" in *--auth-key=file:*)
+            all="\$*"; k=\${all##*--auth-key=file:}; k=\${k%% *}
+            cat "\$k" >"\$STUB/key_seen" ;;
+        esac
+        if [ -f "\$STUB/up_prints_url" ]; then
+            echo "To authenticate, visit:"
+            echo "	https://login.tailscale.com/a/0123456789abcdef"
+            sleep 30
+            exit 1
+        fi
+        [ -f "\$STUB/up_fails" ] && exit 1
+        echo Running >"\$STUB/state" ;;
+    file) shift; echo "file \$*" >>"\$STUB/calls" ;;
+esac
+EOF
+    cat >"$1/tailscaled" <<'EOF'
+#!/bin/sh
+case "$1" in -cleanup) exit 0 ;; esac
+echo "$*" >"$STUB/daemon_args"
+touch "$STUB/daemon"
+trap 'rm -f "$STUB/daemon"; exit 0' TERM INT
+while :; do sleep 1; done
+EOF
+    chmod 755 "$1/tailscale" "$1/tailscaled"
+}
+
+# make_tgz VERSION writes a Tailscale-like archive and prints its path.
+make_tgz() {
+    _d=$TMP_BASE/tgz-$1
+    rm -rf "$_d"
+    make_ts_stubs "$_d/tailscale_$1_arm" "$1"
+    tar -czf "$_d.tgz" -C "$_d" "tailscale_$1_arm"
+    echo "$_d.tgz"
+}
+
+sha() { sha256sum "$1" 2>/dev/null | awk '{print $1}' || busybox sha256sum "$1" | awk '{print $1}'; }
+
+# shellcheck source=/dev/null
+lib() { ( . "$PKG_DIR/lib.sh"; "$@" ); }
+
+ORIG_PATH=$PATH
+PIN=$(sed -n 's/^version=//p' "$REPO/package/tailscale.version")
+mkdir -p "$TMP_BASE"
+
+# ---------------------------------------------------------------- lib
+
+setup lib
+for k in 2.6.31 3.0.35-lab126 3.1.10; do
+    STUB_KERNEL=$k; export STUB_KERNEL
+    check "kernel $k is too old" "! lib kernel_ok"
+done
+for k in 3.2.0 4.1.15-lab126 5.10.0; do
+    STUB_KERNEL=$k; export STUB_KERNEL
+    check "kernel $k is new enough" "lib kernel_ok"
+done
+STUB_KERNEL=4.1.15-lab126
+
+printf '\357\273\277# test\r\nhostname = reader-1 \r\nssh=on\r\nhostname=reader-2\r\n' >"$R/mnt/us/kindle-tailscale/settings.txt" 2>/dev/null ||
+    { mkdir -p "$R/mnt/us/kindle-tailscale"; printf '\357\273\277# test\r\nhostname = reader-1 \r\nssh=on\r\nhostname=reader-2\r\n' >"$R/mnt/us/kindle-tailscale/settings.txt"; }
+check "setting reads last value, strips CR, BOM and spaces" '[ "$(lib setting hostname x)" = reader-2 ]'
+check "setting falls back to default" '[ "$(lib setting proxy 127.0.0.1:1055)" = 127.0.0.1:1055 ]'
+check "get returns validated value" '[ "$(lib get ssh)" = on ]'
+for bad in 'a;b' '-x' 'a b' ''; do
+    check "hostname '$bad' is rejected" "! lib valid_setting hostname '$bad'"
+done
+check "extra_up_args with command substitution is rejected" "! lib valid_setting extra_up_args '\$(reboot)'"
+check "extra_up_args with flags is accepted" "lib valid_setting extra_up_args '--accept-routes --exit-node=100.64.0.2'"
+check "proxy outside localhost is rejected" "! lib valid_setting proxy 0.0.0.0:1055"
+check "taildrop_dir outside /mnt/us is rejected" "! lib valid_setting taildrop_dir /etc"
+check "taildrop_dir with .. is rejected" "! lib valid_setting taildrop_dir /mnt/us/../etc"
+echo 'hostname=bad;name' >"$R/mnt/us/kindle-tailscale/settings.txt"
+check "invalid hostname falls back to default" '[ "$(lib get hostname)" = kindle ]'
+check "check_settings reports the invalid value" 'lib check_settings | grep -q hostname'
+
+check "run_limited stops a slow command" '! lib run_limited 1 sleep 20'
+check "run_limited passes the exit code" 'lib run_limited 5 true'
+
+mkdir -p "$R/tmp/kindle-tailscale"
+dd if=/dev/zero of="$R/tmp/kindle-tailscale/big.log" bs=1024 count=70 2>/dev/null
+lib roll_log "$R/tmp/kindle-tailscale/big.log"
+check "roll_log empties a log above 64 KB" '[ ! -s "$R/tmp/kindle-tailscale/big.log" ]'
+
+# ---------------------------------------------------------------- install
+
+setup install_offline_fail
+sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
+check "install ends with 0 when the download fails" '[ $? -eq 0 ]'
+check "install seeds settings.txt" '[ -f "$R/mnt/us/kindle-tailscale/settings.txt" ]'
+check "install copies all scriptlets" '[ "$(ls "$R/mnt/us/documents" | grep -c "^kts-.*\.sh$")" -eq 7 ]'
+check "install points to Tailscale Update" 'grep -q "Tailscale Update" "$R/out"'
+
+setup install_old_kernel
+STUB_KERNEL=2.6.31; export STUB_KERNEL
+sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
+check "install ends with 0 on an old kernel" '[ $? -eq 0 ]'
+check "install explains the old kernel" 'grep -q "3.2" "$R/out"'
+check "install does not download on an old kernel" '! grep -q curl "$STUB/calls" 2>/dev/null'
+STUB_KERNEL=4.1.15-lab126; export STUB_KERNEL
+
+setup install_adopt
+make_ts_stubs "$R/mnt/us/extensions/tailscale/bin" "$PIN"
+sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
+check "install adopts programs of the pinned version" '[ -x "$R/mnt/us/kindle-tailscale/bin/tailscaled" ]'
+check "adopting needs no download" '! grep -q curl "$STUB/calls" 2>/dev/null'
+
+setup install_tgz_good
+TGZ=$(make_tgz "$PIN")
+printf 'version=%s\nsha256_arm=%s\n' "$PIN" "$(sha "$TGZ")" >"$PKG_DIR/tailscale.version"
+mkdir -p "$STUB/net"
+cp "$TGZ" "$STUB/net/tailscale_${PIN}_arm.tgz"
+sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
+check "install downloads and checks the pinned archive" '[ "$("$R/mnt/us/kindle-tailscale/bin/tailscale" version | head -n 1)" = "$PIN" ]'
+check "download leaves no temporary files" '[ ! -e "$R/mnt/us/kindle-tailscale/.download.tgz" ] && [ ! -e "$R/mnt/us/kindle-tailscale/.staging" ]'
+
+setup install_tgz_bad
+TGZ=$(make_tgz "$PIN")
+printf 'version=%s\nsha256_arm=%s\n' "$PIN" "0000000000000000000000000000000000000000000000000000000000000000" >"$PKG_DIR/tailscale.version"
+cp "$TGZ" "$R/mnt/us/kindle-tailscale/tailscale_${PIN}_arm.tgz" 2>/dev/null ||
+    { mkdir -p "$R/mnt/us/kindle-tailscale"; cp "$TGZ" "$R/mnt/us/kindle-tailscale/tailscale_${PIN}_arm.tgz"; }
+sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
+check "install ends with 0 on a wrong checksum" '[ $? -eq 0 ]'
+check "a wrong checksum installs nothing" '[ ! -e "$R/mnt/us/kindle-tailscale/bin/tailscale" ]'
+check "a wrong checksum is reported" 'grep -qi "checksum" "$R/out"'
+
+# ---------------------------------------------------------------- start
+
+setup start_key
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+cp "$PKG_DIR/settings.default" "$R/mnt/us/kindle-tailscale/settings.txt"
+printf '\357\273\277tskey-auth-TEST123\r\n' >"$R/mnt/us/kindle-tailscale/auth.key"
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "start connects" 'grep -q "Running" "$R/out"'
+check "start moves the key away from USB storage" '[ ! -e "$R/mnt/us/kindle-tailscale/auth.key" ]'
+check "the key reaches tailscale up without BOM and CR" '[ "$(cat "$STUB/key_seen")" = tskey-auth-TEST123 ]'
+check "the key is deleted after the login" '[ ! -e "$R/var/local/tailscale/auth.key" ]'
+check "the state folder is private" '[ "$(ls -ld "$R/var/local/tailscale" | cut -c1-10)" = drwx------ ]'
+check "tailscaled runs in userspace mode with the proxy" 'grep -q -- "-tun userspace-networking" "$STUB/daemon_args" && grep -q -- "--socks5-server=127.0.0.1:1055" "$STUB/daemon_args" && grep -q -- "--outbound-http-proxy-listen=127.0.0.1:1055" "$STUB/daemon_args"'
+check "SSH is off by default" 'grep -q -- "--ssh=false" "$STUB/up_args"'
+check "the hostname comes from the settings" 'grep -q -- "--hostname=kindle" "$STUB/up_args"'
+check "logs are in tmpfs, not in /var/local" '[ -f "$R/tmp/kindle-tailscale/tailscaled.log" ] && [ ! -e "$R/var/local/tailscale/tailscaled.log" ]'
+
+sh "$PKG_DIR/launch.sh" status >"$R/out" 2>&1
+check "status shows the address" 'grep -q "100.64.0.1" "$R/out"'
+check "status shows autostart off" 'grep -q "Autostart: off" "$R/out"'
+
+sh "$PKG_DIR/launch.sh" stop >"$R/out" 2>&1
+sleep 1
+check "stop ends tailscaled" '[ ! -e "$STUB/daemon" ]'
+check "stop does not run tailscale down" '! grep -q " down" "$STUB/calls" 2>/dev/null'
+
+setup start_login_url
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+touch "$STUB/up_prints_url"
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "without a key, start shows the login link" 'grep -q "https://login.tailscale.com/a/0123456789abcdef" "$R/out"'
+check "the login link is saved" 'grep -q "login.tailscale.com" "$R/mnt/us/kindle-tailscale/login-url.txt"'
+echo Running >"$STUB/state"
+sh "$PKG_DIR/launch.sh" status >/dev/null 2>&1
+check "status deletes the login link once connected" '[ ! -e "$R/mnt/us/kindle-tailscale/login-url.txt" ]'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+setup start_de
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+printf 'lang=de\nssh=on\nhostname=leser\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+echo Running >"$STUB/state"
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "German messages" 'grep -q "Starte Tailscale" "$R/out"'
+check "ssh=on adds --ssh" 'grep -q -- " --ssh" "$STUB/up_args" && ! grep -q -- "--ssh=false" "$STUB/up_args"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+setup start_tun_fallback
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+printf 'mode=tun\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+echo Running >"$STUB/state"
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "mode=tun without TUN falls back to userspace" 'grep -q "userspace" "$R/out" && grep -q -- "-tun userspace-networking" "$STUB/daemon_args"'
+check "TUN fallback opens no firewall rule" '! grep -q "iptables -I" "$STUB/calls"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+setup start_no_binaries
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "start without programs points to Tailscale Update" 'grep -q "Tailscale Update" "$R/out"'
+
+# ---------------------------------------------------------------- autostart
+
+setup autostart
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+sh "$PKG_DIR/launch.sh" autostart-on >"$R/out" 2>&1
+# shellcheck disable=SC2034 # used inside check strings
+JOB=$R/etc/upstart/kindle-tailscale.conf
+check "autostart-on writes the job" '[ -f "$JOB" ]'
+check "the job starts on framework_ready" 'grep -q "^start on framework_ready" "$JOB"'
+check "the job has no respawn" '! grep -q respawn "$JOB"'
+check "the job honours the kill switch" 'grep -q NO_AUTOSTART "$JOB"'
+check "the root file system is set back to read-only" '[ "$(grep mntroot "$STUB/calls" | tail -n 1)" = "mntroot ro" ]'
+
+: >"$STUB/calls"
+sh "$PKG_DIR/uninstall.sh" upgrade >/dev/null 2>&1
+check "an upgrade keeps the job" '[ -f "$JOB" ]'
+check "an upgrade keeps the programs" '[ -f "$R/mnt/us/kindle-tailscale/bin/tailscaled" ]'
+check "an upgrade does not touch the root file system" '! grep -q mntroot "$STUB/calls"'
+
+sh "$PKG_DIR/launch.sh" autostart-off >"$R/out" 2>&1
+check "autostart-off removes the job" '[ ! -e "$JOB" ]'
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" autostart-off >"$R/out" 2>&1
+check "autostart-off without a job does not touch the root file system" '! grep -q mntroot "$STUB/calls"'
+
+touch "$R/mnt/us/kindle-tailscale/NO_AUTOSTART"
+sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+check "the kill switch stops autostart-run" '[ ! -e "$STUB/daemon" ]'
+
+# ---------------------------------------------------------------- uninstall
+
+setup uninstall
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+sh "$PKG_DIR/install.sh" >/dev/null 2>&1
+sh "$PKG_DIR/launch.sh" autostart-on >/dev/null 2>&1
+mkdir -p "$R/var/local/tailscale" "$R/mnt/us/documents/kts-start.sh.sdr"
+echo state >"$R/var/local/tailscale/tailscaled.state"
+sh "$PKG_DIR/uninstall.sh" >"$R/out" 2>&1
+check "uninstall ends with 0" '[ $? -eq 0 ]'
+check "uninstall removes the scriptlets and their .sdr folders" '[ -z "$(ls "$R/mnt/us/documents" | grep "^kts-")" ]'
+check "uninstall removes the programs" '[ ! -e "$R/mnt/us/kindle-tailscale/bin" ]'
+check "uninstall removes the autostart job" '[ ! -e "$R/etc/upstart/kindle-tailscale.conf" ]'
+check "uninstall keeps the settings" '[ -f "$R/mnt/us/kindle-tailscale/settings.txt" ]'
+check "uninstall keeps the login state" '[ -f "$R/var/local/tailscale/tailscaled.state" ]'
+check "uninstall asks the Kindle to rescan the library" 'grep -q doFullScan "$STUB/calls"'
+
+# ---------------------------------------------------------------- end
+
+rm -rf "$TMP_BASE"
+echo
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]
