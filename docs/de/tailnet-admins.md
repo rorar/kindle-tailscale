@@ -6,7 +6,7 @@
 ## Empfehlung in Kürze
 
 1. Lege ein Tag `tag:kindle` an.
-2. Melde den Kindle mit einem einmaligen, vorab genehmigten Auth-Key mit diesem Tag an. Oder gib ihm das Tag nach der Anmeldung per Link.
+2. Melde den Kindle mit einem einmaligen, vorab genehmigten Auth-Key mit diesem Tag an. Oder melde ihn per Link an und gib ihm das Tag danach.
 3. Erlaube `tag:kindle` nur die Ports deiner Bücher-Server.
 4. Erlaube SSH auf den Kindle nur deinen Admins, mit `check`.
 
