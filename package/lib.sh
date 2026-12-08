@@ -40,6 +40,21 @@ MIN_KERNEL_MINOR=2
 MIN_FREE_KB=174080 # 170 MB for archive, staging copy and .bak files
 LOG_MAX_BYTES=65536
 
+# ---------------------------------------------------------------- system tools
+
+# sys CMD ARGS... runs a system tool. The tests put stand-ins into
+# $KT_STUBS, because busybox ash runs its own applets (uname, df, mknod ...)
+# before it searches PATH. On the Kindle KT_STUBS is empty.
+sys() {
+    if [ -n "${KT_STUBS:-}" ] && [ -x "$KT_STUBS/$1" ]; then
+        _cmd=$1
+        shift
+        "$KT_STUBS/$_cmd" "$@"
+    else
+        "$@"
+    fi
+}
+
 # ---------------------------------------------------------------- output
 
 # lang reads the language setting. Only "de" and "en" exist.
@@ -170,7 +185,7 @@ roll_log() {
 
 # kernel_ok returns 0 if the kernel is new enough for Go 1.24 (Linux 3.2).
 kernel_ok() {
-    _rel=$(uname -r 2>/dev/null)
+    _rel=$(sys uname -r 2>/dev/null)
     _maj=${_rel%%.*}
     _rest=${_rel#*.}
     _min=${_rest%%[!0-9]*}
@@ -194,7 +209,7 @@ mntus_exec_ok() {
 
 # free_kb DIR prints the free space of DIR in KB.
 free_kb() {
-    df -k "$1" 2>/dev/null | awk 'NR>1 {v=$(NF-2)} END {print v+0}'
+    sys df -k "$1" 2>/dev/null | awk 'NR>1 {v=$(NF-2)} END {print v+0}'
 }
 
 # binaries_ok returns 0 if both Tailscale programs are present and run.
@@ -206,8 +221,8 @@ binaries_ok() {
 # Tailscale.
 require_runtime() {
     if ! kernel_ok; then
-        say "Kernel $(uname -r) is too old. Tailscale needs Linux 3.2 or newer." \
-            "Kernel $(uname -r) ist zu alt. Tailscale braucht Linux 3.2 oder neuer."
+        say "Kernel $(sys uname -r) is too old. Tailscale needs Linux 3.2 or newer." \
+            "Kernel $(sys uname -r) ist zu alt. Tailscale braucht Linux 3.2 oder neuer."
         say "See docs: compatibility" "Siehe Doku: compatibility"
         return 1
     fi
@@ -419,16 +434,16 @@ latest_version() {
 # ---------------------------------------------------------------- root fs
 
 mntroot_rw() {
-    if command -v mntroot >/dev/null 2>&1; then
-        mntroot rw >/dev/null 2>&1
+    if [ -n "${KT_STUBS:-}" ] || command -v mntroot >/dev/null 2>&1; then
+        sys mntroot rw >/dev/null 2>&1
     else
         mount -o remount,rw / >/dev/null 2>&1
     fi
 }
 
 mntroot_ro() {
-    if command -v mntroot >/dev/null 2>&1; then
-        mntroot ro >/dev/null 2>&1
+    if [ -n "${KT_STUBS:-}" ] || command -v mntroot >/dev/null 2>&1; then
+        sys mntroot ro >/dev/null 2>&1
     else
         mount -o remount,ro / >/dev/null 2>&1
     fi
@@ -455,7 +470,7 @@ remove_upstart_job() {
 
 # rescan_library makes the Kindle index new files in documents/.
 rescan_library() {
-    lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true
+    sys lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true
 }
 
 # install_scriptlets copies the scriptlets of this package to documents/.

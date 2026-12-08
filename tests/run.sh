@@ -23,13 +23,13 @@ setup() {
     mkdir -p "$R/pkg" "$R/stubs" "$R/stubstate" "$R/mnt/us/documents" \
         "$R/var/local" "$R/tmp" "$R/etc/upstart" "$R/var/run"
     cp -R "$REPO/package/." "$R/pkg/"
-    export KT_ROOT="$R" PKG_DIR="$R/pkg" STUB="$R/stubstate"
+    export KT_ROOT="$R" PKG_DIR="$R/pkg" STUB="$R/stubstate" KT_STUBS="$R/stubs"
     export STUB_KERNEL=4.1.15-lab126
     PATH="$R/stubs:$ORIG_PATH"
     export PATH
 
     # Kindle tools: record calls, change nothing.
-    for t in modprobe mknod iptables pkill killall lipc-set-prop mntroot; do
+    for t in modprobe mknod iptables pkill killall pgrep lipc-set-prop mntroot; do
         printf '#!/bin/sh\necho "%s $*" >>"$STUB/calls"\nexit 1\n' "$t" >"$R/stubs/$t"
     done
     printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"
@@ -124,8 +124,8 @@ for k in 3.2.0 4.1.15-lab126 5.10.0; do
 done
 STUB_KERNEL=4.1.15-lab126
 
-printf '\357\273\277# test\r\nhostname = reader-1 \r\nssh=on\r\nhostname=reader-2\r\n' >"$R/mnt/us/kindle-tailscale/settings.txt" 2>/dev/null ||
-    { mkdir -p "$R/mnt/us/kindle-tailscale"; printf '\357\273\277# test\r\nhostname = reader-1 \r\nssh=on\r\nhostname=reader-2\r\n' >"$R/mnt/us/kindle-tailscale/settings.txt"; }
+mkdir -p "$R/mnt/us/kindle-tailscale"
+printf '\357\273\277# test\r\nhostname = reader-1 \r\nssh=on\r\nhostname=reader-2\r\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
 check "setting reads last value, strips CR, BOM and spaces" '[ "$(lib setting hostname x)" = reader-2 ]'
 check "setting falls back to default" '[ "$(lib setting proxy 127.0.0.1:1055)" = 127.0.0.1:1055 ]'
 check "get returns validated value" '[ "$(lib get ssh)" = on ]'
@@ -184,8 +184,8 @@ check "download leaves no temporary files" '[ ! -e "$R/mnt/us/kindle-tailscale/.
 setup install_tgz_bad
 TGZ=$(make_tgz "$PIN")
 printf 'version=%s\nsha256_arm=%s\n' "$PIN" "0000000000000000000000000000000000000000000000000000000000000000" >"$PKG_DIR/tailscale.version"
-cp "$TGZ" "$R/mnt/us/kindle-tailscale/tailscale_${PIN}_arm.tgz" 2>/dev/null ||
-    { mkdir -p "$R/mnt/us/kindle-tailscale"; cp "$TGZ" "$R/mnt/us/kindle-tailscale/tailscale_${PIN}_arm.tgz"; }
+mkdir -p "$R/mnt/us/kindle-tailscale"
+cp "$TGZ" "$R/mnt/us/kindle-tailscale/tailscale_${PIN}_arm.tgz"
 sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
 check "install ends with 0 on a wrong checksum" '[ $? -eq 0 ]'
 check "a wrong checksum installs nothing" '[ ! -e "$R/mnt/us/kindle-tailscale/bin/tailscale" ]'

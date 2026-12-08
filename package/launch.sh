@@ -16,10 +16,10 @@ mkdir -p "$RUN_DIR" 2>/dev/null
 # ---------------------------------------------------------------- tun mode
 
 tun_ready() {
-    modprobe tun >/dev/null 2>&1
+    sys modprobe tun >/dev/null 2>&1
     if [ ! -c "$KT_ROOT/dev/net/tun" ]; then
         mkdir -p "$KT_ROOT/dev/net" 2>/dev/null
-        mknod "$KT_ROOT/dev/net/tun" c 10 200 2>/dev/null
+        sys mknod "$KT_ROOT/dev/net/tun" c 10 200 2>/dev/null
     fi
     [ -c "$KT_ROOT/dev/net/tun" ] && [ -r "$KT_ROOT/dev/net/tun" ] && [ -w "$KT_ROOT/dev/net/tun" ]
 }
@@ -27,17 +27,17 @@ tun_ready() {
 # firewall_open adds ACCEPT rules for tailscale0. The Kindle firewall drops
 # incoming traffic by default. The rules live only in memory.
 firewall_open() {
-    command -v iptables >/dev/null 2>&1 || return 0
-    iptables -C INPUT -i tailscale0 -j ACCEPT 2>/dev/null ||
-        iptables -I INPUT -i tailscale0 -j ACCEPT 2>/dev/null
-    iptables -C OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null ||
-        iptables -I OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null
+    [ -n "${KT_STUBS:-}" ] || command -v iptables >/dev/null 2>&1 || return 0
+    sys iptables -C INPUT -i tailscale0 -j ACCEPT 2>/dev/null ||
+        sys iptables -I INPUT -i tailscale0 -j ACCEPT 2>/dev/null
+    sys iptables -C OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null ||
+        sys iptables -I OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null
 }
 
 firewall_close() {
-    command -v iptables >/dev/null 2>&1 || return 0
-    while iptables -D INPUT -i tailscale0 -j ACCEPT 2>/dev/null; do :; done
-    while iptables -D OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null; do :; done
+    [ -n "${KT_STUBS:-}" ] || command -v iptables >/dev/null 2>&1 || return 0
+    while sys iptables -D INPUT -i tailscale0 -j ACCEPT 2>/dev/null; do :; done
+    while sys iptables -D OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null; do :; done
 }
 
 # ---------------------------------------------------------------- daemon
@@ -56,10 +56,16 @@ kill_daemon() {
     # Older Tailscale setups on the Kindle start their own tailscaled with
     # the same proxy port. Only one tailscaled can run.
     if command -v pkill >/dev/null 2>&1; then
-        pkill -x tailscaled 2>/dev/null
+        sys pkill -x tailscaled 2>/dev/null
     else
-        killall tailscaled 2>/dev/null
+        sys killall tailscaled 2>/dev/null
     fi
+    # A stopping tailscaled holds the proxy port for a few seconds.
+    _n=0
+    while sys pgrep -x tailscaled >/dev/null 2>&1 && [ "$_n" -lt 10 ]; do
+        sleep 1
+        _n=$((_n + 1))
+    done
     sleep 1
     rm -f "$RUN_DIR/tailscaled.pid" "$SOCKET"
 }

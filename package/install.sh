@@ -20,8 +20,8 @@ fi
 install_scriptlets
 
 if ! kernel_ok; then
-    say "Note: kernel $(uname -r) is older than 3.2. Tailscale will not run on this Kindle." \
-        "Hinweis: Kernel $(uname -r) ist älter als 3.2. Tailscale läuft auf diesem Kindle nicht."
+    say "Note: kernel $(sys uname -r) is older than 3.2. Tailscale will not run on this Kindle." \
+        "Hinweis: Kernel $(sys uname -r) ist älter als 3.2. Tailscale läuft auf diesem Kindle nicht."
     exit 0
 fi
 
