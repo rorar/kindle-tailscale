@@ -85,7 +85,7 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 | `probe` mit u=Adresse | Ruft eine Adresse über den Proxy auf und liefert den HTTP-Statuscode. Siehe unten. |
 | `done` | Setzt `onboarding` auf `done`. |
 | `quick` mit v=on, v=off oder einer Liste | Setzt `quick_actions` und blendet die Quick Actions ein oder aus. |
-| `set` mit k=lang, k=ssh, k=auto_update oder k=hostname | Setzt `lang`, `ssh`, `auto_update` oder `hostname`. Jeder andere Name bekommt 400. |
+| `set` mit k=lang, k=ssh, k=auto_update, k=hostname, k=expiry_note oder k=mode | Setzt `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note` oder `mode`. Für `mode` sind nur `auto`, `tun` und `userspace` erlaubt. Jeder andere Name oder Wert bekommt 400. |
 
 Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein Wert aus einer Anfrage wird als Befehl ausgeführt. Der Server ist also kein allgemeiner Befehlskanal.
 

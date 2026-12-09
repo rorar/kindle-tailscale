@@ -1,5 +1,5 @@
-/* E-ink: black on white, no animation, large tap targets (at least 100 px,
-   about 8.5 mm at 300 ppi). */
+/* E-ink: black on white, no smooth animation, large tap targets (at least
+   100 px, about 8.5 mm at 300 ppi). */
 body { margin: 0; padding: 16px 36px 24px 36px; font-family: sans-serif; font-size: 34px;
        color: #000; background: #fff; }
 .hidden { display: none; }
@@ -63,7 +63,7 @@ button.seg.wide { width: 220px; }
 .obcheck { font-size: 32px; margin: 10px 0; }
 input.urlin { width: 100%; height: 90px; font-size: 28px; border: 3px solid #000; border-radius: 10px;
               padding: 0 14px; margin: 10px 0; box-sizing: border-box; }
-button.ob { margin: 8px auto; display: block; }
+button.ob { margin: 8px 10px; display: inline-block; padding: 0 28px; }
 #obqr img { margin: 8px auto; }
 img.sicon { width: 44px; height: 44px; vertical-align: middle; margin-right: 14px; }
 button.host { min-width: 230px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
@@ -71,3 +71,17 @@ button.lrow.danger { border-width: 6px; font-weight: bold; text-align: center; }
 .note { border: 4px dashed #000; padding: 12px 18px; margin-bottom: 14px; font-size: 28px; line-height: 38px; }
 .note { position: relative; padding-right: 90px; }
 button.close { position: absolute; right: 8px; top: 8px; width: 72px; height: 72px; font-size: 44px; line-height: 40px; padding: 0; }
+/* Loading screen until the first status: the app icon and 3 dots. app.js
+   changes the class ld1, ld2, ld3 every 600 ms, so the dots appear one after
+   another. Steps instead of a smooth animation, for e-ink. */
+.loading { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: #fff; z-index: 10; }
+.lbox { position: absolute; left: 0; right: 0; top: 50%; margin-top: -200px; text-align: center; }
+img.appicon { display: block; width: 240px; height: 240px; margin: 0 auto 50px auto; }
+.ldots { height: 56px; }
+.ldot { display: inline-block; width: 56px; height: 56px; border-radius: 28px; background: #000;
+        margin: 0 22px; visibility: hidden; }
+.ld1 .d1, .ld2 .d1, .ld2 .d2, .ld3 .d1, .ld3 .d2, .ld3 .d3 { visibility: visible; }
+/* Dialog rows with a name and one line of explanation. */
+button.lrow.two { height: auto; min-height: 110px; padding: 14px 24px; }
+.lsub { display: block; font-size: 24px; font-weight: normal; margin-top: 4px; }
+.dinfo { font-size: 24px; line-height: 32px; margin: 0 0 10px 0; }

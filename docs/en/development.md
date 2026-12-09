@@ -55,14 +55,15 @@ The tests are sorted in groups:
 | KOReader proxy | Refusal while KOReader runs, set and restore of the proxy, other settings stay, backup with time stamp, 5 backups, damaged settings file, OPDS addresses without passwords, KOReader not installed |
 | languages | `lang=auto` with and without a matching language file, placeholders, fallback to the key, `write_i18n_js`, `tests/check-i18n.sh` |
 | quick actions | `quick-on`, `quick-off`, lists such as `start,status`, refused lists, upgrade with hidden quick actions |
-| app server | `app/server.sh`: token, `Host`, `Origin`, method, fixed actions, jobs and 409, quick action lists, `probe`, `done`, `catalogs`, `set` with `hostname`, `cancel` of a Taildrop job |
+| app server | `app/server.sh`: token, `Host`, `Origin`, method, fixed actions, jobs and 409, quick action lists, `probe`, `done`, `catalogs`, `set` with `hostname` and `mode`, `cancel` of a Taildrop job |
 | app launch | `launch.sh app` and `app-watch`: session, port, token, start and end of the server, a newer session stays |
+| app page | `viewState` in `app.js` (loading screen for 10 s, then "no connection"), `app.js` is valid JavaScript, step `mode` in the setup assistant, app icon equals the icon of the library entry, GPL text next to `tun.ko`, legal files in the build, no `kindle:gestures`, no `disabled` |
 
-The groups stale PID file and TUN module and DNS are new in 0.6.0. The suite has 205 tests. Some tests need optional tools. Without them, the suite skips these tests:
+The group app page and the tests of `set` with `mode` are new in 0.7.0. The suite has 225 tests. Some tests need optional tools. Without them, the suite skips these tests:
 
 - without `luajit`: the 15 tests of the KOReader proxy that need KOReader's tools
 - without `python3`: the JSON check of the app server
-- without `node`: the JavaScript check of `i18n.js`
+- without `node`: the JavaScript check of `i18n.js`, the test of `viewState`, and the JavaScript check of `app.js`
 
 The server tests send a complete HTTP request through stdin to `app/server.sh`. They need no network.
 
@@ -113,7 +114,7 @@ sh tools/build.sh
 
 The result is in `dist/`:
 
-- `kindle-tailscale_<version>.kpkg`: the package, packed with owner 0/0, so that it contains no user name of the build computer
+- `kindle-tailscale_<version>.kpkg`: the package, packed with owner 0/0, so that it contains no user name of the build computer. `tools/build.sh` adds `LICENSE`, `NOTICE.md`, and `THIRD_PARTY.md` from the repository to the top folder of the package, and it stops if one of them or `kmod/LICENSE-GPL-2.0` is missing.
 - `repo/`: a KPM repository with `manifest.v2.json`
 - `kts-install.sh`: installation scriptlet for the quick start
 

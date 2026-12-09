@@ -671,6 +671,14 @@ check "closing the expiry note stores the date" '[ "$(code "/api/set?k=expiry_no
 check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=x;y&t=$KTS_TOKEN")" = 400 ]'
 check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
 check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$KTS_TOKEN")" = 400 ]'
+check "status reports the mode setting" 'req "/api/status?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"auto\""'
+for m in tun userspace auto; do
+    check "set mode=$m via the app" '[ "$(code "/api/set?k=mode&v='"$m"'&t=$KTS_TOKEN")" = 200 ] && grep -q "^mode='"$m"'\$" "$R/mnt/us/kindle-tailscale/settings.txt" && req "/api/status?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"'"$m"'\""'
+done
+for bad in kernel TUN ""; do
+    check "set mode='$bad' is refused" '[ "$(code "/api/set?k=mode&v='"$bad"'&t=$KTS_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
+done
+check "a mode value with shell characters stops at the first one" '[ "$(code "/api/set?k=mode&v=userspace;reboot&t=$KTS_TOKEN")" = 200 ] && grep -q "^mode=userspace\$" "$R/mnt/us/kindle-tailscale/settings.txt" && lib set_setting mode auto'
 echo Running >"$STUB/state"
 touch "$STUB/taildrop_slow" "$STUB/daemon"
 echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
@@ -712,6 +720,28 @@ echo com.lab126.booklet.home >"$STUB/active_app"
 KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
 check "an old watcher leaves a newer session alone" '[ -f "$SESSION" ] && kill -0 "$NEW_PID" 2>/dev/null'
 kill "$NEW_PID" 2>/dev/null
+
+# ---------------------------------------------------------------- app page
+
+# viewState (app.js) decides between the loading screen, the status, and the
+# message "no connection". node runs the function on its own.
+if command -v node >/dev/null 2>&1; then
+    VS=$TMP_BASE/viewstate.js
+    { echo 'var LOST_AFTER = 10000;'
+      sed -n '/^    function viewState(/,/^    }/p' "$REPO/package/app/waf/app.js"
+      echo 'var r = [viewState(false, false, 0, 0), viewState(false, false, 0, 9999), viewState(false, false, 0, 10000),'
+      echo '         viewState(true, false, 0, 1), viewState(false, true, 0, 1), viewState(true, true, 0, 50000)];'
+      echo 'process.stdout.write(r.join(" "));'; } >"$VS"
+    check "the app loads for 10 s, then says it has no connection" '[ "$(node "$VS")" = "loading loading lost lost status status" ]'
+    check "app.js is valid JavaScript" 'node -e "new Function(require(\"fs\").readFileSync(process.argv[1],\"utf8\"))" "$REPO/package/app/waf/app.js"'
+fi
+check "the setup assistant has the step mode after login" 'grep -q "var OB_STEPS = \[\"lang\", \"check\", \"programs\", \"login\", \"mode\"," "$REPO/package/app/waf/app.js"'
+check "the loading screen has the app icon" 'grep -q "src=\"icons/app.png\"" "$REPO/package/app/waf/index.html" && [ -s "$REPO/package/app/waf/icons/app.png" ]'
+check "the app icon equals the icon of the library entry" '[ "$(sed -n "s/^# Icon: data:image\/png;base64,//p" "$REPO/package/scriptlets/kts-app.sh")" = "$(base64 <"$REPO/package/app/waf/icons/app.png" | tr -d "\n")" ]'
+check "the GPL text ships next to tun.ko" 'grep -q "GNU GENERAL PUBLIC LICENSE" "$REPO/package/kmod/LICENSE-GPL-2.0" && grep -q "Version 2, June 1991" "$REPO/package/kmod/LICENSE-GPL-2.0"'
+check "the build adds the legal files to the package" '[ -f "$REPO/LICENSE" ] && [ -f "$REPO/NOTICE.md" ] && [ -f "$REPO/THIRD_PARTY.md" ] && grep -qF "cp \"\$REPO/LICENSE\" \"\$REPO/NOTICE.md\" \"\$REPO/THIRD_PARTY.md\" \"\$STAGE/\"" "$REPO/tools/build.sh"'
+check "the app config turns on no Kindle gestures" '! grep -q "<kindle:gestures" "$REPO/package/app/waf/config.xml"'
+check "app.js uses no disabled attribute" '! grep -qE "\\.disabled|disabled=|\"disabled\"\\)" "$REPO/package/app/waf/app.js"'
 
 # ---------------------------------------------------------------- end
 

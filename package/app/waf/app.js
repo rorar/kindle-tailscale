@@ -11,6 +11,16 @@
     var note = "", noteUntil = 0;
     var obOffered = false;
 
+    // Until the first status arrives, the app shows a loading screen. Only
+    // when the server has not answered for LOST_AFTER ms does it say that it
+    // has no connection. After a first status, a failed request says so at once.
+    var LOST_AFTER = 10000;
+    var LOADING_POLL = 2000;    // ms between requests while loading
+    var DOT_MS = 600;           // ms per step of the loading dots
+    var startedAt = new Date().getTime();
+    var everOk = false;         // a status has arrived since the page loaded
+    var loadTimer = null, loadStep = 1;
+
     // Texts come from the language files in package/i18n (see i18n.js).
     var I18N = window.KTS_I18N || { en: {} };
 
@@ -208,15 +218,41 @@
 
     function renderQr(url) { qrInto($("qr"), url, 480); }
 
+    // ---------------------------------------------------------- loading
+    //
+    // viewState says what the page shows: "status" when a status is there,
+    // "loading" before the first status for LOST_AFTER ms, else "lost".
+    function viewState(hadStatus, hasStatus, since, now) {
+        if (hasStatus) { return "status"; }
+        if (!hadStatus && now - since < LOST_AFTER) { return "loading"; }
+        return "lost";
+    }
+
+    // E-ink: no smooth animation. Each step changes one class, and the dots
+    // appear one after another: 1, 2, 3, 1, ...
+    function tickLoading() {
+        loadStep = loadStep % 3 + 1;
+        $("ldots").className = "ldots ld" + loadStep;
+        if (viewState(everOk, !!status, startedAt, new Date().getTime()) === "lost") { render(); }
+    }
+
+    function stopLoading() {
+        if (loadTimer) { clearInterval(loadTimer); loadTimer = null; }
+        show("loading", false);
+    }
+
     function render() {
         var s = status;
         chrome();
         if (!s) {
+            if (viewState(everOk, false, startedAt, new Date().getTime()) === "loading") { return; }
+            stopLoading();
             setText("state-text", t("lost"));
             setIcon($("dot"), "off");
             show("login-card", false);
             return;
         }
+        everOk = true;
         var stateKey = s.state || "unknown";
         setText("state-text", t(stateKey));
         setIcon($("dot"), stateIcon(s));
@@ -330,6 +366,10 @@
         setText("s-quick", t("quickSub"));
         renderQuickButton();
 
+        setText("l-mode", t("netMode"));
+        setText("s-mode", modeNowText(s));
+        renderModeButton();
+
         setText("l-ssh", t("ssh"));
         setText("s-ssh", t("sshSub"));
         segmented("c-ssh", s.ssh ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
@@ -343,9 +383,89 @@
         renderLangButton();
 
         setText("b-ob", t("ob.start"));
+        setText("b-info", t("info"));
         setText("foot-text", "kindle-tailscale " + s.package);
         if (ob && !ob.returnTo) { drawOnboarding(); }
         if (!ob && !obOffered && s.onboarding !== "done") { obOffered = true; startOnboarding(); }
+        // The first complete status is on the page: the loading screen goes.
+        stopLoading();
+    }
+
+    // ---------------------------------------------------------- network mode
+
+    var MODES = ["auto", "tun", "userspace"];
+
+    function modeSetting() {
+        var m = status && status.mode_setting;
+        return (m === "tun" || m === "userspace") ? m : "auto";
+    }
+
+    // The mode tailscaled uses now: tun or userspace, only while it runs.
+    function modeNowText(s) {
+        if (!s.running || (s.mode !== "tun" && s.mode !== "userspace")) { return t("modeNext"); }
+        return t("modeNow").replace("{1}", t(s.mode === "tun" ? "modeNowTun" : "modeNowUser"));
+    }
+
+    function renderModeButton() {
+        var label = t("modeShort." + modeSetting());
+        var cell = $("c-mode");
+        if (cell.getAttribute("data-v") !== label) {
+            cell.setAttribute("data-v", label);
+            cell.innerHTML = '<button type="button" id="b-mode" class="small">' + label + "</button>";
+            bindPress($("b-mode"), openModeDialog);
+        }
+    }
+
+    function openModeDialog() {
+        if (!status) { return; }
+        var cur = modeSetting(), html, i;
+        html = '<div class="dialog"><div class="dtitle">' + t("netMode") + "</div>" +
+            '<div class="dhint">' + t("modeHelp") + "</div>" +
+            '<div class="dline"><b>' + esc(modeNowText(status)) + "</b></div>";
+        for (i = 0; i < MODES.length; i++) {
+            html += '<button type="button" class="lrow two' + (MODES[i] === cur ? " sel" : "") + '" data-v="' + MODES[i] + '">' +
+                '<span class="lname">' + t("mode." + MODES[i]) + '</span><span class="lsub">' + t("mode." + MODES[i] + ".sub") + "</span></button>";
+        }
+        html += '<button type="button" class="lrow cancel" data-v="">' + t("cancel") + "</button></div>";
+        var ov = $("overlay");
+        ov.setAttribute("data-v", "");
+        ov.innerHTML = html;
+        show("overlay", true);
+        var rows = ov.getElementsByTagName("button");
+        for (i = 0; i < rows.length; i++) {
+            bindPress(rows[i], (function (v) {
+                return function () {
+                    if (!v || v === modeSetting()) { closeOverlay(); return; }
+                    // Like the device name: a new mode takes effect when
+                    // Tailscale connects again.
+                    var wasRunning = status && status.running && !status.job_running;
+                    api("set?k=mode&v=" + v, function (d) {
+                        closeOverlay();
+                        took(d);
+                        if (d && d.ok && wasRunning) { run("start"); }
+                    });
+                };
+            }(rows[i].getAttribute("data-v"))));
+        }
+    }
+
+    // ---------------------------------------------------------- info
+
+    function openInfoDialog() {
+        var ov = $("overlay"), keys = ["infoTailscale", "infoTun", "infoQr", "infoKual"], i;
+        var html = '<div class="dialog"><div class="dtitle">' + t("infoTitle") + "</div>" +
+            '<div class="dline"><b>kindle-tailscale ' + esc(status ? status.package : "") + "</b></div>" +
+            '<div class="dinfo">' + t("infoUnofficial") + "</div>" +
+            '<div class="dinfo">' + t("infoTrademarks") + "</div>" +
+            '<div class="dinfo">' + t("infoLicense") + "</div>" +
+            '<div class="dsub">' + t("infoThird") + "</div>";
+        for (i = 0; i < keys.length; i++) { html += '<div class="dinfo">' + t(keys[i]) + "</div>"; }
+        html += '<div class="dinfo">' + t("infoFiles") + "</div>" +
+            '<button type="button" class="lrow cancel" data-a="close">' + t("close") + "</button></div>";
+        ov.setAttribute("data-v", "");
+        ov.innerHTML = html;
+        show("overlay", true);
+        bindPress(ov.getElementsByTagName("button")[0], closeOverlay);
     }
 
     // ---------------------------------------------------------- language
@@ -602,7 +722,7 @@
     // skipped and the assistant can run again from the foot of the app.
 
     var ob = null;
-    var OB_STEPS = ["lang", "check", "programs", "login", "koreader", "test", "quick", "autostart"];
+    var OB_STEPS = ["lang", "check", "programs", "login", "mode", "koreader", "test", "quick", "autostart"];
 
     function hex(text) {
         var out = "", i, c;
@@ -665,6 +785,11 @@
             } else if (done && !s.tagged) {
                 html += '<div class="dline">' + t("expiryOff") + "</div>";
             }
+        } else if (key === "mode") {
+            html += '<div class="dline">' + t("netMode") + ": <b>" + t("mode." + modeSetting()) + "</b></div>";
+            html += '<div class="dline">' + esc(modeNowText(s)) + "</div>";
+            acts += obButton("pick-mode", t("modeChange"));
+            done = true;
         } else if (key === "koreader") {
             if (s.koreader === "missing") {
                 html += '<div class="dline">' + t("koreaderMissing") + "</div>";
@@ -735,6 +860,7 @@
             }
             if (a === "pick-lang") { ob.returnTo = true; openLangDialog(); return; }
             if (a === "pick-host") { ob.returnTo = true; openHostDialog(); return; }
+            if (a === "pick-mode") { ob.returnTo = true; openModeDialog(); return; }
             if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
             if (a === "pick-quick") { ob.returnTo = true; openQuickDialog(); return; }
             if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
@@ -823,7 +949,7 @@
             }
             var busy = data && (data.job_running || data.state === "Starting" || data.state === "NoState" ||
                                 (data.login_url && data.state !== "Running"));
-            schedule(busy ? 2500 : 10000);
+            schedule(!everOk ? LOADING_POLL : (busy ? 2500 : 10000));
         });
     }
 
@@ -850,6 +976,7 @@
     });
     bindPress($("b-update"), openVersionsDialog);
     bindPress($("b-ob"), startOnboarding);
+    bindPress($("b-info"), openInfoDialog);
 
     // Test hook: launch.sh writes "autotest" into the session only when the
     // developer sets KTS_AUTOTEST. It taps one control like a finger.
@@ -870,6 +997,7 @@
         kindle.appmgr.ongo = function () { chrome(); schedule(0); };
     } catch (e) { /* outside the Kindle */ }
 
+    loadTimer = setInterval(tickLoading, DOT_MS);
     chrome();
     render();
     poll();

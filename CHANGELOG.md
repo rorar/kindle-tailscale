@@ -4,6 +4,25 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-09
+
+### Added
+
+- Network mode in the app: the row "Network mode" shows the setting and the mode in use ("In use now: TUN (all programs)"). Its dialog offers Automatic (recommended), TUN (all programs), and Proxy only (userspace), each with one line of explanation. A change while Tailscale runs connects again.
+- Setup assistant step 5 "Network mode", after "Log in": the setting, the mode in use, an explanation of the automatic mode, and the dialog. The assistant now has 9 steps.
+- App server: `set` accepts `k=mode` (`auto`, `tun`, `userspace`). The status has the new field `mode_setting`.
+- Button **Info** at the foot of the app: unofficial app, trademarks, license (MIT), short list of third-party parts, version.
+- `NOTICE.md` (unofficial app, trademarks; English and German) and `THIRD_PARTY.md` (every third-party part with author, license, and source; for `tun.ko` the corresponding source, the rebuild, and a written offer).
+- `package/kmod/LICENSE-GPL-2.0`: the full GPL-2.0 text ships with `tun.ko`. `tools/build.sh` adds `LICENSE`, `NOTICE.md`, and `THIRD_PARTY.md` to the package and stops if a legal file is missing.
+- Tests for `set` with `mode`, for the loading logic (`viewState`), and for the app page and the legal files. 225 tests.
+
+### Changed
+
+- Loading screen at the start: the app icon and 3 dots that appear one after another (a step every 600 ms, no smooth animation, for e-ink). Before, the app showed "No connection to the app" until the first status arrived. Now this message comes only when the app server has not answered for about 10 seconds, or when it stops answering later.
+- While loading, the app asks for the status every 2 seconds.
+- READMEs start with the note that this is an unofficial app, with links to `NOTICE.md` and `THIRD_PARTY.md`.
+- The test hook `KTS_AUTOTEST` also accepts `b-mode` and `b-info`.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

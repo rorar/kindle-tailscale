@@ -41,7 +41,7 @@ Wenn der Eintrag **Tailscale** fehlt: Wechsle einmal zur Startseite und zurück.
 
 ## Mit dem Assistenten einrichten
 
-Der Assistent hat 8 Schritte. Oben steht „Schritt 1 von 8“. Der rechte Knopf unten zeigt **Weiter**, wenn ein Schritt erledigt ist, und **Überspringen**, wenn er nicht erledigt ist. Du kannst jeden Schritt überspringen.
+Der Assistent hat 9 Schritte. Oben steht „Schritt 1 von 9“. Der rechte Knopf unten zeigt **Weiter**, wenn ein Schritt erledigt ist, und **Überspringen**, wenn er nicht erledigt ist. Du kannst jeden Schritt überspringen.
 
 **Sprache und Prüfung:**
 
@@ -69,27 +69,32 @@ Schritt 4 „Anmelden“ zeigt auch den „Gerätename“ des Kindle, standardm�
 
 Anmeldung mit Auth-Key statt QR-Code: Speichere die Datei `auth.key` wie in Weg B unten, bevor du auf **Verbinden** tippst.
 
+**Netzwerkmodus:**
+
+13. Lies in Schritt 5 „Netzwerkmodus“ die Zeile „Jetzt in Gebrauch“. „TUN (alle Programme)“ heißt: Jedes Programm auf dem Kindle erreicht das Tailnet. „nur Proxy (userspace)“ heißt: nur Programme mit Proxy-Einstellung, zum Beispiel KOReader.
+14. Tippe auf **Weiter**. „Automatisch (empfohlen)“ passt für die meisten. Für einen anderen Modus tippst du vorher auf **Netzwerkmodus wählen**. Siehe „Netzwerkmodus“ in [user-guide.md](user-guide.md).
+
 **KOReader:**
 
 > **Achtung:** Schließe KOReader vor dem nächsten Punkt. KOReader schreibt beim Schließen seine Einstellungen. Es würde die Änderung überschreiben.
 
-13. Tippe in Schritt 5 „KOReader“ auf **Proxy in KOReader eintragen**.
-14. Warte, bis das Kästchen „Proxy in KOReader“ ein Häkchen hat.
-15. Tippe auf **Weiter**.
+15. Tippe in Schritt 6 „KOReader“ auf **Proxy in KOReader eintragen**.
+16. Warte, bis das Kästchen „Proxy in KOReader“ ein Häkchen hat.
+17. Tippe auf **Weiter**.
 
 **Test eines Bücher-Servers:**
 
-16. Tippe in Schritt 6 „Bücher-Server testen (optional)“ auf den Knopf „testen“ mit der Adresse deines OPDS-Katalogs. Gibt es keinen solchen Knopf, tippe die Adresse in das Textfeld, zum Beispiel `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`, und tippe auf **Diese Adresse testen**.
-17. Warte auf das Ergebnis. „Der Server antwortet“ ist richtig, auch mit „HTTP 401“.
-18. Tippe auf **Weiter**.
+18. Tippe in Schritt 7 „Bücher-Server testen (optional)“ auf den Knopf „testen“ mit der Adresse deines OPDS-Katalogs. Gibt es keinen solchen Knopf, tippe die Adresse in das Textfeld, zum Beispiel `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`, und tippe auf **Diese Adresse testen**.
+19. Warte auf das Ergebnis. „Der Server antwortet“ ist richtig, auch mit „HTTP 401“.
+20. Tippe auf **Weiter**.
 
 **Quick Actions und Autostart:**
 
-19. Tippe in Schritt 7 „Quick Actions“ auf **Weiter**. Die Bibliothek zeigt dann nur den Eintrag **Tailscale**. Für einzelne Einträge wie **Tailscale Start** tippst du vorher auf **Quick Actions**.
+21. Tippe in Schritt 8 „Quick Actions“ auf **Weiter**. Die Bibliothek zeigt dann nur den Eintrag **Tailscale**. Für einzelne Einträge wie **Tailscale Start** tippst du vorher auf **Quick Actions**.
 
-> **Achtung:** In Schritt 8 schreibt der Knopf **Autostart einschalten** sofort eine Datei in den Systembereich des Kindle. Lass ihn aus, wenn du die Rettungswege in [user-guide.md](user-guide.md) nicht kennst.
+> **Achtung:** In Schritt 9 schreibt der Knopf **Autostart einschalten** sofort eine Datei in den Systembereich des Kindle. Lass ihn aus, wenn du die Rettungswege in [user-guide.md](user-guide.md) nicht kennst.
 
-20. Tippe in Schritt 8 „Autostart“ auf **Fertig**.
+22. Tippe in Schritt 9 „Autostart“ auf **Fertig**.
 
 Der Assistent schließt sich. Die App zeigt „Verbunden“. Hat KOReader noch keinen OPDS-Katalog, lege ihn jetzt an, siehe „KOReader verbinden“ unten.
 

@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | The entry **Tailscale** is missing in the library. | The Kindle did not read the folder `documents` again yet. | Go to the home screen and go back. If this does not help: Connect the Kindle with USB and eject it again. |
 | The app shows "No connection to the app." | The app session ended after 30 minutes (Tailscale stays connected), or the app server stopped, for example because the app was no longer in front. | Close the app. Open the entry **Tailscale** again. |
-| The setup assistant opens at each start of the app. | The assistant opens until you finish or close it. | Tap **Finish** in step 8, or **Close** in step 1. |
+| The setup assistant opens at each start of the app. | The assistant opens until you finish or close it. | Tap **Finish** in step 9, or **Close** in step 1. |
 | The quick actions do not appear in the library. | The library reads the folder `documents` again only after 1 to 2 minutes. | Wait 2 minutes. In the app, make sure that the button in the row "Quick actions" does not show **Off**. |
 | The QR code does not scan. | The camera does not recognize the code, for example because of reflections or too little light. | Type the link below the QR code on the phone or computer. The link is also in `kindle-tailscale/login-url.txt`. |
 | A button in the app has a dashed border and does not react. | An action still runs, Tailscale is not connected (**Receive**), the Kindle has an ACL tag (**Receive**), the programs are missing (**Connect**), or the kernel is too old (**Versions**). | Wait until the action is complete. Connect first. Or install the programs, see the row "Tailscale programs are missing". |

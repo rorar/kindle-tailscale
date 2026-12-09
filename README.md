@@ -2,18 +2,20 @@
 
 [English](README.en.md)
 
+> **Inoffizielle App.** kindle-tailscale stammt nicht von Tailscale Inc. oder Amazon und wird von ihnen weder empfohlen noch unterstützt. „Tailscale“ ist eine Marke von Tailscale Inc., „Kindle“ und „Amazon“ sind Marken von Amazon.com, Inc. oder verbundenen Unternehmen. Siehe [NOTICE.md](NOTICE.md) und [THIRD_PARTY.md](THIRD_PARTY.md).
+
 kindle-tailscale verbindet einen Kindle mit Jailbreak mit deinem [Tailscale](https://tailscale.com)-Netz. Danach erreicht KOReader deine Bücher-Server über eine feste, verschlüsselte Verbindung, zu Hause und unterwegs. Das Paket installierst du mit KPM, dem Paketmanager moderner Kindle-Jailbreaks. Du bedienst es über die App „Tailscale“ in der Bibliothek.
 
-Dieses Projekt stammt nicht von Tailscale Inc. und nicht von Amazon. Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie.
+Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. Es enthält sie nicht.
 
 ## Funktionen
 
 - **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick mit Status-Symbol und ein Knopf zum Verbinden und Trennen
-- **Einrichtungs-Assistent:** 8 Schritte von der Sprache bis zum Autostart, mit Anmeldung, KOReader-Proxy und einem Test deines Bücher-Servers über Tailscale
+- **Einrichtungs-Assistent:** 9 Schritte von der Sprache bis zum Autostart, mit Anmeldung, Netzwerkmodus, KOReader-Proxy und einem Test deines Bücher-Servers über Tailscale
 - **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
 - **Gerätename:** gib dem Kindle einen eigenen Namen in deinem Tailnet, zum Beispiel kindle-anna, in der App und im Einrichtungs-Assistenten
 - **Quick Actions** auf Wunsch: bis zu 7 einzelne Einträge in der Bibliothek, einzeln wählbar in der App
-- **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung.
+- **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung. Den **Netzwerkmodus** (Automatisch, TUN, Nur Proxy) wählst du in der App.
 - **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP. Die App trägt ihn in KOReader ein, mit Sicherung und Rückgängig.
 - **Taildrop:** Dateien vom Handy an den Kindle schicken. Die App wartet bis zu 5 Minuten, und du kannst das Warten abbrechen. Nicht möglich auf einem Kindle mit ACL-Tag.
 - **Update** der Tailscale-Programme, mit Prüfsumme, auch offline
@@ -42,4 +44,4 @@ Getestet auf dem Kindle Paperwhite 4. Erwartet auf allen Kindles der Plattform `
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE). Teile der Startlogik stammen aus [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT). Der QR-Code-Generator `package/app/waf/qrcode.js` stammt von Kazuhiko Arase (MIT).
+MIT, siehe [LICENSE](LICENSE). Teile der Startlogik stammen aus [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT). Der QR-Code-Generator `package/app/waf/qrcode.js` stammt von Kazuhiko Arase (MIT). Das mitgelieferte Kernel-Modul `tun.ko` steht unter der GPL-2.0; wo sein Quellcode liegt, steht in [THIRD_PARTY.md](THIRD_PARTY.md). Alle Teile von Dritten: [THIRD_PARTY.md](THIRD_PARTY.md). Marken und Hinweise: [NOTICE.md](NOTICE.md). Die App zeigt eine Kurzfassung unter **Über**.

@@ -41,7 +41,7 @@ If the entry **Tailscale** is missing: Go to the home screen one time and then g
 
 ## Set up with the assistant
 
-The assistant has 8 steps. At the top, it shows "Step 1 of 8". The right button at the bottom shows **Next** when a step is complete and **Skip** when it is not complete. You can skip each step.
+The assistant has 9 steps. At the top, it shows "Step 1 of 9". The right button at the bottom shows **Next** when a step is complete and **Skip** when it is not complete. You can skip each step.
 
 **Language and check:**
 
@@ -69,27 +69,32 @@ Step 4 "Log in" also shows the "Device name" of the Kindle, by default "kindle".
 
 To log in with an auth key instead: Save the file `auth.key` as in method B below, before you tap **Connect**.
 
+**Network mode:**
+
+13. In step 5 "Network mode", read the line "In use now". "TUN (all programs)" means: every program on the Kindle reaches the tailnet. "proxy only (userspace)" means: only programs with the proxy setting, such as KOReader.
+14. Tap **Next**. "Automatic (recommended)" fits most people. To choose another mode, first tap **Choose network mode**. See "Network mode" in [user-guide.md](user-guide.md).
+
 **KOReader:**
 
 > **Caution:** Close KOReader before the next step. KOReader writes its settings when it closes. It would overwrite the change.
 
-13. In step 5 "KOReader", tap **Enter proxy in KOReader**.
-14. Wait until the checkbox "Proxy in KOReader" has a check mark.
-15. Tap **Next**.
+15. In step 6 "KOReader", tap **Enter proxy in KOReader**.
+16. Wait until the checkbox "Proxy in KOReader" has a check mark.
+17. Tap **Next**.
 
 **Test of a book server:**
 
-16. In step 6 "Test a book server (optional)", tap the button "Test" with the address of your OPDS catalog. If no button is there, type the address in the text field, for example `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`, and tap **Test this address**.
-17. Wait for the result. "The server answers" is correct, also with "HTTP 401".
-18. Tap **Next**.
+18. In step 7 "Test a book server (optional)", tap the button "Test" with the address of your OPDS catalog. If no button is there, type the address in the text field, for example `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`, and tap **Test this address**.
+19. Wait for the result. "The server answers" is correct, also with "HTTP 401".
+20. Tap **Next**.
 
 **Quick actions and autostart:**
 
-19. In step 7 "Quick actions", tap **Next**. The library then shows only the entry **Tailscale**. To get single entries such as **Tailscale Start**, first tap **Quick actions**.
+21. In step 8 "Quick actions", tap **Next**. The library then shows only the entry **Tailscale**. To get single entries such as **Tailscale Start**, first tap **Quick actions**.
 
-> **Caution:** In step 8, the button **Turn on autostart** writes a file into the system area of the Kindle at once. Leave it off if you do not know the recovery methods in [user-guide.md](user-guide.md).
+> **Caution:** In step 9, the button **Turn on autostart** writes a file into the system area of the Kindle at once. Leave it off if you do not know the recovery methods in [user-guide.md](user-guide.md).
 
-20. In step 8 "Autostart", tap **Finish**.
+22. In step 9 "Autostart", tap **Finish**.
 
 The assistant closes. The app shows "Connected". If KOReader has no OPDS catalog yet, add it now, see "Connect KOReader" below.
 

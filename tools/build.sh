@@ -2,7 +2,8 @@
 # tools/build.sh - build the KPM package and a KPM repository.
 #
 # Output in dist/:
-#   kindle-tailscale_<version>.kpkg   gzip tar of package/, owner 0/0
+#   kindle-tailscale_<version>.kpkg   gzip tar of package/ with LICENSE, NOTICE.md
+#                                     and THIRD_PARTY.md, owner 0/0
 #   repo/manifest.v2.json             KPM repository with a relative URL
 #   repo/kindle-tailscale_<version>.kpkg
 #   kts-install.sh                    scriptlet that installs from repo/
@@ -22,18 +23,28 @@ NAME=kindle-tailscale_$VERSION.kpkg
 rm -rf "$DIST"
 mkdir -p "$DIST/repo"
 
+# Stage: package/ plus the legal files of the repository, so they ship with
+# the package (the license of the app, the notice, the list of third-party
+# parts; the GPL text of tun.ko is in package/kmod/).
+STAGE=$DIST/stage
+mkdir -p "$STAGE"
+cp -R "$PKG/." "$STAGE/"
+cp "$REPO/LICENSE" "$REPO/NOTICE.md" "$REPO/THIRD_PARTY.md" "$STAGE/"
+
 # Pack. The file list is sorted and the times are fixed, so two builds of
 # the same tree give the same archive.
 tar --sort=name --owner=0 --group=0 --numeric-owner \
     --mtime='2026-01-01 00:00:00Z' --mode='u+rwX,go+rX,go-w' \
-    -C "$PKG" -cf - . | gzip -n -9 >"$DIST/$NAME"
+    -C "$STAGE" -cf - . | gzip -n -9 >"$DIST/$NAME"
+rm -rf "$STAGE"
 
 # Check the archive: owner 0/0 only, and the hooks are present.
 if tar -tvzf "$DIST/$NAME" | awk '{print $2}' | grep -qv '^0/0$'; then
     echo "error: archive has an owner other than 0/0" >&2
     exit 1
 fi
-for f in ./manifest.json ./install.sh ./uninstall.sh ./launch.sh ./lib.sh; do
+for f in ./manifest.json ./install.sh ./uninstall.sh ./launch.sh ./lib.sh \
+         ./LICENSE ./NOTICE.md ./THIRD_PARTY.md ./kmod/LICENSE-GPL-2.0; do
     tar -tzf "$DIST/$NAME" | grep -qx "$f" || { echo "error: $f missing" >&2; exit 1; }
 done
 

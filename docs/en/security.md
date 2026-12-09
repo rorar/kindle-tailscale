@@ -85,7 +85,7 @@ The app is a web page. A web page cannot start programs. For this reason, the pa
 | `probe` with u=address | Requests one address through the proxy and returns the HTTP status code. See below. |
 | `done` | Sets `onboarding` to `done`. |
 | `quick` with v=on, v=off, or a list | Sets `quick_actions` and shows or hides the quick actions. |
-| `set` with k=lang, k=ssh, k=auto_update, or k=hostname | Sets `lang`, `ssh`, `auto_update`, or `hostname`. Each other name gets 400. |
+| `set` with k=lang, k=ssh, k=auto_update, k=hostname, k=expiry_note, or k=mode | Sets `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, or `mode`. For `mode`, only `auto`, `tun`, and `userspace` are permitted. Each other name or value gets 400. |
 
 The values go through the same check as the values from `settings.txt`. The server never runs a value from a request as a command. Thus the server is not a general command channel.
 

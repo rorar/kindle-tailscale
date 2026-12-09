@@ -55,14 +55,15 @@ Die Tests sind in Gruppen geordnet:
 | KOReader proxy | Ablehnung, solange KOReader läuft, Setzen und Zurückspielen des Proxys, andere Einstellungen bleiben, Sicherung mit Zeitstempel, 5 Sicherungen, beschädigte Einstellungsdatei, OPDS-Adressen ohne Passwörter, KOReader nicht installiert |
 | languages | `lang=auto` mit und ohne passende Sprachdatei, Platzhalter, Rückfall auf den Schlüssel, `write_i18n_js`, `tests/check-i18n.sh` |
 | quick actions | `quick-on`, `quick-off`, Listen wie `start,status`, abgelehnte Listen, Upgrade mit ausgeblendeten Quick Actions |
-| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname`, `cancel` eines Taildrop-Jobs |
+| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname` und `mode`, `cancel` eines Taildrop-Jobs |
 | app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers, eine neuere Sitzung bleibt |
+| app page | `viewState` in `app.js` (Ladebildschirm für 10 s, dann „keine Verbindung“), `app.js` ist gültiges JavaScript, Schritt `mode` im Einrichtungs-Assistenten, App-Symbol gleich dem Symbol des Bibliothekseintrags, GPL-Text neben `tun.ko`, rechtliche Dateien im Build, kein `kindle:gestures`, kein `disabled` |
 
-Neu in 0.6.0 sind die Gruppen stale PID file und TUN module and DNS. Die Suite hat 205 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
+Neu in 0.7.0 sind die Gruppe app page und die Tests von `set` mit `mode`. Die Suite hat 225 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
 
 - ohne `luajit`: die 15 Tests des KOReader-Proxys, die die Werkzeuge von KOReader brauchen
 - ohne `python3`: die JSON-Prüfung des App-Servers
-- ohne `node`: die JavaScript-Prüfung von `i18n.js`
+- ohne `node`: die JavaScript-Prüfung von `i18n.js`, der Test von `viewState` und die JavaScript-Prüfung von `app.js`
 
 Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `app/server.sh`. Sie brauchen kein Netz.
 
@@ -113,7 +114,7 @@ sh tools/build.sh
 
 Das Ergebnis liegt in `dist/`:
 
-- `kindle-tailscale_<version>.kpkg`: das Paket, mit Besitzer 0/0 gepackt, damit kein Benutzername des Build-Rechners darin steht
+- `kindle-tailscale_<version>.kpkg`: das Paket, mit Besitzer 0/0 gepackt, damit kein Benutzername des Build-Rechners darin steht. `tools/build.sh` fügt `LICENSE`, `NOTICE.md` und `THIRD_PARTY.md` aus dem Repository in den obersten Ordner des Pakets ein und bricht ab, wenn eine davon oder `kmod/LICENSE-GPL-2.0` fehlt.
 - `repo/`: ein KPM-Repository mit `manifest.v2.json`
 - `kts-install.sh`: Installations-Scriptlet für den Schnellstart
 

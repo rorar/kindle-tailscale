@@ -7,6 +7,8 @@
 
 Tippe in der Bibliothek auf den Eintrag **Tailscale**. Nach einigen Sekunden zeigt der Kindle die App. Auf einem Kindle Paperwhite 4 dauert das etwa 4 Sekunden.
 
+**Ladebildschirm:** Bis die App den ersten Zustand hat, zeigt sie das App-Symbol in der Mitte des Bildschirms und darunter 3 schwarze Punkte. Die Punkte erscheinen nacheinander, 1, 2, 3, und dann wieder ab 1. Ist der erste Zustand da, zeigt die App den Hauptbildschirm. Antwortet der App-Server nicht innerhalb von etwa 10 Sekunden, zeigt die App „Keine Verbindung zur App. App schließen und neu öffnen.“ Diese Meldung zeigt die App auch, wenn der App-Server später nicht mehr antwortet. Antwortet der App-Server wieder, zeigt die App wieder den Zustand.
+
 Die App fragt den Zustand alle 10 Sekunden ab. Während einer Aktion oder einer Anmeldung fragt sie alle 2,5 Sekunden. Du musst nichts neu laden.
 
 Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechselst zur Startseite.
@@ -24,9 +26,10 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 | Autostart, **Aus** / **An** | Schaltet den Start beim Einschalten des Kindle ein oder aus. **An** braucht ein zweites Tippen innerhalb von 10 Sekunden. Siehe „Autostart“ unten. |
 | Quick Actions, Knopf | Zeigt **Aus**, **Alle** oder eine Anzahl, zum Beispiel „3 von 7“. Der Knopf öffnet einen Dialog mit einem Kästchen pro Quick Action. Siehe „Quick Actions“ unten. |
 | Gerätename, Knopf | Der Knopf zeigt den Namen des Kindle in deinem Tailnet, zum Beispiel „kindle“. Er öffnet den Dialog „Gerätename“. Siehe „Gerätename“ unten. |
+| Netzwerkmodus, Knopf | Der Knopf zeigt die Einstellung: **Automatisch**, **TUN** oder **Nur Proxy**. Unter dem Namen zeigt die Zeile den Modus in Gebrauch, zum Beispiel „Jetzt in Gebrauch: TUN (alle Programme)“. Wenn Tailscale aus ist: „Tailscale ist aus. Der Modus gilt beim nächsten Verbinden.“ Der Knopf öffnet den Dialog „Netzwerkmodus“. Siehe „Netzwerkmodus“ unten. |
 | Tailscale-SSH, **Aus** / **An** | Setzt `ssh`. Läuft Tailscale, verbindet die App neu, damit die Einstellung wirkt. |
 | Sprache, Knopf | Zeigt Flagge und Namen der benutzten Sprache. Bei der automatischen Sprache steht zusätzlich „Sprache des Kindle“ dort. Der Knopf öffnet den Sprach-Dialog. Siehe „Sprache“ unten. |
-| Fußzeile | Der Knopf **Einrichtungs-Assistent** und die Version des Pakets, zum Beispiel „kindle-tailscale 0.4.0“. |
+| Fußzeile | Die Knöpfe **Einrichtungs-Assistent** und **Über** und die Version des Pakets, zum Beispiel „kindle-tailscale 0.7.0“. **Über** öffnet den Dialog „Über diese App“. Siehe „Über diese App“ unten. |
 
 Ein gestrichelter Knopf reagiert nicht. Das passiert, wenn eine Aktion noch läuft, wenn Tailscale nicht verbunden ist (**Abholen**), wenn der Kindle ein ACL-Tag hat (**Abholen**), wenn die Programme fehlen (**Verbinden**) oder wenn der Kernel zu alt ist (**Versionen**). Es läuft immer nur eine Aktion. Tippst du währenddessen eine zweite an, meldet die App „Eine andere Aktion läuft noch.“
 
@@ -34,16 +37,16 @@ Ein gestrichelter Knopf reagiert nicht. Das passiert, wenn eine Aktion noch läu
 
 ## Einrichtungs-Assistent
 
-Der Einrichtungs-Assistent führt dich in 8 Schritten durch die erste Einrichtung. Jeder Schritt ist eine Entscheidung.
+Der Einrichtungs-Assistent führt dich in 9 Schritten durch die erste Einrichtung. Jeder Schritt ist eine Entscheidung.
 
 - Er öffnet sich von selbst, wenn du die App zum ersten Mal öffnest. Das gilt auch für den ersten Start nach einem Upgrade von 0.2.x.
-- Er öffnet sich bei jedem Start der App erneut, bis du in Schritt 8 auf **Fertig** oder in Schritt 1 auf **Schließen** tippst. Die App speichert dann `onboarding` mit dem Wert `done` in `settings.txt`.
+- Er öffnet sich bei jedem Start der App erneut, bis du in Schritt 9 auf **Fertig** oder in Schritt 1 auf **Schließen** tippst. Die App speichert dann `onboarding` mit dem Wert `done` in `settings.txt`.
 - Später öffnest du ihn mit **Einrichtungs-Assistent** am Fuß der App.
 
-Oben zeigt jeder Schritt seine Nummer, zum Beispiel „Schritt 1 von 8“. Unten stehen 2 Knöpfe:
+Oben zeigt jeder Schritt seine Nummer, zum Beispiel „Schritt 1 von 9“. Unten stehen 2 Knöpfe:
 
 - Links: **Zurück**. In Schritt 1 heißt dieser Knopf **Schließen**.
-- Rechts: **Weiter**, wenn der Schritt erledigt ist, **Überspringen**, wenn er nicht erledigt ist, **Fertig** in Schritt 8.
+- Rechts: **Weiter**, wenn der Schritt erledigt ist, **Überspringen**, wenn er nicht erledigt ist, **Fertig** in Schritt 9.
 
 Du kannst jeden Schritt überspringen.
 
@@ -53,14 +56,15 @@ Du kannst jeden Schritt überspringen.
 | 2. Diesen Kindle prüfen | 3 Kästchen: „Kernel ist neu genug“, „Tailscale-Programme sind vorhanden“, „KOReader ist installiert“ | Nichts. Der Schritt ist erledigt, wenn der Kernel neu genug ist. |
 | 3. Tailscale-Programme | Die installierte Version oder „Nicht installiert“ | **Aktualisieren** lädt und prüft die neueste Version. Der Knopf erscheint nur, wenn die Programme fehlen. |
 | 4. Anmelden | Den Zustand mit seinem Symbol und den „Gerätename“. Während Tailscale startet: „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. Wenn eine Anmeldung nötig ist: einen QR-Code und den Link. | **Gerätenamen ändern** öffnet den Dialog „Gerätename“. **Verbinden** startet Tailscale. Der Schritt ist bei „Verbunden“ erledigt. |
-| 5. KOReader | Das Kästchen „Proxy in KOReader“ | **Proxy in KOReader eintragen**. Siehe „KOReader-Proxy“ unten. |
-| 6. Bücher-Server testen (optional) | Einen Knopf pro OPDS-Katalog in KOReader, ein Textfeld für eine Adresse und das Ergebnis | „testen“ mit der Adresse eines Katalogs, oder **Diese Adresse testen** für das Textfeld |
-| 7. Quick Actions | Die Auswahl, zum Beispiel **Aus** | **Quick Actions** öffnet den Quick-Actions-Dialog. |
-| 8. Autostart | Das Kästchen „Autostart“ | **Autostart einschalten** |
+| 5. Netzwerkmodus | Einen Text zum automatischen Modus, die Einstellung, zum Beispiel „Netzwerkmodus: Automatisch (empfohlen)“, und den Modus in Gebrauch, zum Beispiel „Jetzt in Gebrauch: TUN (alle Programme)“ | **Netzwerkmodus wählen** öffnet den Dialog „Netzwerkmodus“. Der Schritt ist immer erledigt. |
+| 6. KOReader | Das Kästchen „Proxy in KOReader“ | **Proxy in KOReader eintragen**. Siehe „KOReader-Proxy“ unten. |
+| 7. Bücher-Server testen (optional) | Einen Knopf pro OPDS-Katalog in KOReader, ein Textfeld für eine Adresse und das Ergebnis | „testen“ mit der Adresse eines Katalogs, oder **Diese Adresse testen** für das Textfeld |
+| 8. Quick Actions | Die Auswahl, zum Beispiel **Aus** | **Quick Actions** öffnet den Quick-Actions-Dialog. |
+| 9. Autostart | Das Kästchen „Autostart“ | **Autostart einschalten** |
 
-> **Achtung:** In Schritt 8 schreibt **Autostart einschalten** in den Systembereich. Wie der Schalter im Hauptbildschirm verlangt er ein zweites Tippen innerhalb von 10 Sekunden. Lies „Autostart“ unten, bevor du darauf tippst.
+> **Achtung:** In Schritt 9 schreibt **Autostart einschalten** in den Systembereich. Wie der Schalter im Hauptbildschirm verlangt er ein zweites Tippen innerhalb von 10 Sekunden. Lies „Autostart“ unten, bevor du darauf tippst.
 
-**Der Test in Schritt 6:** Die App schickt die Adresse an den App-Server. Der App-Server ruft die Adresse über den lokalen Proxy von Tailscale auf und wartet höchstens 15 Sekunden. Danach zeigt die App den HTTP-Statuscode.
+**Der Test in Schritt 7:** Die App schickt die Adresse an den App-Server. Der App-Server ruft die Adresse über den lokalen Proxy von Tailscale auf und wartet höchstens 15 Sekunden. Danach zeigt die App den HTTP-Statuscode.
 
 - Jede Antwort des Servers zählt als Erfolg, auch 401 „Anmeldung nötig“. Die App zeigt dann „Der Server antwortet (HTTP 401)“.
 - Der Code 000 heißt: keine Antwort. Ein Code, der mit 5 beginnt, zählt ebenfalls als „Der Server antwortet nicht“.
@@ -245,6 +249,26 @@ Die App speichert den Namen als `hostname` in `settings.txt`. Läuft Tailscale, 
 
 Ein neuer Name ändert auch den MagicDNS-Namen des Kindle. Die Tailscale-Adresse, zum Beispiel `100.64.0.1`, bleibt gleich. Was das für Tailnet-Regeln heißt, steht in [tailnet-admins.md](tailnet-admins.md).
 
+## Netzwerkmodus
+
+Der Netzwerkmodus bestimmt, wie Programme auf dem Kindle dein Tailnet erreichen. Die Einstellung heißt `mode` in `settings.txt`. In der App tippst du auf den Knopf in der Zeile „Netzwerkmodus“. Der Einrichtungs-Assistent bietet denselben Dialog in Schritt 5.
+
+Der Dialog „Netzwerkmodus“ zeigt eine kurze Erklärung, den Modus in Gebrauch und 3 Möglichkeiten. Die aktuelle Einstellung hat einen dicken Rahmen.
+
+| Möglichkeit | Einstellung | Was sie tut |
+| --- | --- | --- |
+| **Automatisch (empfohlen)** | `mode=auto` | TUN, wenn der Kindle es erlaubt, sonst nur Proxy |
+| **TUN (alle Programme)** | `mode=tun` | Jedes Programm erreicht das Tailnet. Ohne TUN: nur Proxy, und die Meldung „TUN nicht verfügbar. Nutze Userspace-Modus.“ |
+| **Nur Proxy (userspace)** | `mode=userspace` | Nur Programme mit Proxy-Einstellung erreichen das Tailnet, zum Beispiel KOReader |
+
+**Abbrechen** schließt den Dialog ohne Änderung.
+
+- Wählst du einen anderen Modus und Tailscale läuft, speichert die App die Einstellung und verbindet neu. Der neue Modus gilt nach diesem Verbinden. Während des Verbindens zeigt der Hauptknopf „Bitte warten …“.
+- Ist Tailscale aus, speichert die App nur die Einstellung. Der Modus gilt beim nächsten **Verbinden**.
+- „Jetzt in Gebrauch“ zeigt den Modus, den tailscaled benutzt: „TUN (alle Programme)“ oder „nur Proxy (userspace)“. Mit **Automatisch** sagt dir diese Zeile, ob TUN auf diesem Kindle geht.
+
+Die Einzelheiten zu TUN stehen im nächsten Abschnitt.
+
 ## TUN: Tailscale für jedes Programm
 
 Im TUN-Modus erreicht jedes Programm auf dem Kindle das Tailnet, zum Beispiel KOReader, der Browser und Programme per SSH. Die Programme brauchen keine Proxy-Einstellung. Auch Tailnet-Namen funktionieren in jedem Programm, zum Beispiel bookserver und bookserver.example.ts.net.
@@ -280,11 +304,11 @@ Die Prüfungen und das Risiko stehen in [security.md](security.md). Andere Kindl
 
 1. Öffne die App **Tailscale**.
 2. Warte, bis der Zustand „Verbunden“ zeigt.
-3. Lies die Zeile unter dem Zustand. „Modus: tun“ heißt TUN-Modus. „Modus: userspace“ heißt Userspace-Modus.
+3. Lies die Zeile unter dem Zustand. „Modus: tun“ heißt TUN-Modus. „Modus: userspace“ heißt Userspace-Modus. Die Zeile „Netzwerkmodus“ zeigt dasselbe als „Jetzt in Gebrauch“.
 
 **Tailscale Status** zeigt dieselbe Zeile.
 
-**Upgrade von einer älteren Version:** Ein Upgrade behält `settings.txt`. Eine `settings.txt` aus einer Version vor 0.6.0 enthält die Zeile `mode=userspace`. Darum bleibt TUN aus. So schaltest du TUN ein:
+**Upgrade von einer älteren Version:** Ein Upgrade behält `settings.txt`. Eine `settings.txt` aus einer Version vor 0.6.0 enthält die Zeile `mode=userspace`. Darum bleibt TUN aus. Um TUN einzuschalten, tippe auf den Knopf in der Zeile „Netzwerkmodus“ und dann auf **Automatisch (empfohlen)**. Oder ändere die Datei über USB:
 
 1. Verbinde den Kindle per USB mit dem Computer.
 2. Öffne `kindle-tailscale/settings.txt` mit einem Texteditor.
@@ -362,12 +386,12 @@ Danach verschwindet der Hinweis in der App.
 
 ## Einstellungen
 
-Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 6 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding` und `hostname`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
+Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 7 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname` und `mode`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
 
 | Name | Bedeutung | Standard | Erlaubte Werte |
 | --- | --- | --- | --- |
 | `hostname` | Name des Kindle im Tailnet. Dialog in der App, siehe „Gerätename“ oben. | `kindle` | Buchstaben, Ziffern, `-`. Kein `-` am Anfang oder Ende. Bis zu 63 Zeichen. |
-| `mode` | Netzwerkmodus. `auto`: TUN, wenn möglich, sonst `userspace`. `tun`: wie `auto`, und der Bildschirm zeigt „TUN nicht verfügbar. Nutze Userspace-Modus.“, wenn TUN nicht möglich ist. `userspace`: Nur Programme mit Proxy-Einstellung erreichen das Tailnet. Siehe „TUN: Tailscale für jedes Programm“ oben. | `auto` | `auto`, `tun`, `userspace` |
+| `mode` | Netzwerkmodus. `auto`: TUN, wenn möglich, sonst `userspace`. `tun`: wie `auto`, und der Bildschirm zeigt „TUN nicht verfügbar. Nutze Userspace-Modus.“, wenn TUN nicht möglich ist. `userspace`: Nur Programme mit Proxy-Einstellung erreichen das Tailnet. Dialog in der App, siehe „Netzwerkmodus“ oben. | `auto` | `auto`, `tun`, `userspace` |
 | `tun_dns` | Nur im TUN-Modus. `on`: Tailnet-Namen wie bookserver funktionieren in jedem Programm. Das Paket trägt den Resolver von Tailscale als ersten in `/var/run/resolv.conf` ein. `off`: Das Paket ändert diese Datei nicht. | `on` | `on`, `off` |
 | `proxy` | Adresse des lokalen Proxys. SOCKS5 und HTTP teilen sich den Port. | `127.0.0.1:1055` | `127.0.0.1:<port>` |
 | `ssh` | Tailscale-SSH: Geräte im Tailnet dürfen eine root-Shell auf dem Kindle öffnen, wenn deine Tailnet-Regeln das erlauben. Schalter in der App. | `off` | `on`, `off` |
@@ -432,7 +456,7 @@ Standardmäßig startet Tailscale nur, wenn du in der App auf **Verbinden** tipp
 2. Tippe in der Zeile „Autostart“ auf **An**. Der Text darunter ändert sich zu „Schreibt in den Systembereich. Zum Bestätigen noch einmal auf An tippen.“
 3. Tippe innerhalb von 10 Sekunden noch einmal auf **An**.
 
-Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sobald WLAN da ist. Mit Quick Actions geht auch **Tailscale Autostart on**. **Autostart einschalten** in Schritt 8 des Einrichtungs-Assistenten geht ebenfalls und verlangt ein zweites Tippen. Die Quick Action fragt nicht nach.
+Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sobald WLAN da ist. Mit Quick Actions geht auch **Tailscale Autostart on**. **Autostart einschalten** in Schritt 9 des Einrichtungs-Assistenten geht ebenfalls und verlangt ein zweites Tippen. Die Quick Action fragt nicht nach.
 
 **Ausschalten:** Tippe in der Zeile „Autostart“ auf **Aus**, oder tippe auf **Tailscale Autostart off**. Die Datei im Systembereich wird gelöscht.
 
@@ -460,3 +484,16 @@ Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sob
 Den Platz der gespeicherten Versionen gibst du so frei: Lösche den Ordner `kindle-tailscale/versions` über USB.
 
 Die Anmeldung löschst du so: Lösche per SSH den Ordner `/var/local/tailscale` und entferne den Kindle in der Tailscale-Verwaltung.
+
+## Über diese App
+
+Tippe am Fuß der App auf **Über**. Der Dialog „Über diese App“ zeigt:
+
+- die Version des Pakets, zum Beispiel „kindle-tailscale 0.7.0“
+- den Hinweis, dass dies eine inoffizielle App ist, die nicht von Tailscale Inc. oder Amazon stammt und von ihnen weder empfohlen noch unterstützt wird
+- die Marken von Tailscale Inc. und Amazon
+- die Lizenz der App: MIT
+- eine kurze Liste der Teile von Dritten: die Tailscale-Programme (BSD-3-Clause, heruntergeladen, nicht im Paket), `tun.ko` (GPL-2.0), qrcode-generator (MIT) und tailscale_kual (MIT)
+- wo die vollen Texte stehen
+
+**Schließen** schließt den Dialog. Die vollen Texte stehen in den Dateien `LICENSE`, `NOTICE.md` und `THIRD_PARTY.md`. Sie liegen im Paketordner `kmc/kpm/packages/kindle-tailscale/` im USB-Speicher und im Repository. Der Lizenztext von `tun.ko` ist `kmod/LICENSE-GPL-2.0` im Paketordner.

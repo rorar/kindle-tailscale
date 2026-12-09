@@ -20,13 +20,17 @@ Tap on "Tailscale" (documents/kts-app.sh)
       starts the watcher: launch.sh app-watch <server PID> <port>
       waits up to 15 s until the app is in front, then the scriptlet ends
   → mesquite shows index.html. It loads session.js, i18n.js, qrcode.js, app.js.
-    app.js requests /api/status every 10 s, every 2.5 s during an action or a login.
+    Until the first status: loading screen (icons/app.png, 3 dots, a step every 600 ms),
+    app.js requests /api/status every 2 s. No answer for 10 s: "no connection".
+    Then app.js requests /api/status every 10 s, every 2.5 s during an action or a login.
     If the status has onboarding other than done, app.js opens the setup assistant.
   → do_app_watch reads com.lab126.appmgrd activeApp every 2 s.
     App no longer in front or 30 minutes over: stop the server, delete session.js.
     If session.js has a different port, a newer session runs. The watcher then
     stops only its own server and leaves session.js alone.
 ```
+
+`viewState(hadStatus, hasStatus, since, now)` in `app.js` decides what the page shows: `status` when a status is there, `loading` before the first status for `LOST_AFTER` (10000 ms) after the page loaded, else `lost`. The loading screen is the element `#loading` above the page. A timer changes the class of `#ldots` to `ld1`, `ld2`, `ld3`, so the dots appear one after another. E-ink has no smooth animation, so each step is one class change. `render` hides the loading screen at the end of the first complete status, or when `viewState` returns `lost`. After a first status, a failed request shows the text `app.lost` at once.
 
 No part runs continuously, except tailscaled itself. The app server runs only while the app is open.
 
@@ -111,6 +115,7 @@ package/kmod/<kernel release>_<id>/
   proc_version   the exact text of /proc/version of the kernel build
   sha256         SHA-256 of tun.ko, 64 hex digits
   SOURCE.txt     source archive and its MD5, configuration, compiler, checks, license
+package/kmod/LICENSE-GPL-2.0   full text of the GPL-2.0, for every tun.ko
 ```
 
 The package ships `kmod/4.1.15-lab126_2025-03-14/` for the Kindle Paperwhite 4 with firmware 5.18.1. `load_bundled_tun` compares the complete text of `/proc/version`, not only the kernel release. The text also contains the build number and the build time. `tools/kmod/build-tun.sh` writes new folders, see [development.md](development.md).
@@ -185,7 +190,7 @@ The function `param` reads a parameter value only up to the first character that
 
 | Action | Parameters | Answer | Effect |
 | --- | --- | --- | --- |
-| `status` | none | 200 with JSON | State, address, settings, language, KOReader state, login link, running job and its last 4 lines |
+| `status` | none | 200 with JSON | State, address, settings, language, KOReader state, login link, running job and its last 4 lines. `mode` is the mode in use (`tun` or `userspace`, empty when tailscaled does not run), `mode_setting` is the setting `mode`. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off` | none | 202, or 409 if a job runs | `launch.sh <action>` as a background job. PID, name, and output in `/tmp/kindle-tailscale/job.*` |
 | `cancel` | none | 200 with JSON | Only if the running job is `taildrop`: `touch taildrop.cancel`, kill the PID from `taildrop.pid`. Other jobs continue. |
 | `rollback` | v: version | 202, 409, or 400 if v is not digits and dots | `launch.sh rollback <version>` as a background job |
@@ -194,7 +199,7 @@ The function `param` reads a parameter value only up to the first character that
 | `probe` | u: address, hex-encoded | 200 with JSON, 400 for an invalid address | `hex_decode`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, only the status code |
 | `done` | none | 200 with JSON | `set_setting onboarding done` |
 | `quick` | v: `on`, `off`, or a list | 200 with JSON, 400 for an invalid value | `set_setting quick_actions`, `install_scriptlets`, read the library again |
-| `set` | k: `lang`, `ssh`, `auto_update`, or `hostname`, v: value | 200 with JSON, 400 for a different name or an invalid value | `set_setting`. For `hostname`, `valid_setting` permits only `A-Za-z0-9-`, no `-` at the start or end, at most 63 characters. |
+| `set` | k: `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, or `mode`, v: value | 200 with JSON, 400 for a different name or an invalid value | `set_setting`. For `hostname`, `valid_setting` permits only `A-Za-z0-9-`, no `-` at the start or end, at most 63 characters. For `mode`: `auto`, `tun`, `userspace`. The app starts the job `start` after `hostname` or `mode` if tailscaled ran. |
 
 Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see [security.md](security.md).
 
@@ -210,12 +215,27 @@ Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see 
 | `tailscale.version` | Pinned Tailscale version with SHA-256 |
 | `settings.default` | Template for `settings.txt` |
 | `kmod/<name>/` | `tun.ko` for one Kindle kernel build, with `proc_version`, `sha256`, and `SOURCE.txt`. See "TUN mode" above. |
+| `kmod/LICENSE-GPL-2.0` | License text of `tun.ko`. `load_bundled_tun` skips it, because it is not a folder with `tun.ko`. |
+| `LICENSE`, `NOTICE.md`, `THIRD_PARTY.md` | Only in the built package, see "Legal files" below |
 | `i18n/<code>.txt` | One language file for each language: texts of the scripts and of the app |
 | `scriptlets/kts-app.sh` | Library entry **Tailscale** with an icon. Opens the app. |
 | `scriptlets/kts-*.sh` | the 7 quick actions, one for each action |
 | `app/server.sh` | App server: answers one HTTP request of the app |
 | `app/koreader-proxy.lua` | Reads and changes the proxy in the KOReader settings. Runs with the luajit of KOReader. |
-| `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), the folder `flags/` with one SVG flag for each language and `none.svg`, and the folder `icons/` with the 4 status icons `state-ok.svg`, `state-off.svg`, `state-wait.svg`, `state-login.svg` |
+| `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), the folder `flags/` with one SVG flag for each language and `none.svg`, and the folder `icons/` with the 4 status icons `state-ok.svg`, `state-off.svg`, `state-wait.svg`, `state-login.svg` and the app icon `app.png` |
+
+## Legal files
+
+| File | Content | In the package |
+| --- | --- | --- |
+| `LICENSE` | MIT license of kindle-tailscale, and below it the MIT license of tailscale_kual | top folder, added by `tools/build.sh` |
+| `NOTICE.md` | Unofficial app, trademarks of Tailscale Inc. and Amazon, in English and German | top folder, added by `tools/build.sh` |
+| `THIRD_PARTY.md` | Each third-party part with author, license, and source. For `tun.ko`: the corresponding source (Amazon's archive, configuration, build scripts) and the written offer | top folder, added by `tools/build.sh` |
+| `package/kmod/LICENSE-GPL-2.0` | Full text of the GPL-2.0 for `tun.ko`, from gnu.org | `kmod/LICENSE-GPL-2.0` |
+
+The files `LICENSE`, `NOTICE.md`, and `THIRD_PARTY.md` stay in the top folder of the repository, so that GitHub shows them. `tools/build.sh` copies `package/` and these 3 files into `dist/stage/`, packs this folder, and deletes it. It stops if one of the 4 files is missing in the archive. On the Kindle, KPM unpacks them into `/mnt/us/kmc/kpm/packages/kindle-tailscale/`. Thus the GPL text travels with the binary `tun.ko`.
+
+The app shows a short version: the button **Info** at the foot opens `openInfoDialog` in `app.js`. The texts are the keys `app.info*` in the language files. The dialog draws no file of the package.
 
 ## Storage on the Kindle
 
@@ -247,6 +267,8 @@ The folder `app/waf/icons/` has 4 SVG files, 56 × 56 pixels, black and white fo
 | `off` | all other cases, also without a status | circle with an X |
 
 `iconImg(name)` returns the tag `<img class="sicon" src="icons/state-<name>.svg">`. The main screen shows it next to the state, the setup assistant in step `login`. `setIcon` changes the image only when the name changes, so the e-ink screen does not redraw it at each status.
+
+`icons/app.png` is the icon of the loading screen, 240 × 240 pixels, grayscale. It is the same image as the line `# Icon:` in `scriptlets/kts-app.sh`. A test checks that both are equal.
 
 `register_waf` copies the folder with the rest of `app/waf/`.
 
@@ -348,10 +370,11 @@ The script sets `package.path` to `frontend/?.lua;common/?.lua`. Thus `require("
 
 The setup assistant is the section "onboarding" in `app.js`. It runs completely in the app page and uses only actions of the app server.
 
-- `OB_STEPS` has 8 steps: `lang`, `check`, `programs`, `login`, `koreader`, `test`, `quick`, `autostart`.
+- `OB_STEPS` has 9 steps: `lang`, `check`, `programs`, `login`, `mode`, `koreader`, `test`, `quick`, `autostart`.
 - The assistant draws itself into the overlay. It draws again at each new status, so that the login and the jobs update while it is open.
-- It opens one time for each page load if `status.onboarding` is not `done`. **Close** in step 1 and **Finish** in step 8 call `done`. The server then sets `onboarding` to `done`.
-- The language dialog, the device name dialog, and the quick actions dialog return to the assistant when they close.
+- It opens one time for each page load if `status.onboarding` is not `done`. **Close** in step 1 and **Finish** in step 9 call `done`. The server then sets `onboarding` to `done`.
+- The language dialog, the device name dialog, the network mode dialog, and the quick actions dialog return to the assistant when they close.
+- Step `mode` shows the setting (`mode_setting`) and the mode in use (`mode`) with the button **Choose network mode**. It is always complete. The dialog `openModeDialog` is the same as in the main screen: a different choice calls `set?k=mode`, and if tailscaled ran, the job `start`.
 - Step `login` shows the status icon, the device name with the button **Change device name**, and the text `app.qrMaking` while the job `start` runs without a login link.
 - Step `test` calls `catalogs` one time. For each test, the function `hex` encodes the address and calls `probe?u=<hex>`. For a character above code 126, `hex` returns nothing, and the app shows the code 000 without a request. A code other than 000 that does not start with 5 counts as success.
 

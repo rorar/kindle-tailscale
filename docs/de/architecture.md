@@ -20,13 +20,17 @@ Tippen auf "Tailscale" (documents/kts-app.sh)
       startet den Wächter: launch.sh app-watch <Server-PID> <port>
       wartet bis zu 15 s, bis die App vorne ist, dann endet das Scriptlet
   → mesquite zeigt index.html. Sie lädt session.js, i18n.js, qrcode.js, app.js.
-    app.js fragt /api/status alle 10 s ab, während einer Aktion oder Anmeldung alle 2,5 s.
+    Bis zum ersten Status: Ladebildschirm (icons/app.png, 3 Punkte, ein Schritt alle 600 ms),
+    app.js fragt /api/status alle 2 s ab. 10 s keine Antwort: „keine Verbindung“.
+    Danach fragt app.js /api/status alle 10 s ab, während einer Aktion oder Anmeldung alle 2,5 s.
     Hat der Status ein anderes onboarding als done, öffnet app.js den Einrichtungs-Assistenten.
   → do_app_watch fragt alle 2 s com.lab126.appmgrd activeApp ab.
     App nicht mehr vorne oder 30 Minuten vorbei: Server stoppen, session.js löschen.
     Hat session.js einen anderen Port, läuft eine neuere Sitzung. Der Wächter
     stoppt dann nur seinen eigenen Server und lässt session.js stehen.
 ```
+
+`viewState(hadStatus, hasStatus, since, now)` in `app.js` bestimmt, was die Seite zeigt: `status`, wenn ein Status da ist, `loading` vor dem ersten Status für `LOST_AFTER` (10000 ms) nach dem Laden der Seite, sonst `lost`. Der Ladebildschirm ist das Element `#loading` über der Seite. Ein Timer setzt die Klasse von `#ldots` auf `ld1`, `ld2`, `ld3`, so erscheinen die Punkte nacheinander. E-Ink kennt keine flüssige Animation, darum ist jeder Schritt ein Klassenwechsel. `render` blendet den Ladebildschirm am Ende des ersten vollständigen Status aus, oder wenn `viewState` `lost` liefert. Nach einem ersten Status zeigt eine fehlgeschlagene Anfrage sofort den Text `app.lost`.
 
 Kein Teil läuft dauerhaft außer tailscaled selbst. Der App-Server läuft nur, solange die App offen ist.
 
@@ -111,6 +115,7 @@ package/kmod/<Kernel-Release>_<Kennung>/
   proc_version   der genaue Text von /proc/version des Kernel-Builds
   sha256         SHA-256 von tun.ko, 64 Hex-Zeichen
   SOURCE.txt     Quellarchiv und seine MD5, Konfiguration, Compiler, Prüfungen, Lizenz
+package/kmod/LICENSE-GPL-2.0   voller Text der GPL-2.0, für jedes tun.ko
 ```
 
 Das Paket bringt `kmod/4.1.15-lab126_2025-03-14/` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. `load_bundled_tun` vergleicht den ganzen Text von `/proc/version`, nicht nur das Kernel-Release. Der Text enthält auch die Build-Nummer und die Build-Zeit. `tools/kmod/build-tun.sh` schreibt neue Ordner, siehe [development.md](development.md).
@@ -185,7 +190,7 @@ Die Funktion `param` liest einen Parameterwert nur bis zum ersten Zeichen, das n
 
 | Aktion | Parameter | Antwort | Wirkung |
 | --- | --- | --- | --- |
-| `status` | keine | 200 mit JSON | Zustand, Adresse, Einstellungen, Sprache, KOReader-Zustand, Anmelde-Link, laufender Job und dessen letzte 4 Zeilen |
+| `status` | keine | 200 mit JSON | Zustand, Adresse, Einstellungen, Sprache, KOReader-Zustand, Anmelde-Link, laufender Job und dessen letzte 4 Zeilen. `mode` ist der Modus in Gebrauch (`tun` oder `userspace`, leer, wenn tailscaled nicht läuft), `mode_setting` ist die Einstellung `mode`. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off` | keine | 202, oder 409 wenn ein Job läuft | `launch.sh <aktion>` als Hintergrund-Job. PID, Name und Ausgabe in `/tmp/kindle-tailscale/job.*` |
 | `cancel` | keine | 200 mit JSON | Nur wenn der laufende Job `taildrop` ist: `touch taildrop.cancel`, PID aus `taildrop.pid` beenden. Andere Jobs laufen weiter. |
 | `rollback` | v: Version | 202, 409, oder 400 wenn v nicht aus Ziffern und Punkten besteht | `launch.sh rollback <version>` als Hintergrund-Job |
@@ -194,7 +199,7 @@ Die Funktion `param` liest einen Parameterwert nur bis zum ersten Zeichen, das n
 | `probe` | u: Adresse, hex-kodiert | 200 mit JSON, 400 bei ungültiger Adresse | `hex_decode`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, nur der Statuscode |
 | `done` | keine | 200 mit JSON | `set_setting onboarding done` |
 | `quick` | v: `on`, `off` oder eine Liste | 200 mit JSON, 400 bei ungültigem Wert | `set_setting quick_actions`, `install_scriptlets`, Bibliothek neu einlesen |
-| `set` | k: `lang`, `ssh`, `auto_update` oder `hostname`, v: Wert | 200 mit JSON, 400 bei anderem Namen oder ungültigem Wert | `set_setting`. Für `hostname` erlaubt `valid_setting` nur `A-Za-z0-9-`, kein `-` am Anfang oder Ende, höchstens 63 Zeichen. |
+| `set` | k: `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note` oder `mode`, v: Wert | 200 mit JSON, 400 bei anderem Namen oder ungültigem Wert | `set_setting`. Für `hostname` erlaubt `valid_setting` nur `A-Za-z0-9-`, kein `-` am Anfang oder Ende, höchstens 63 Zeichen. Für `mode`: `auto`, `tun`, `userspace`. Nach `hostname` oder `mode` startet die App den Job `start`, wenn tailscaled lief. |
 
 Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe stehen in [security.md](security.md).
 
@@ -210,12 +215,27 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | `tailscale.version` | Gepinnte Tailscale-Version mit SHA-256 |
 | `settings.default` | Vorlage für `settings.txt` |
 | `kmod/<name>/` | `tun.ko` für einen Kernel-Build des Kindle, mit `proc_version`, `sha256` und `SOURCE.txt`. Siehe „TUN-Modus“ oben. |
+| `kmod/LICENSE-GPL-2.0` | Lizenztext von `tun.ko`. `load_bundled_tun` überspringt ihn, weil er kein Ordner mit `tun.ko` ist. |
+| `LICENSE`, `NOTICE.md`, `THIRD_PARTY.md` | Nur im gebauten Paket, siehe „Rechtliche Dateien“ unten |
 | `i18n/<code>.txt` | Eine Sprachdatei pro Sprache: Texte der Skripte und der App |
 | `scriptlets/kts-app.sh` | Bibliothekseintrag **Tailscale** mit Symbol. Öffnet die App. |
 | `scriptlets/kts-*.sh` | die 7 Quick Actions, je eine pro Aktion |
 | `app/server.sh` | App-Server: beantwortet eine HTTP-Anfrage der App |
 | `app/koreader-proxy.lua` | Liest und ändert den Proxy in den KOReader-Einstellungen. Läuft mit dem luajit von KOReader. |
-| `app/waf/` | App-Seite: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), der Ordner `flags/` mit einer SVG-Flagge pro Sprache und `none.svg` und der Ordner `icons/` mit den 4 Status-Symbolen `state-ok.svg`, `state-off.svg`, `state-wait.svg`, `state-login.svg` |
+| `app/waf/` | App-Seite: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), der Ordner `flags/` mit einer SVG-Flagge pro Sprache und `none.svg` und der Ordner `icons/` mit den 4 Status-Symbolen `state-ok.svg`, `state-off.svg`, `state-wait.svg`, `state-login.svg` und dem App-Symbol `app.png` |
+
+## Rechtliche Dateien
+
+| Datei | Inhalt | Im Paket |
+| --- | --- | --- |
+| `LICENSE` | MIT-Lizenz von kindle-tailscale und darunter die MIT-Lizenz von tailscale_kual | oberster Ordner, von `tools/build.sh` eingefügt |
+| `NOTICE.md` | Inoffizielle App, Marken von Tailscale Inc. und Amazon, auf Englisch und Deutsch | oberster Ordner, von `tools/build.sh` eingefügt |
+| `THIRD_PARTY.md` | Jeder Teil von Dritten mit Urheber, Lizenz und Quelle. Für `tun.ko`: der zugehörige Quellcode (Amazons Archiv, Konfiguration, Build-Skripte) und das schriftliche Angebot | oberster Ordner, von `tools/build.sh` eingefügt |
+| `package/kmod/LICENSE-GPL-2.0` | Voller Text der GPL-2.0 für `tun.ko`, von gnu.org | `kmod/LICENSE-GPL-2.0` |
+
+Die Dateien `LICENSE`, `NOTICE.md` und `THIRD_PARTY.md` bleiben im obersten Ordner des Repositorys, damit GitHub sie zeigt. `tools/build.sh` kopiert `package/` und diese 3 Dateien nach `dist/stage/`, packt diesen Ordner und löscht ihn. Fehlt eine der 4 Dateien im Archiv, bricht es ab. Auf dem Kindle entpackt KPM sie nach `/mnt/us/kmc/kpm/packages/kindle-tailscale/`. So reist der GPL-Text mit der Binärdatei `tun.ko`.
+
+Die App zeigt eine Kurzfassung: Der Knopf **Über** am Fuß öffnet `openInfoDialog` in `app.js`. Die Texte sind die Schlüssel `app.info*` in den Sprachdateien. Der Dialog liest keine Datei des Pakets.
 
 ## Ablage auf dem Kindle
 
@@ -247,6 +267,8 @@ Der Ordner `app/waf/icons/` hat 4 SVG-Dateien, 56 × 56 Pixel, schwarz-weiß fü
 | `off` | alle anderen Fälle, auch ohne Status | Kreis mit X |
 
 `iconImg(name)` liefert das Tag `<img class="sicon" src="icons/state-<name>.svg">`. Der Hauptbildschirm zeigt es neben dem Zustand, der Einrichtungs-Assistent in Schritt `login`. `setIcon` wechselt das Bild nur, wenn sich der Name ändert. So zeichnet der E-Ink-Bildschirm es nicht bei jedem Status neu.
+
+`icons/app.png` ist das Symbol des Ladebildschirms, 240 × 240 Pixel, Graustufen. Es ist dasselbe Bild wie die Zeile `# Icon:` in `scriptlets/kts-app.sh`. Ein Test prüft, dass beide gleich sind.
 
 `register_waf` kopiert den Ordner mit dem Rest von `app/waf/`.
 
@@ -348,10 +370,11 @@ Das Skript setzt `package.path` auf `frontend/?.lua;common/?.lua`. So lädt `req
 
 Der Einrichtungs-Assistent ist der Abschnitt „onboarding“ in `app.js`. Er läuft ganz in der App-Seite und nutzt nur Aktionen des App-Servers.
 
-- `OB_STEPS` hat 8 Schritte: `lang`, `check`, `programs`, `login`, `koreader`, `test`, `quick`, `autostart`.
+- `OB_STEPS` hat 9 Schritte: `lang`, `check`, `programs`, `login`, `mode`, `koreader`, `test`, `quick`, `autostart`.
 - Der Assistent zeichnet sich in das Overlay. Er zeichnet sich bei jedem neuen Status neu, damit Anmeldung und Jobs sich aktualisieren, während er offen ist.
-- Er öffnet sich einmal pro Laden der Seite, wenn `status.onboarding` nicht `done` ist. **Schließen** in Schritt 1 und **Fertig** in Schritt 8 rufen `done` auf. Der Server setzt dann `onboarding` auf `done`.
-- Der Sprach-Dialog, der Gerätenamen-Dialog und der Quick-Actions-Dialog kehren beim Schließen zum Assistenten zurück.
+- Er öffnet sich einmal pro Laden der Seite, wenn `status.onboarding` nicht `done` ist. **Schließen** in Schritt 1 und **Fertig** in Schritt 9 rufen `done` auf. Der Server setzt dann `onboarding` auf `done`.
+- Der Sprach-Dialog, der Gerätenamen-Dialog, der Netzwerkmodus-Dialog und der Quick-Actions-Dialog kehren beim Schließen zum Assistenten zurück.
+- Schritt `mode` zeigt die Einstellung (`mode_setting`) und den Modus in Gebrauch (`mode`) mit dem Knopf **Netzwerkmodus wählen**. Er ist immer erledigt. Der Dialog `openModeDialog` ist derselbe wie im Hauptbildschirm: Eine andere Wahl ruft `set?k=mode` auf und, wenn tailscaled lief, den Job `start`.
 - Schritt `login` zeigt das Status-Symbol, den Gerätenamen mit dem Knopf **Gerätenamen ändern** und den Text `app.qrMaking`, solange der Job `start` ohne Anmelde-Link läuft.
 - Schritt `test` ruft einmal `catalogs` auf. Für jeden Test kodiert die Funktion `hex` die Adresse und ruft `probe?u=<hex>` auf. Bei einem Zeichen über Code 126 liefert `hex` nichts, und die App zeigt ohne Anfrage den Code 000. Ein Code außer 000, der nicht mit 5 beginnt, zählt als Erfolg.
 

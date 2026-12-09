@@ -620,7 +620,7 @@ do_app() {
     _port=$((40000 + 0x$(random_hex 2) % 10000))
     _autotest=""
     case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update|b-lang|b-quick|b-ob|b-host|b-logout) _autotest=$KTS_AUTOTEST ;;
+        main|b-taildrop|b-update|b-lang|b-quick|b-ob|b-host|b-logout|b-mode|b-info) _autotest=$KTS_AUTOTEST ;;
     esac
     printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s", "lang": "%s"};\n' \
         "$_port" "$_token" "$_autotest" "$(lang)" >"$APP_SESSION"
