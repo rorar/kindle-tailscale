@@ -601,6 +601,8 @@ while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -
 echo Running >"$STUB/state"; touch "$STUB/expiry"
 check "status reports the key expiry" 'lib key_expiry | grep -qx "2027-06-01T10:00:00Z"'
 rm -f "$STUB/expiry"
+check "closing the expiry note stores the date" '[ "$(code "/api/set?k=expiry_note&v=2027-06-01&t=$KTS_TOKEN")" = 200 ] && grep -q "^expiry_note=2027-06-01" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=x;y&t=$KTS_TOKEN")" = 400 ]'
 check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
 check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$KTS_TOKEN")" = 400 ]'
 echo Running >"$STUB/state"

@@ -130,6 +130,10 @@
         if (s.ip) { lines.push(t("address") + ": " + s.ip); }
         lines.push(t("device") + ": " + s.hostname);
         if (s.running) { lines.push(t("mode") + ": " + s.mode + " · " + t("proxy") + ": " + s.proxy); }
+        if (s.state === "Running") {
+            if (s.key_expiry) { lines.push(t("expiresOn").replace("{1}", s.key_expiry.substring(0, 10))); }
+            else { lines.push(t(s.tagged ? "expiresNeverTag" : "expiresNever")); }
+        }
         var details = lines.join("\n");
         if ($("details").getAttribute("data-v") !== details) {
             $("details").setAttribute("data-v", details);
@@ -183,10 +187,10 @@
         // Without an ACL tag the node key expires (180 days by default), and
         // the Kindle then needs a new login. Tagged devices do not expire.
         var expiryText = "";
-        if (s.state === "Running" && !s.tagged && s.key_expiry) {
-            expiryText = t("expiryHint").replace("{1}", s.key_expiry.substring(0, 10));
+        if (s.state === "Running" && !s.tagged && s.key_expiry && s.expiry_note !== s.key_expiry.substring(0, 10)) {
+            expiryText = expiryHint(s);
         }
-        setText("expiry", expiryText);
+        setText("expiry-text", expiryText);
         show("expiry", expiryText !== "");
 
         setText("l-logout", t("logout"));
@@ -351,6 +355,10 @@
     // button offers Connect, which shows the login, not Disconnect.
     function isConnectedOrTrying(s) {
         return !!(s && s.running && s.state !== "NeedsLogin" && s.state !== "NeedsMachineAuth");
+    }
+
+    function expiryHint(s) {
+        return t("expiryHint").replace("{1}", s.key_expiry.substring(0, 10)).replace("{2}", s.hostname);
     }
 
     function stateIcon(s) {
@@ -556,7 +564,7 @@
             if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", t("connect"), "ok"); }
             done = s.state === "Running";
             if (done && !s.tagged && s.key_expiry) {
-                html += '<div class="note">' + t("expiryHint").replace("{1}", s.key_expiry.substring(0, 10)) + "</div>";
+                html += '<div class="note">' + esc(expiryHint(s)) + "</div>";
             } else if (done && !s.tagged) {
                 html += '<div class="dline">' + t("expiryOff") + "</div>";
             }
@@ -737,6 +745,11 @@
     });
     bindPress($("b-host"), openHostDialog);
     bindPress($("b-logout"), openLogoutDialog);
+    // Closing the note hides it until the expiry date changes.
+    bindPress($("b-expiry-close"), function () {
+        if (!status || !status.key_expiry) { return; }
+        api("set?k=expiry_note&v=" + status.key_expiry.substring(0, 10), took);
+    });
     bindPress($("b-update"), openVersionsDialog);
     bindPress($("b-ob"), startOnboarding);
 

@@ -101,7 +101,7 @@ status_json() {
     fi
     _out=$(tail -n 4 "$JOB_OUT_FILE" 2>/dev/null)
     _pkgver=$(sed -n 's/.*"version": *\[\([0-9]*\), *\([0-9]*\), *\([0-9]*\)\].*/\1.\2.\3/p' "$PKG_DIR/manifest.json")
-    printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
+    printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
         "$(json_str "$_pkgver")" "$_kernel" "$_bin" "$_running" "$(json_str "$_state")" \
         "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
         "$(json_str "$(cat "$RUN_DIR/mode" 2>/dev/null)")" "$(json_str "$(get proxy)")" \
@@ -110,7 +110,7 @@ status_json() {
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \
         "$(json_str "$(lang)")" "$(json_str "$(get lang)")" "$(json_str "$(system_lang)")" "$(json_str "$(get auto_update)")" "$(json_str "$(get onboarding)")" \
         "$([ "$_running" = true ] && self_tagged && echo true || echo false)" \
-        "$(json_str "$([ "$_running" = true ] && key_expiry)")" \
+        "$(json_str "$([ "$_running" = true ] && key_expiry)")" "$(json_str "$(get expiry_note)")" \
         "$(json_str "$(koreader_proxy_state)")" "$([ -f "$KO_PREV" ] && echo true || echo false)" \
         "$(koreader_running && echo true || echo false)" \
         "$(json_str "$(tail -n 1 "$UPDATE_LOG" 2>/dev/null)")" "$(json_str "$_url")" \
@@ -186,7 +186,7 @@ case "$ACTION" in
     set)
         _k=$(param k)
         _v=$(param v)
-        case "$_k" in lang|ssh|auto_update|hostname) ;; *) fail "400 Bad Request" "key" ;; esac
+        case "$_k" in lang|ssh|auto_update|hostname|expiry_note) ;; *) fail "400 Bad Request" "key" ;; esac
         set_setting "$_k" "$_v" || fail "400 Bad Request" "value"
         reply "200 OK" "$(status_json)" ;;
     *)

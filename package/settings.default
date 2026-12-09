@@ -45,6 +45,11 @@ auto_update=weekly
 # Default: new
 onboarding=new
 
+# Key expiry note in the app: show, or the expiry date (YYYY-MM-DD) whose note you
+# closed.
+# The note comes back when the date changes. Default: show
+expiry_note=show
+
 # Extra flags for "tailscale up", on one line. Example: --accept-routes
 # Default: empty
 extra_up_args=

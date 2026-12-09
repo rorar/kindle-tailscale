@@ -196,6 +196,9 @@ valid_setting() {
             case "$2" in off|weekly) ;; *) return 1 ;; esac ;;
         onboarding)
             case "$2" in new|done) ;; *) return 1 ;; esac ;;
+        expiry_note)
+            # the expiry date whose note the user closed, or "show"
+            case "$2" in show|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) return 1 ;; esac ;;
         quick_actions)
             # on, off, or a comma list of quick action names
             case "$2" in
@@ -216,7 +219,7 @@ valid_setting() {
 
 # Defaults of all settings. settings.default in the package uses the same
 # values.
-DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new extra_up_args="
+DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
 
 default_of() {
     for _pair in $DEFAULTS; do

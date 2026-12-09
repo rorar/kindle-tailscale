@@ -4,6 +4,13 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-09
+
+### Changed
+
+- The status card shows the key expiry: "Login expires on …", "Login does not expire" or "… (ACL tag)".
+- The key expiry note names the way in the admin console: Machines → search for the device name → menu with three dots → "Disable key expiry". (The Kindle font has no ⋮ character.) It has a close button; it comes back when the expiry date changes (setting `expiry_note`).
+
 ## [0.5.1] - 2026-12-09
 
 ### Fixed
