@@ -111,13 +111,13 @@
         chrome();
         if (!s) {
             setText("state-text", t("lost"));
-            $("dot").className = "dot";
+            setIcon($("dot"), "off");
             show("login-card", false);
             return;
         }
         var stateKey = s.state || "unknown";
         setText("state-text", t(stateKey));
-        $("dot").className = (s.state === "Running") ? "dot on" : "dot";
+        setIcon($("dot"), stateIcon(s));
 
         var lines = [];
         if (!s.kernel_ok) { lines.push(t("oldKernel")); }
@@ -137,11 +137,16 @@
         }
 
         var needsLogin = s.login_url && s.state !== "Running";
-        show("login-card", !!needsLogin);
+        var makingQr = !s.login_url && s.job_running && s.job === "start" && s.state !== "Running";
+        show("login-card", !!(needsLogin || makingQr));
         if (needsLogin) {
             renderQr(s.login_url);
             setText("login-hint", t("scan"));
             setText("login-url", s.login_url);
+        } else if (makingQr) {
+            renderQr("");
+            setText("login-hint", t("qrMaking"));
+            setText("login-url", "");
         }
 
         var main = $("main");
@@ -165,9 +170,14 @@
         show("job", jobText !== "");
 
         setText("l-taildrop", t("taildrop"));
-        setText("s-taildrop", t("taildropSub"));
-        setText("b-taildrop", t("receive"));
-        setActive($("b-taildrop"), !s.job_running && s.state === "Running");
+        var waiting = s.job_running && s.job === "taildrop";
+        setText("s-taildrop", s.tagged ? t("taildropTagged") : (waiting ? t("taildropWaiting") : t("taildropSub")));
+        setText("b-taildrop", waiting ? t("cancel") : t("receive"));
+        setActive($("b-taildrop"), waiting || (!s.job_running && s.state === "Running" && !s.tagged));
+
+        setText("l-host", t("hostname"));
+        setText("s-host", t("hostnameSub"));
+        setText("b-host", s.hostname);
 
         setText("l-update", t("update"));
         setText("s-update", (s.ts_version || t("missing")) +
@@ -313,6 +323,61 @@
         setTimeout(function () { if (!ob) { $("overlay").innerHTML = ""; } }, 300);
     }
 
+    // ---------------------------------------------------------- status icon
+
+    function esc(text) { return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+
+    function stateIcon(s) {
+        if (!s) { return "off"; }
+        if (s.state === "Running") { return "ok"; }
+        if (s.job_running || s.state === "Starting" || s.state === "NoState") { return "wait"; }
+        if (s.state === "NeedsLogin" || s.state === "NeedsMachineAuth") { return "login"; }
+        return "off";
+    }
+
+    function iconImg(name) { return '<img class="sicon" src="icons/state-' + name + '.svg" alt="">'; }
+
+    function setIcon(el, name) {
+        if (el.getAttribute("data-v") === name) { return; }
+        el.setAttribute("data-v", name);
+        el.innerHTML = iconImg(name);
+    }
+
+    // ---------------------------------------------------------- device name
+
+    function openHostDialog() {
+        var ov = $("overlay"), cur = status ? status.hostname : "kindle";
+        ov.setAttribute("data-v", "");
+        ov.innerHTML = '<div class="dialog"><div class="dtitle">' + t("hostname") + "</div>" +
+            '<div class="dhint">' + t("hostnameHelp") + "</div>" +
+            '<input type="text" id="hostin" class="urlin" maxlength="63" value="' + esc(cur) + '">' +
+            '<div class="dline" id="hosterr"></div>' +
+            '<table class="dbuttons"><tr><td><button type="button" class="lrow cancel" data-a="cancel">' +
+            t("cancel") + '</button></td><td><button type="button" class="lrow ok" data-a="save">' +
+            t("save") + "</button></td></tr></table></div>";
+        show("overlay", true);
+        var b = ov.getElementsByTagName("button"), i;
+        for (i = 0; i < b.length; i++) {
+            bindPress(b[i], (function (a) {
+                return function () {
+                    if (a === "cancel") { closeOverlay(); return; }
+                    var v = $("hostin").value.replace(/^\s+|\s+$/g, "");
+                    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(v)) {
+                        setText("hosterr", t("hostnameBad"));
+                        return;
+                    }
+                    var wasRunning = status && status.running;
+                    api("set?k=hostname&v=" + v, function (d) {
+                        if (!d || !d.ok) { setText("hosterr", t("hostnameBad")); return; }
+                        closeOverlay();
+                        took(d);
+                        if (wasRunning) { run("start"); }
+                    });
+                };
+            }(b[i].getAttribute("data-a"))));
+        }
+    }
+
     // ---------------------------------------------------------- versions
 
     function openVersionsDialog() {
@@ -427,9 +492,13 @@
             if (!s.binaries) { acts += obButton("run:update", t("update_btn"), "ok"); }
             done = s.binaries;
         } else if (key === "login") {
-            html += '<div class="dline"><b>' + t(s.state || "unknown") + "</b></div>";
+            html += '<div class="dline">' + iconImg(stateIcon(s)) + "<b>" + t(s.state || "unknown") + "</b></div>";
+            html += '<div class="dline">' + t("hostname") + ": <b>" + esc(s.hostname) + "</b></div>";
+            acts += obButton("pick-host", t("hostnameChange"));
             if (s.login_url && s.state !== "Running") {
                 html += '<div class="qr" id="obqr"></div><div class="url">' + s.login_url.replace(/</g, "") + "</div>";
+            } else if (s.job_running && s.job === "start") {
+                html += '<div class="dline">' + t("qrMaking") + "</div>";
             }
             if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", t("connect"), "ok"); }
             done = s.state === "Running";
@@ -502,6 +571,7 @@
                 ob.step++; ob.probe = null; drawOnboarding(); return;
             }
             if (a === "pick-lang") { ob.returnTo = true; openLangDialog(); return; }
+            if (a === "pick-host") { ob.returnTo = true; openHostDialog(); return; }
             if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
             if (a === "pick-quick") { ob.returnTo = true; openQuickDialog(); return; }
             if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
@@ -603,7 +673,11 @@
         if (!status || status.job_running) { return; }
         run(status.running ? "stop" : "start");
     });
-    bindPress($("b-taildrop"), function () { run("taildrop"); });
+    bindPress($("b-taildrop"), function () {
+        if (status && status.job_running && status.job === "taildrop") { api("cancel", took); return; }
+        run("taildrop");
+    });
+    bindPress($("b-host"), openHostDialog);
     bindPress($("b-update"), openVersionsDialog);
     bindPress($("b-ob"), startOnboarding);
 

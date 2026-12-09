@@ -4,6 +4,19 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-09
+
+### Added
+
+- Status icons: a check mark for connected, an X for off, dots while starting, an exclamation mark when a login is needed. In the app and in the setup assistant.
+- While the login link is fetched, the app shows "The QR code is being made".
+- Device name: change the name of the Kindle in the tailnet from the app (row "Device name") and in the assistant (step "Log in"). Letters, digits and "-", up to 63 characters.
+- Taildrop waits up to 5 minutes for files, and the button changes to "Cancel" while it waits.
+
+### Changed
+
+- Taildrop is not possible on a Kindle with an ACL tag: Tailscale only sends files between devices of the same user. The app says so and does not offer the button.
+
 ## [0.3.1] - 2026-12-09
 
 ### Fixed

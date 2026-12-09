@@ -4,7 +4,7 @@
   "name": "Tailscale",
   "author": "rorar",
   "description": "Connect a jailbroken Kindle to a Tailscale network. No daemon, no root file system changes unless you turn on autostart.",
-  "version": [0, 3, 1],
+  "version": [0, 4, 0],
   "dependencies": [],
   "supported_platforms": ["kindlepw2", "kindlehf"]
 }

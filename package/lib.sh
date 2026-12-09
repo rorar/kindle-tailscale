@@ -163,8 +163,9 @@ valid_setting() {
     case "$1" in
         hostname)
             case "$2" in
-                ""|-*|*[!A-Za-z0-9-]*) return 1 ;;
-            esac ;;
+                ""|-*|*-|*[!A-Za-z0-9-]*) return 1 ;;
+            esac
+            [ "${#2}" -le 63 ] || return 1 ;;
         mode)
             case "$2" in userspace|tun) ;; *) return 1 ;; esac ;;
         ssh|no_logs)
@@ -366,6 +367,12 @@ daemon_pid() {
 backend_state() {
     ts status --json 2>/dev/null |
         sed -n 's/.*"BackendState"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# self_tagged returns 0 if this Kindle has an ACL tag in the tailnet.
+# Taildrop does not work with tagged devices.
+self_tagged() {
+    ts status --json --peers=false 2>/dev/null | grep -q '"tag:'
 }
 
 # wait_backend SECONDS waits until tailscaled answers on its socket.

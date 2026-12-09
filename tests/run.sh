@@ -66,7 +66,9 @@ case "\$1" in
     version) echo "$2"; echo "  tailscale commit: test" ;;
     status)
         [ -f "\$STUB/daemon" ] || exit 1
-        echo "{\"BackendState\": \"\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)\"}" ;;
+        tags=""
+        [ -f "\$STUB/tagged" ] && tags=', "Tags": ["tag:kindle"]'
+        echo "{\"BackendState\": \"\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)\"\$tags}" ;;
     ip) echo 100.64.0.1 ;;
     up)
         shift
@@ -83,7 +85,7 @@ case "\$1" in
         fi
         [ -f "\$STUB/up_fails" ] && exit 1
         echo Running >"\$STUB/state" ;;
-    file) shift; echo "file \$*" >>"\$STUB/calls" ;;
+    file) shift; echo "file \$*" >>"\$STUB/calls"; [ -f "\$STUB/taildrop_slow" ] && sleep 30 ;;
 esac
 EOF
     if [ "${3:-}" = broken ]; then
@@ -317,6 +319,27 @@ sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
 check "the upgrade starts Tailscale again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out"'
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
+# ---------------------------------------------------------------- taildrop and device name
+
+setup taildrop
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+echo Running >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
+check "taildrop waits for files" 'grep -q "file get --wait --conflict=rename" "$STUB/calls" && grep -q "Waiting for files" "$R/out"'
+touch "$STUB/tagged"
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
+check "taildrop explains that a tagged Kindle cannot receive" 'grep -q "ACL tag" "$R/out" && ! grep -q "file get" "$STUB/calls"'
+rm -f "$STUB/tagged"
+for good in kindle kindle-MaxMustermann k1 "$(printf "a%.0s" $(seq 1 63))"; do
+    check "device name '$good' is accepted" "lib valid_setting hostname '$good'"
+done
+for bad in kindle- -kindle "kindle max" "kindle_max" "$(printf "a%.0s" $(seq 1 64))"; do
+    check "device name '$bad' is rejected" "! lib valid_setting hostname '$bad'"
+done
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
 # ---------------------------------------------------------------- settings
 
 setup settings_write
@@ -546,7 +569,7 @@ check "POST is refused" '[ "$(printf "POST /api/start?t=%s HTTP/1.1\r\nHost: 127
 check "an unknown action is refused" '[ "$(code "/api/reboot?t=$KTS_TOKEN")" = 404 ]'
 check "a path outside /api is refused" '[ "$(code "/etc/passwd?t=$KTS_TOKEN")" = 404 ]'
 check "set lang=de works" '[ "$(code "/api/set?k=lang&v=de&t=$KTS_TOKEN")" = 200 ] && grep -q "^lang=de" "$R/mnt/us/kindle-tailscale/settings.txt"'
-check "set of another key is refused" '[ "$(code "/api/set?k=hostname&v=x&t=$KTS_TOKEN")" = 400 ]'
+check "set of another key is refused" '[ "$(code "/api/set?k=proxy&v=x&t=$KTS_TOKEN")" = 400 ]'
 check "set of an invalid value is refused" '[ "$(code "/api/set?k=ssh&v=maybe&t=$KTS_TOKEN")" = 400 ]'
 check "quick on via the app adds the entries" '[ "$(code "/api/quick?v=on&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-start.sh" ]'
 check "quick list via the app" '[ "$(code "/api/quick?v=stop,update&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-stop.sh" ] && [ ! -e "$R/mnt/us/documents/kts-start.sh" ]'
@@ -564,6 +587,24 @@ printf '#!/bin/sh\necho "curl $*" >>"$STUB/calls"\nprintf 401\n' >"$R/stubs/curl
 check "probe fetches through the local proxy" '[ "$(code "/api/probe?u=$(printf "http://bookserver:25600/opds" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 200 ] && grep -q "curl .*-x http://127.0.0.1:1055 .*http://bookserver:25600/opds" "$STUB/calls"'
 check "done marks the assistant as finished" '[ "$(code "/api/done?t=$KTS_TOKEN")" = 200 ] && grep -q "^onboarding=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
 check "catalogs without KOReader is an empty list" 'req "/api/catalogs?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"catalogs\":\[\]"'
+check "set hostname via the app" '[ "$(code "/api/set?k=hostname&v=kindle-MaxMustermann&t=$KTS_TOKEN")" = 200 ] && grep -q "^hostname=kindle-MaxMustermann" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$KTS_TOKEN")" = 400 ]'
+echo Running >"$STUB/state"
+touch "$STUB/taildrop_slow" "$STUB/daemon"
+echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
+sleep 60 &
+echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
+DAEMON_STUB=$!
+code "/api/taildrop?t=$KTS_TOKEN" >/dev/null
+sleep 2
+JOB=$(cat "$R/tmp/kindle-tailscale/job.pid")
+check "the taildrop job runs" 'kill -0 "$JOB" 2>/dev/null'
+code "/api/cancel?t=$KTS_TOKEN" >/dev/null
+sleep 2
+check "cancel ends the taildrop job" '! kill -0 "$JOB" 2>/dev/null'
+check "cancel says so" 'grep -q "abgebrochen" "$R/tmp/kindle-tailscale/job.out"'
+kill "$DAEMON_STUB" 2>/dev/null
+rm -f "$STUB/taildrop_slow"
 unset KTS_TOKEN KTS_PORT
 
 # ---------------------------------------------------------------- app launch

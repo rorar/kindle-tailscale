@@ -255,16 +255,38 @@ do_status() {
     fi
 }
 
+# do_taildrop waits up to 5 minutes for files and saves them in the
+# Taildrop folder. The app can cancel it (action cancel).
 do_taildrop() {
     require_runtime || return 1
     if [ "$(backend_state)" != Running ]; then
         msg tailscale_is_not_connected_connect
         return 1
     fi
+    if self_tagged; then
+        msg taildrop_tagged
+        return 1
+    fi
     _dir=$KT_ROOT$(get taildrop_dir)
     mkdir -p "$_dir"
-    msg receiving_files
-    if run_limited 60 ts file get --conflict=rename "$_dir" </dev/null >/dev/null 2>&1; then
+    rm -f "$RUN_DIR/taildrop.cancel"
+    msg taildrop_waiting
+    # The PID file lets the app cancel the wait (server.sh, action cancel).
+    "$TS" --socket="$SOCKET" file get --wait --conflict=rename "$_dir" </dev/null >/dev/null 2>&1 &
+    _get=$!
+    echo "$_get" >"$RUN_DIR/taildrop.pid"
+    ( sleep "${KTS_TAILDROP_WAIT:-300}"; kill "$_get" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+    _watch=$!
+    wait "$_get"
+    _rc=$?
+    kill "$_watch" 2>/dev/null
+    rm -f "$RUN_DIR/taildrop.pid"
+    if [ -f "$RUN_DIR/taildrop.cancel" ]; then
+        rm -f "$RUN_DIR/taildrop.cancel"
+        msg taildrop_cancelled
+        return 1
+    fi
+    if [ "$_rc" -eq 0 ]; then
         rescan_library
         msg files_received_the_library_updates
     else
@@ -485,7 +507,7 @@ do_app() {
     _port=$((40000 + 0x$(random_hex 2) % 10000))
     _autotest=""
     case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update|b-lang|b-quick|b-ob) _autotest=$KTS_AUTOTEST ;;
+        main|b-taildrop|b-update|b-lang|b-quick|b-ob|b-host) _autotest=$KTS_AUTOTEST ;;
     esac
     printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s"};\n' \
         "$_port" "$_token" "$_autotest" >"$APP_SESSION"
