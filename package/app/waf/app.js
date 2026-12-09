@@ -159,7 +159,7 @@
             setText("main", t("working"));
             setActive(main, false);
         } else {
-            setText("main", s.running ? t("disconnect") : t("connect"));
+            setText("main", isConnectedOrTrying(s) ? t("disconnect") : t("connect"));
             setActive(main, s.kernel_ok && s.binaries);
         }
 
@@ -346,6 +346,12 @@
     // ---------------------------------------------------------- status icon
 
     function esc(text) { return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+
+    // tailscaled can run without a login (after Sign out). Then the main
+    // button offers Connect, which shows the login, not Disconnect.
+    function isConnectedOrTrying(s) {
+        return !!(s && s.running && s.state !== "NeedsLogin" && s.state !== "NeedsMachineAuth");
+    }
 
     function stateIcon(s) {
         if (!s) { return "off"; }
@@ -723,7 +729,7 @@
 
     bindPress($("main"), function () {
         if (!status || status.job_running) { return; }
-        run(status.running ? "stop" : "start");
+        run(isConnectedOrTrying(status) ? "stop" : "start");
     });
     bindPress($("b-taildrop"), function () {
         if (status && status.job_running && status.job === "taildrop") { api("cancel", took); return; }

@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-09
+
+### Fixed
+
+- After **Sign out**, the main button showed **Disconnect**. tailscaled still runs then, but without a login. The button now shows **Connect**, which leads to the login with the QR code.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
