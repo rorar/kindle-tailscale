@@ -326,6 +326,30 @@ check "set_setting rejects an unknown name" '! lib set_setting evil 1'
 check "json_str escapes quotes, backslashes and new lines" '[ "$(lib json_str "a\"b\\c
 d")" = "\"a\\\"b\\\\c\\nd\"" ]'
 
+# ---------------------------------------------------------------- languages
+
+setup languages
+mkdir -p "$R/mnt/us/kindle-tailscale" "$R/var/local/system"
+echo "lang=auto" >"$R/mnt/us/kindle-tailscale/settings.txt"
+printf 'LANG=de_DE.utf8\nLC_ALL=de_DE.utf8\n' >"$R/var/local/system/locale"
+check "lang=auto follows a German Kindle" '[ "$(lib lang)" = de ]'
+printf 'LANG=fr_FR.utf8\n' >"$R/var/local/system/locale"
+check "lang=auto falls back to English for a language without a file" '[ "$(lib lang)" = en ]'
+rm -f "$R/var/local/system/locale"
+check "lang=auto without a locale file is English" '[ "$(lib lang)" = en ]'
+echo "lang=de" >"$R/mnt/us/kindle-tailscale/settings.txt"
+check "msg fills placeholders" '[ "$(lib msg downloading_tailscale_about_33_mb 9.9.9)" = "Lade Tailscale 9.9.9 (etwa 33 MB) ..." ]'
+check "msg survives an argument with a placeholder in it" '[ "$(lib msg status_state "{1}")" = "Tailscale: {1}" ]'
+check "msg falls back to the key" '[ "$(lib msg no_such_key_here)" = no_such_key_here ]'
+check "lang accepts only languages with a file" '! lib valid_setting lang fr && lib valid_setting lang de && lib valid_setting lang auto'
+check "languages lists every language file" '[ "$(lib languages | cut -d" " -f1 | tr "\n" " ")" = "de en " ]'
+lib write_i18n_js >"$R/i18n.js"
+check "i18n.js defines KTS_I18N with all languages" 'grep -q "^var KTS_I18N = {\"de\":{" "$R/i18n.js" && grep -q ",\"en\":{" "$R/i18n.js"'
+if command -v node >/dev/null 2>&1; then
+    check "i18n.js is valid JavaScript" 'node -e "eval(require(\"fs\").readFileSync(process.argv[1],\"utf8\"))" "$R/i18n.js"'
+fi
+check "all language files are complete" 'sh "$REPO/tests/check-i18n.sh" >/dev/null'
+
 # ---------------------------------------------------------------- quick actions
 
 setup quick

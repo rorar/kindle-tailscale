@@ -37,8 +37,6 @@ rm -rf "$BIN_DIR" "$DATA_DIR/.staging" "$DATA_DIR/.download.tgz"
 rm -f "$LOGIN_URL_FILE" "$USB_KEY_FILE"
 remove_upstart_job
 
-say "kindle-tailscale removed. Kept: settings.txt and the login in /var/local/tailscale." \
-    "kindle-tailscale entfernt. Behalten: settings.txt und die Anmeldung in /var/local/tailscale."
-say "To forget the login: delete /var/local/tailscale over SSH." \
-    "Anmeldung vergessen: /var/local/tailscale per SSH löschen."
+msg kindle_tailscale_removed_kept_settings
+msg to_forget_the_login_delete
 exit 0

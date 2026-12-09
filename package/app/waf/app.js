@@ -10,56 +10,9 @@
     var confirmAutostart = 0;
     var note = "", noteUntil = 0;
 
-    var T = {
-        en: {
-            title: "Tailscale",
-            Running: "Connected", Stopped: "Off", Starting: "Starting …",
-            NeedsLogin: "Login needed", NeedsMachineAuth: "Waiting for approval",
-            NoState: "Starting …", Stopping: "Stopping …", unknown: "Unknown",
-            connect: "Connect", disconnect: "Disconnect", working: "Please wait …",
-            address: "Address", device: "Device", mode: "Mode", proxy: "Proxy for KOReader",
-            scan: "Scan with your phone to log in",
-            taildrop: "Taildrop", taildropSub: "Get files sent to this Kindle", receive: "Receive",
-            update: "Tailscale programs", update_btn: "Update", missing: "Not installed",
-            autostart: "Autostart", autostartSub: "Start after each restart. Writes a file to the system area.",
-            autostartConfirm: "Writes to the system area. Tap On again to confirm.",
-            quick: "Quick actions", quickSub: "Single Tailscale entries in the library",
-            ssh: "Tailscale SSH", sshSub: "Root shell from your tailnet, if your rules allow it",
-            lang: "Language", on: "On", off: "Off",
-            lost: "No connection to the app. Close the app and open it again.",
-            quickNote: "The library updates in 1 to 2 minutes.",
-            oldKernel: "This Kindle's kernel is too old for Tailscale.",
-            noBinaries: "Tailscale programs are missing. Tap Update.",
-            busy: "Another action is still running.",
-            jobs: { start: "Connecting …", stop: "Disconnecting …", taildrop: "Receiving files …",
-                    update: "Updating …", "autostart-on": "Turning on autostart …",
-                    "autostart-off": "Turning off autostart …" }
-        },
-        de: {
-            title: "Tailscale",
-            Running: "Verbunden", Stopped: "Aus", Starting: "Startet …",
-            NeedsLogin: "Anmeldung nötig", NeedsMachineAuth: "Wartet auf Freigabe",
-            NoState: "Startet …", Stopping: "Stoppt …", unknown: "Unbekannt",
-            connect: "Verbinden", disconnect: "Trennen", working: "Bitte warten …",
-            address: "Adresse", device: "Gerät", mode: "Modus", proxy: "Proxy für KOReader",
-            scan: "Mit dem Handy scannen und anmelden",
-            taildrop: "Taildrop", taildropSub: "Dateien abholen, die an diesen Kindle geschickt wurden", receive: "Abholen",
-            update: "Tailscale-Programme", update_btn: "Aktualisieren", missing: "Nicht installiert",
-            autostart: "Autostart", autostartSub: "Nach jedem Neustart starten. Schreibt eine Datei in den Systembereich.",
-            autostartConfirm: "Schreibt in den Systembereich. Zum Bestätigen noch einmal auf An tippen.",
-            quick: "Quick Actions", quickSub: "Einzelne Tailscale-Einträge in der Bibliothek",
-            ssh: "Tailscale-SSH", sshSub: "Root-Shell aus deinem Tailnet, wenn deine Regeln es erlauben",
-            lang: "Sprache", on: "An", off: "Aus",
-            lost: "Keine Verbindung zur App. App schließen und neu öffnen.",
-            quickNote: "Die Bibliothek aktualisiert sich in 1 bis 2 Minuten.",
-            oldKernel: "Der Kernel dieses Kindle ist zu alt für Tailscale.",
-            noBinaries: "Tailscale-Programme fehlen. Tippe auf Aktualisieren.",
-            busy: "Eine andere Aktion läuft noch.",
-            jobs: { start: "Verbinde …", stop: "Trenne …", taildrop: "Hole Dateien ab …",
-                    update: "Aktualisiere …", "autostart-on": "Schalte Autostart ein …",
-                    "autostart-off": "Schalte Autostart aus …" }
-        }
-    };
+    // Texts come from the language files in package/i18n (see i18n.js).
+    var I18N = window.KTS_I18N || { en: {} };
+    var langOverlayOpen = false;
 
     function $(id) { return document.getElementById(id); }
 
@@ -84,8 +37,11 @@
         if (active && has) { el.className = el.className.replace(/ ?inactive/g, ""); }
         if (!active && !has) { el.className += " inactive"; }
     }
-    function lang() { return (status && status.lang === "de") ? "de" : "en"; }
-    function t(key) { return T[lang()][key] || T.en[key] || key; }
+    function lang() { return (status && I18N[status.lang]) ? status.lang : "en"; }
+    function t(key) {
+        var c = I18N[lang()] || {}, e = I18N.en || {};
+        return c["app." + key] || e["app." + key] || key;
+    }
     function setText(id, text) { var e = $(id); if (e.textContent !== text) { e.textContent = text; } }
     function show(id, visible) {
         var e = $(id), has = /(^| )hidden( |$)/.test(e.className);
@@ -150,7 +106,7 @@
     }
 
     function render() {
-        var s = status, L = T[lang()];
+        var s = status;
         chrome();
         if (!s) {
             setText("state-text", t("lost"));
@@ -159,7 +115,7 @@
             return;
         }
         var stateKey = s.state || "unknown";
-        setText("state-text", L[stateKey] || stateKey);
+        setText("state-text", t(stateKey));
         $("dot").className = (s.state === "Running") ? "dot on" : "dot";
 
         var lines = [];
@@ -199,7 +155,7 @@
         // While a job runs: its name and last lines. Afterwards: only results
         // that the status card does not show already.
         var jobText = "";
-        if (s.job_running) { jobText = (L.jobs[s.job] || s.job) + (s.job_output ? "\n" + s.job_output : ""); }
+        if (s.job_running) { jobText = t("job." + s.job) + (s.job_output ? "\n" + s.job_output : ""); }
         else if (s.job_output && !((s.job === "start" && s.state === "Running") || s.job === "stop")) {
             jobText = s.job_output;
         }
@@ -239,11 +195,71 @@
         });
 
         setText("l-lang", t("lang"));
-        segmented("c-lang", lang(), [["de", "Deutsch"], ["en", "English"]], function (v) {
-            api("set?k=lang&v=" + v, took);
-        });
+        renderLangButton();
 
         setText("foot", "kindle-tailscale " + s.package);
+    }
+
+    // ---------------------------------------------------------- language
+
+    function flagImg(code) {
+        var f = (I18N[code] && I18N[code]._flag) || "none";
+        return '<img class="flag" src="flags/' + f + '.svg" alt="">';
+    }
+
+    function langName(code) { return (I18N[code] && I18N[code]._name) || code; }
+
+    function renderLangButton() {
+        var s = status, html;
+        if (s.lang_setting === "auto") {
+            html = flagImg(s.lang) + '<span class="lname">' + langName(s.lang) + "</span>" +
+                '<span class="lauto">' + t("langAuto") + "</span>";
+        } else {
+            html = flagImg(s.lang) + '<span class="lname">' + langName(s.lang) + "</span>";
+        }
+        var cell = $("c-lang");
+        if (cell.getAttribute("data-v") !== html) {
+            cell.setAttribute("data-v", html);
+            cell.innerHTML = '<button type="button" id="b-lang" class="small lang">' + html + "</button>";
+            bindPress($("b-lang"), openLangDialog);
+        }
+    }
+
+    function openLangDialog() {
+        var codes = [], c, html, i;
+        for (c in I18N) { if (I18N.hasOwnProperty(c)) { codes.push(c); } }
+        codes.sort(function (a, b) { return langName(a) < langName(b) ? -1 : 1; });
+        var sys = status && status.system_lang ? status.system_lang : "";
+        var sysCode = I18N[sys] ? sys : (I18N[sys.split("_")[0]] ? sys.split("_")[0] : "en");
+        html = '<div class="dialog"><div class="dtitle">' + t("langTitle") + "</div>";
+        html += '<button type="button" class="lrow' + (status.lang_setting === "auto" ? " sel" : "") +
+            '" data-v="auto"><span class="lname">' + t("langAutoLong") + "</span>" +
+            '<span class="lauto">' + langName(sysCode) + "</span></button>";
+        for (i = 0; i < codes.length; i++) {
+            html += '<button type="button" class="lrow' +
+                (status.lang_setting === codes[i] ? " sel" : "") + '" data-v="' + codes[i] + '">' +
+                flagImg(codes[i]) + '<span class="lname">' + langName(codes[i]) + "</span></button>";
+        }
+        html += '<button type="button" class="lrow cancel" data-v="">' + t("cancel") + "</button></div>";
+        var ov = $("overlay");
+        ov.innerHTML = html;
+        show("overlay", true);
+        langOverlayOpen = true;
+        var rows = ov.getElementsByTagName("button");
+        for (i = 0; i < rows.length; i++) {
+            bindPress(rows[i], (function (v) {
+                return function () {
+                    closeLangDialog();
+                    if (v) { api("set?k=lang&v=" + v, took); }
+                };
+            }(rows[i].getAttribute("data-v"))));
+        }
+    }
+
+    function closeLangDialog() {
+        langOverlayOpen = false;
+        show("overlay", false);
+        setTimeout(function () { $("overlay").innerHTML = ""; }, 300);
     }
 
     function took(data) {

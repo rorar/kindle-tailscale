@@ -57,22 +57,75 @@ sys() {
 
 # ---------------------------------------------------------------- output
 
-# lang reads the language setting. Only "de" and "en" exist.
+I18N_DIR=${I18N_DIR:-$PKG_DIR/i18n}
+SYSTEM_LOCALE_FILE=$KT_ROOT/var/local/system/locale
+
+# system_lang prints the Kindle language, for example de_DE, from the
+# system locale file. It prints nothing if the file has no LANG line.
+system_lang() {
+    sed -n 's/^LANG=\([A-Za-z_]*\).*/\1/p' "$SYSTEM_LOCALE_FILE" 2>/dev/null | head -n 1
+}
+
+# resolve_lang CODE prints the best language file for CODE:
+# de_AT -> de_AT, else de, else en.
+resolve_lang() {
+    _c=$1
+    [ -n "$_c" ] && [ -f "$I18N_DIR/$_c.txt" ] && { echo "$_c"; return; }
+    _c=${_c%%_*}
+    [ -n "$_c" ] && [ -f "$I18N_DIR/$_c.txt" ] && { echo "$_c"; return; }
+    echo en
+}
+
+# lang prints the language in use. The setting lang=auto follows the
+# Kindle system language.
 lang() {
-    case "$(setting lang en)" in
-        de) echo de ;;
-        *) echo en ;;
+    _l=$(setting lang auto)
+    case "$_l" in
+        auto|"") resolve_lang "$(system_lang)" ;;
+        *) resolve_lang "$_l" ;;
     esac
 }
 
-# say EN DE prints one message in the language from settings.txt.
-# The scriptlet launcher sends stdout to the Kindle screen.
-say() {
-    if [ "$(lang)" = de ] && [ -n "${2:-}" ]; then
-        echo "$2"
-    else
-        echo "$1"
-    fi
+# catalog_text LANG KEY prints the text of KEY from one language file.
+catalog_text() {
+    sed -n "s/^$2=//p" "$I18N_DIR/$1.txt" 2>/dev/null | head -n 1
+}
+
+# msg KEY [ARG ...] prints one message in the language in use. {1}, {2} ...
+# in the text are replaced by the arguments. A missing key falls back to
+# English, then to the key itself.
+msg() {
+    _key=$1
+    shift
+    _l=$(lang)
+    _t=$(catalog_text "$_l" "$_key")
+    [ -z "$_t" ] && _t=$(catalog_text en "$_key")
+    [ -z "$_t" ] && _t=$_key
+    _i=1
+    for _a in "$@"; do
+        _out=""
+        while :; do
+            case "$_t" in
+                *"{$_i}"*)
+                    _out=$_out${_t%%"{$_i}"*}$_a
+                    _t=${_t#*"{$_i}"} ;;
+                *) break ;;
+            esac
+        done
+        _t=$_out$_t
+        _i=$((_i + 1))
+    done
+    printf '%s\n' "$_t"
+}
+
+# languages prints one line per language file: code, flag, name.
+languages() {
+    for _f in "$I18N_DIR"/*.txt; do
+        [ -f "$_f" ] || continue
+        _c=${_f##*/}
+        _c=${_c%.txt}
+        printf '%s %s %s\n' "$_c" "$(catalog_text "$_c" _flag)" "$(catalog_text "$_c" _name)"
+    done
 }
 
 # log TEXT appends one line to the package log in tmpfs.
@@ -133,7 +186,11 @@ valid_setting() {
         extra_up_args)
             case "$2" in *[!A-Za-z0-9=._,:/\ -]*) return 1 ;; esac ;;
         lang)
-            case "$2" in en|de) ;; *) return 1 ;; esac ;;
+            case "$2" in
+                auto) ;;
+                [a-z][a-z]|[a-z][a-z]_[A-Z][A-Z]) [ -f "$I18N_DIR/$2.txt" ] || return 1 ;;
+                *) return 1 ;;
+            esac ;;
         quick_actions)
             case "$2" in on|off) ;; *) return 1 ;; esac ;;
         *) return 1 ;;
@@ -143,7 +200,7 @@ valid_setting() {
 
 # Defaults of all settings. settings.default in the package uses the same
 # values.
-DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=en quick_actions=off extra_up_args="
+DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off extra_up_args="
 
 default_of() {
     for _pair in $DEFAULTS; do
@@ -172,9 +229,9 @@ check_settings() {
         _name=${_pair%%=*}
         _v=$(setting "$_name" "$(default_of "$_name")")
         [ -z "$_v" ] && [ "$_name" = extra_up_args ] && continue
-        valid_setting "$_name" "$_v" ||
-            say "Setting $_name is invalid. Using default: $(default_of "$_name")" \
-                "Einstellung $_name ist ungültig. Nutze Standard: $(default_of "$_name")"
+        valid_setting "$_name" "$_v" && continue
+        _def=$(default_of "$_name")
+        msg setting_is_invalid_using_default "$_name" "$_def"
     done
 }
 
@@ -252,14 +309,12 @@ binaries_ok() {
 # Tailscale.
 require_runtime() {
     if ! kernel_ok; then
-        say "Kernel $(sys uname -r) is too old. Tailscale needs Linux 3.2 or newer." \
-            "Kernel $(sys uname -r) ist zu alt. Tailscale braucht Linux 3.2 oder neuer."
-        say "See docs: compatibility" "Siehe Doku: compatibility"
+        msg kernel_is_too_old_tailscale "$(sys uname -r)"
+        msg see_docs_compatibility
         return 1
     fi
     if ! binaries_ok; then
-        say "Tailscale programs are missing. Open the app Tailscale and tap Update." \
-            "Tailscale-Programme fehlen. Öffne die App Tailscale und tippe auf Aktualisieren."
+        msg tailscale_programs_are_missing_open
         return 1
     fi
     return 0
@@ -346,8 +401,7 @@ install_from_tgz() {
     _got=$(sha256_of "$_tgz")
     if [ -z "$_want" ] || [ "$_got" != "$_want" ]; then
         log "checksum mismatch for $_tgz"
-        say "Checksum wrong. Nothing was changed." \
-            "Prüfsumme falsch. Nichts wurde geändert."
+        msg checksum_wrong_nothing_was_changed
         return 1
     fi
     _stage=$DATA_DIR/.staging
@@ -355,14 +409,14 @@ install_from_tgz() {
     mkdir -p "$_stage" || return 1
     if ! tar -xzf "$_tgz" -C "$_stage" 2>/dev/null; then
         rm -rf "$_stage"
-        say "Archive is damaged." "Archiv ist beschädigt."
+        msg archive_is_damaged
         return 1
     fi
     _new_ts=$(find "$_stage" -type f -name tailscale | head -n 1)
     _new_tsd=$(find "$_stage" -type f -name tailscaled | head -n 1)
     if [ -z "$_new_ts" ] || [ -z "$_new_tsd" ]; then
         rm -rf "$_stage"
-        say "Archive has no Tailscale programs." "Archiv enthält keine Tailscale-Programme."
+        msg archive_has_no_tailscale_programs
         return 1
     fi
     install_pair "$_new_ts" "$_new_tsd"
@@ -426,16 +480,14 @@ download_and_install() {
     _ver=$1
     _sum=$2
     if [ "$(free_kb "$KT_ROOT/mnt/us")" -lt "$MIN_FREE_KB" ]; then
-        say "Not enough free space. 170 MB are needed." \
-            "Zu wenig freier Speicher. 170 MB werden gebraucht."
+        msg not_enough_free_space_170
         return 1
     fi
     _tgz=$DATA_DIR/.download.tgz
-    say "Downloading Tailscale $_ver (about 33 MB) ..." \
-        "Lade Tailscale $_ver (etwa 33 MB) ..."
+    msg downloading_tailscale_about_33_mb "$_ver"
     if [ -z "$_sum" ]; then
         if ! fetch "$PKGS_URL/tailscale_${_ver}_arm.tgz.sha256" "$_tgz.sha256"; then
-            say "Download failed. Check Wi-Fi." "Download fehlgeschlagen. WLAN prüfen."
+            msg download_failed_check_wi_fi
             return 1
         fi
         _sum=$(awk 'NR==1 {print tolower($1)}' "$_tgz.sha256")
@@ -445,7 +497,7 @@ download_and_install() {
     fi
     if ! fetch "$PKGS_URL/tailscale_${_ver}_arm.tgz" "$_tgz"; then
         rm -f "$_tgz"
-        say "Download failed. Check Wi-Fi." "Download fehlgeschlagen. WLAN prüfen."
+        msg download_failed_check_wi_fi
         return 1
     fi
     install_from_tgz "$_tgz" "$_sum"
@@ -521,14 +573,37 @@ appreg() {
 # application manager. Both live in /var/local, not in the root file system.
 register_waf() {
     mkdir -p "$WAF_DIR" || return 1
-    cp -f "$PKG_DIR"/app/waf/* "$WAF_DIR/" 2>/dev/null || return 1
-    chmod 755 "$WAF_DIR"
-    chmod 644 "$WAF_DIR"/* 2>/dev/null
+    cp -R "$PKG_DIR"/app/waf/. "$WAF_DIR/" 2>/dev/null || return 1
+    write_i18n_js >"$WAF_DIR/i18n.js" || return 1
+    chmod -R a+rX "$WAF_DIR"
     appreg "INSERT OR IGNORE INTO interfaces(interface) VALUES('application');
 INSERT OR IGNORE INTO handlerIds(handlerId) VALUES('$WAF_ID');
 INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','lipcId','$WAF_ID');
 INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','command','/usr/bin/mesquite -l $WAF_ID -c file:///var/local/mesquite/kindle-tailscale/');
 INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','supportedOrientation','U');"
+}
+
+# write_i18n_js prints all language files as one JavaScript object for the
+# app: KTS_I18N[code][key] = text.
+write_i18n_js() {
+    printf 'var KTS_I18N = {'
+    _first=1
+    for _f in "$I18N_DIR"/*.txt; do
+        [ -f "$_f" ] || continue
+        _c=${_f##*/}
+        _c=${_c%.txt}
+        [ "$_first" = 1 ] || printf ','
+        _first=0
+        printf '"%s":' "$_c"
+        tr -d '\r' <"$_f" | awk '
+            BEGIN { printf "{"; n = 0 }
+            /^#/ || !/=/ { next }
+            { k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v)
+              gsub(/\\/, "\\\\", v); gsub(/"/, "\\\"", v)
+              printf "%s\"%s\":\"%s\"", (n++ ? "," : ""), k, v }
+            END { printf "}" }'
+    done
+    printf '};\n'
 }
 
 unregister_waf() {

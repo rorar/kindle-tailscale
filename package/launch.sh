@@ -98,8 +98,7 @@ start_daemon() {
             fi
             firewall_close
         fi
-        say "TUN not available. Using userspace mode." \
-            "TUN nicht verfügbar. Nutze Userspace-Modus."
+        msg tun_not_available_using_userspace
     fi
 
     "$TSD" "$@" -tun userspace-networking </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
@@ -110,8 +109,7 @@ start_daemon() {
         log "tailscaled started (userspace)"
         return 0
     fi
-    say "tailscaled did not start. Log: /tmp/kindle-tailscale" \
-        "tailscaled startet nicht. Log: /tmp/kindle-tailscale"
+    msg tailscaled_did_not_start_log
     return 1
 }
 
@@ -162,16 +160,14 @@ show_login_url() {
     kill "$_up" 2>/dev/null
     rm -f "$_out"
     if [ -z "$_url" ]; then
-        say "No login link. Check Wi-Fi and tap Start again." \
-            "Kein Anmelde-Link. WLAN prüfen, dann erneut Start."
+        msg no_login_link_check_wi
         return 1
     fi
     echo "$_url" >"$LOGIN_URL_FILE"
-    say "Log in on your phone or PC:" "Melde dich am Handy oder PC an:"
+    msg log_in_on_your_phone
     echo "$_url"
-    say "The link is also in kindle-tailscale/login-url.txt" \
-        "Der Link steht auch in kindle-tailscale/login-url.txt"
-    say "The app Tailscale updates by itself after the login." "Die App Tailscale aktualisiert sich nach der Anmeldung von selbst."
+    msg the_link_is_also_in
+    msg the_app_tailscale_updates_by
     return 0
 }
 
@@ -180,10 +176,10 @@ show_login_url() {
 do_start() {
     require_runtime || return 1
     check_settings
-    say "Starting Tailscale ..." "Starte Tailscale ..."
+    msg starting_tailscale
     start_daemon || return 1
     wait_backend 15 || {
-        say "tailscaled does not answer." "tailscaled antwortet nicht."
+        msg tailscaled_does_not_answer
         return 1
     }
 
@@ -213,75 +209,71 @@ do_start() {
     fi
     if [ "$(backend_state)" = NeedsLogin ]; then
         rm -f "$STATE_KEY_FILE"
-        say "Auth key was not accepted." "Auth-Key wurde nicht angenommen."
+        msg auth_key_was_not_accepted
         show_login_url
         return $?
     fi
-    say "Not connected yet. Check Wi-Fi, then look at the status in the app." \
-        "Noch nicht verbunden. WLAN prüfen, dann den Status in der App ansehen."
+    msg not_connected_yet_check_wi
     return 1
 }
 
 do_stop() {
-    say "Stopping Tailscale ..." "Stoppe Tailscale ..."
+    msg stopping_tailscale
     # No "tailscale down": it would store "off" and stop the next start
     # from connecting on its own.
     kill_daemon
     [ -f "$TSD" ] && "$TSD" -cleanup >/dev/null 2>&1
     firewall_close
     rm -f "$RUN_DIR/mode" "$LOGIN_URL_FILE"
-    say "Tailscale stopped." "Tailscale gestoppt."
+    msg tailscale_stopped
 }
 
 do_status() {
     if ! daemon_pid >/dev/null; then
-        say "Tailscale: stopped" "Tailscale: gestoppt"
+        msg tailscale_stopped_2
         return 0
     fi
     _state=$(backend_state)
     _ip=$(ts ip -4 2>/dev/null | head -n 1)
     _mode=$(cat "$RUN_DIR/mode" 2>/dev/null)
-    say "Tailscale: ${_state:-unknown}" "Tailscale: ${_state:-unbekannt}"
-    [ -n "$_ip" ] && say "Address: $_ip" "Adresse: $_ip"
-    say "Mode: $_mode   Proxy: $(get proxy)" "Modus: $_mode   Proxy: $(get proxy)"
-    say "Version: $("$TS" version 2>/dev/null | head -n 1)" \
-        "Version: $("$TS" version 2>/dev/null | head -n 1)"
+    if [ -n "$_state" ]; then msg status_state "$_state"; else msg status_state_unknown; fi
+    [ -n "$_ip" ] && msg address "$_ip"
+    msg mode_proxy "$_mode" "$(get proxy)"
+    msg status_version "$("$TS" version 2>/dev/null | head -n 1)"
     if [ "$_state" = Running ]; then
         rm -f "$LOGIN_URL_FILE" "$STATE_KEY_FILE"
     elif [ -f "$LOGIN_URL_FILE" ]; then
-        say "Login link:" "Anmelde-Link:"
+        msg login_link
         cat "$LOGIN_URL_FILE"
     fi
     if [ -e "$UPSTART_JOB" ]; then
-        say "Autostart: on" "Autostart: an"
+        msg autostart_on
     else
-        say "Autostart: off" "Autostart: aus"
+        msg autostart_off
     fi
 }
 
 do_taildrop() {
     require_runtime || return 1
     if [ "$(backend_state)" != Running ]; then
-        say "Tailscale is not connected. Connect first." \
-            "Tailscale ist nicht verbunden. Erst verbinden."
+        msg tailscale_is_not_connected_connect
         return 1
     fi
     _dir=$KT_ROOT$(get taildrop_dir)
     mkdir -p "$_dir"
-    say "Receiving files ..." "Empfange Dateien ..."
+    msg receiving_files
     if run_limited 60 ts file get --conflict=rename "$_dir" </dev/null >/dev/null 2>&1; then
         rescan_library
-        say "Files received. The library updates in a moment." \
-            "Dateien empfangen. Die Bibliothek aktualisiert sich gleich."
+        msg files_received_the_library_updates
     else
-        say "No files waiting." "Keine Dateien vorhanden."
+        msg no_files_waiting
     fi
 }
 
 do_update() {
     _lock=$RUN_DIR/update.lock
     if ! mkdir "$_lock" 2>/dev/null; then
-        say "An update is already running." "Ein Update läuft bereits."
+        msg an_update_is_already_running
         return 1
     fi
     trap 'rmdir "$_lock" 2>/dev/null' EXIT
@@ -293,17 +285,16 @@ do_update() {
     _offline=$DATA_DIR/tailscale_$(pinned_version)_arm.tgz
 
     if [ -f "$_offline" ]; then
-        say "Installing from USB file ..." "Installiere aus USB-Datei ..."
+        msg installing_from_usb_file
         install_from_tgz "$_offline" "$(pinned_sha256)" && rm -f "$_offline"
     else
         _latest=$(latest_version)
         if [ -z "$_latest" ]; then
-            say "No connection to pkgs.tailscale.com. Check Wi-Fi." \
-                "Keine Verbindung zu pkgs.tailscale.com. WLAN prüfen."
+            msg no_connection_to_pkgs_tailscale
             return 1
         fi
         if [ "$_latest" = "$_current" ]; then
-            say "Tailscale $_current is up to date." "Tailscale $_current ist aktuell."
+            msg tailscale_is_up_to_date "$_current"
             return 0
         fi
         if [ "$_latest" = "$(pinned_version)" ]; then
@@ -313,8 +304,7 @@ do_update() {
         fi
     fi || return 1
 
-    say "Installed: $("$TS" version 2>/dev/null | head -n 1)" \
-        "Installiert: $("$TS" version 2>/dev/null | head -n 1)"
+    msg update_installed "$("$TS" version 2>/dev/null | head -n 1)"
     if [ "$_was_running" = 1 ]; then
         do_start
     fi
@@ -344,11 +334,10 @@ EOF
 do_autostart_on() {
     require_runtime || return 1
     if [ -e "$UPSTART_JOB" ]; then
-        say "Autostart is already on." "Autostart ist schon an."
+        msg autostart_is_already_on
         return 0
     fi
-    say "Writing /etc/upstart/kindle-tailscale.conf ..." \
-        "Schreibe /etc/upstart/kindle-tailscale.conf ..."
+    msg writing_etc_upstart_kindle_tailscale
     _text=$(autostart_job_text)
     trap 'mntroot_ro' EXIT
     mntroot_rw
@@ -357,27 +346,25 @@ do_autostart_on() {
     trap - EXIT
     if [ "$(cat "$UPSTART_JOB" 2>/dev/null)" = "$_text" ]; then
         log "autostart on"
-        say "Autostart is on. Tailscale starts after each restart." \
-            "Autostart ist an. Tailscale startet nach jedem Neustart."
-        say "Emergency stop: file NO_AUTOSTART in kindle-tailscale/" \
-            "Notschalter: Datei NO_AUTOSTART in kindle-tailscale/"
+        msg autostart_is_on_tailscale_starts
+        msg emergency_stop_file_no_autostart
         return 0
     fi
     remove_upstart_job
-    say "Could not write the autostart job." "Autostart-Job ließ sich nicht schreiben."
+    msg could_not_write_the_autostart
     return 1
 }
 
 do_autostart_off() {
     if [ ! -e "$UPSTART_JOB" ]; then
-        say "Autostart is already off." "Autostart ist schon aus."
+        msg autostart_is_already_off
         return 0
     fi
     if remove_upstart_job; then
-        say "Autostart is off." "Autostart ist aus."
+        msg autostart_is_off
         return 0
     fi
-    say "Could not remove the autostart job." "Autostart-Job ließ sich nicht entfernen."
+    msg could_not_remove_the_autostart
     return 1
 }
 
@@ -414,7 +401,7 @@ active_app() {
 # server when the app is no longer in front.
 do_app() {
     if ! register_waf; then
-        say "Could not install the app page." "App-Seite ließ sich nicht installieren."
+        msg could_not_install_the_app
         return 1
     fi
     stop_app_server
@@ -426,7 +413,7 @@ do_app() {
     _port=$((40000 + 0x$(random_hex 2) % 10000))
     _autotest=""
     case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update) _autotest=$KTS_AUTOTEST ;;
+        main|b-taildrop|b-update|b-lang) _autotest=$KTS_AUTOTEST ;;
     esac
     printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s"};\n' \
         "$_port" "$_token" "$_autotest" >"$APP_SESSION"
@@ -482,9 +469,9 @@ do_quick() {
     install_scriptlets
     rescan_library
     if [ "$1" = on ]; then
-        say "Quick actions are in the library." "Quick Actions sind in der Bibliothek."
+        msg quick_actions_are_in_the
     else
-        say "Quick actions are hidden." "Quick Actions sind ausgeblendet."
+        msg quick_actions_are_hidden
     fi
 }
 
