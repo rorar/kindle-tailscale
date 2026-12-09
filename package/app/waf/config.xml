@@ -6,10 +6,9 @@
     <description>Tailscale for Kindle (kindle-tailscale)</description>
     <content src="index.html" />
 
-    <kindle:gestures>
-        <kindle:param name="tap" value="yes" />
-        <kindle:param name="drag" value="yes" />
-    </kindle:gestures>
+    <!-- No kindle:gestures block: with gestures on and no gesture handler in
+         the page, a real finger tap crashed mesquite (SIGSEGV) on a
+         Paperwhite 4. Plain mouse events from the touch screen work. -->
 
     <!-- The page talks to its own server on 127.0.0.1 (see app/server.sh). -->
     <kindle:permissions>
@@ -28,5 +27,6 @@
 
     <kindle:settings>
         <kindle:setting name="saveContext" value="no" />
+        <kindle:setting name="internetRequired" value="no" />
     </kindle:settings>
 </widget>
