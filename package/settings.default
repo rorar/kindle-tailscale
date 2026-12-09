@@ -14,7 +14,7 @@ hostname=kindle
 # Default: auto
 mode=auto
 
-# In TUN mode: tailnet names (like tower) work in every program. The package
+# In TUN mode: tailnet names (like bookserver) work in every program. The package
 # puts Tailscale's resolver first into /var/run/resolv.conf. on or off.
 # Default: on
 tun_dns=on

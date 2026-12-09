@@ -68,7 +68,7 @@ firewall_close() {
 
 # ---------------------------------------------------------------- DNS
 #
-# In TUN mode, programs reach tailnet names (tower, tower.example.ts.net)
+# In TUN mode, programs reach tailnet names (bookserver, bookserver.example.ts.net)
 # through Tailscale's resolver 100.100.100.100. tailscaled cannot set this
 # itself, because it keeps a backup in the read-only /etc. The keeper puts
 # 100.100.100.100 first into /var/run/resolv.conf (tmpfs) and keeps the
