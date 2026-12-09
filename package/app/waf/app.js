@@ -173,6 +173,22 @@
         setText("b-update", t("versions"));
         setActive($("b-update"), !s.job_running && s.kernel_ok);
 
+        setText("l-ko", t("koreader"));
+        var koSub = t("koreaderSub");
+        if (s.koreader === "missing") { koSub = t("koreaderMissing"); }
+        else if (s.koreader_running) { koSub = t("koreaderRunning"); }
+        else if (s.koreader === "other") { koSub = t("koreaderOther"); }
+        setText("s-ko", koSub);
+        if (s.koreader === "missing") {
+            if ($("c-ko").innerHTML !== "") { $("c-ko").innerHTML = ""; }
+        } else {
+            segmented("c-ko", s.koreader === "on" ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
+                if (!status || status.job_running) { return; }
+                if (v === "on" && status.koreader !== "on") { run("koreader-proxy-on"); }
+                if (v === "off" && status.koreader === "on") { run("koreader-proxy-off"); }
+            });
+        }
+
         setText("l-autostart", t("autostart"));
         setText("s-autostart", (confirmAutostart > new Date().getTime()) ? t("autostartConfirm") : t("autostartSub"));
         segmented("c-autostart", s.autostart ? "on" : "off", [["off", t("off")], ["on", t("on")]], pickAutostart);

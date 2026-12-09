@@ -29,7 +29,7 @@ setup() {
     export PATH
 
     # Kindle tools: record calls, change nothing.
-    for t in modprobe mknod iptables pidof lipc-set-prop mntroot sqlite3 tcpsvd; do
+    for t in modprobe mknod iptables pidof lipc-set-prop mntroot sqlite3 tcpsvd ps; do
         printf '#!/bin/sh\necho "%s $*" >>"$STUB/calls"\nexit 1\n' "$t" >"$R/stubs/$t"
     done
     printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"
@@ -391,6 +391,83 @@ echo "auto_update=off" >"$R/mnt/us/kindle-tailscale/settings.txt"
 rm -f "$R/var/local/tailscale/update.checked"
 KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" auto-update >/dev/null 2>&1
 check "auto_update=off does nothing" '[ "$(lib current_version)" = 1.2.0 ]'
+
+# ---------------------------------------------------------------- KOReader proxy
+
+LUAJIT=$(command -v luajit 2>/dev/null)
+[ -z "$LUAJIT" ] && [ -x /mnt/us/koreader/luajit ] && LUAJIT=/mnt/us/koreader/luajit
+if [ -n "$LUAJIT" ]; then
+    setup koreader
+    KO=$R/mnt/us/koreader
+    mkdir -p "$KO/frontend"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$LUAJIT" >"$KO/luajit"
+    chmod 755 "$KO/luajit"
+    # A small stand-in for KOReader's serializer with the same output style.
+    cat >"$KO/frontend/dump.lua" <<'LUA'
+local function dump(v, indent, ordered)
+    indent = indent or ""
+    if type(v) == "string" then return string.format("%q", v) end
+    if type(v) ~= "table" then return tostring(v) end
+    local keys = {}
+    for k in pairs(v) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    local out = { "{\n" }
+    for _, k in ipairs(keys) do
+        local key = type(k) == "string" and string.format("[%q]", k) or "[" .. tostring(k) .. "]"
+        out[#out + 1] = indent .. "    " .. key .. " = " .. dump(v[k], indent .. "    ", ordered) .. ",\n"
+    end
+    out[#out + 1] = indent .. "}"
+    return table.concat(out)
+end
+return dump
+LUA
+    printf -- '-- settings.reader.lua\nreturn {\n    ["font_size"] = 22,\n    ["http_proxy"] = "http://10.0.0.1:3128",\n    ["http_proxy_enabled"] = false,\n    ["opds_servers"] = {\n        [1] = {\n            ["title"] = "Books",\n            ["url"] = "http://bookserver:25600/opds",\n        },\n    },\n}\n' >"$KO/settings.reader.lua"
+    cp "$KO/settings.reader.lua" "$R/original.lua"
+    printf '#!/bin/sh\necho "  PID USER COMMAND"\n[ -f "$STUB/ko_running" ] && echo "  42 root ./luajit ./reader.lua"\nexit 0\n' >"$R/stubs/ps"
+    chmod 755 "$R/stubs/ps"
+    BK=$R/mnt/us/kindle-tailscale/koreader-backup
+
+    check "KOReader proxy state is off at the start" '[ "$(lib koreader_proxy_state)" = off ]'
+    touch "$STUB/ko_running"
+    sh "$PKG_DIR/launch.sh" koreader-proxy-on >"$R/out" 2>&1
+    check "a running KOReader is not changed" 'grep -q "Close KOReader first" "$R/out" && cmp -s "$KO/settings.reader.lua" "$R/original.lua"'
+    rm -f "$STUB/ko_running"
+    sh "$PKG_DIR/launch.sh" koreader-proxy-on >"$R/out" 2>&1
+    check "proxy on sets the proxy" '[ "$(lib koreader_proxy_state)" = on ]'
+    check "proxy on keeps the other settings" '"$LUAJIT" -e "local t=dofile(\"$KO/settings.reader.lua\") assert(t.font_size==22 and t.opds_servers[1].url==\"http://bookserver:25600/opds\")"'
+    check "proxy on makes a time-stamped backup" 'cmp -s "$(ls "$BK"/settings.reader.lua.* | head -n 1)" "$R/original.lua"'
+    check "proxy on stores the old values" 'grep -q "^proxy=s:http://10.0.0.1:3128" "$BK/proxy.prev"'
+    sh "$PKG_DIR/launch.sh" koreader-proxy-on >/dev/null 2>&1
+    check "a second proxy on keeps the first old values" 'grep -q "^proxy=s:http://10.0.0.1:3128" "$BK/proxy.prev"'
+    sh "$PKG_DIR/launch.sh" koreader-proxy-off >"$R/out" 2>&1
+    check "proxy off restores the old values" '"$LUAJIT" -e "local t=dofile(\"$KO/settings.reader.lua\") assert(t.http_proxy==\"http://10.0.0.1:3128\" and t.http_proxy_enabled==false and t.font_size==22)"'
+    check "proxy off removes the stored old values" '[ ! -e "$BK/proxy.prev" ]'
+    check "after proxy off the state is off" '[ "$(lib koreader_proxy_state)" = off ]'
+    rm -f "$KO/settings.reader.lua"
+    sh "$PKG_DIR/launch.sh" koreader-proxy-on >/dev/null 2>&1
+    check "proxy on works without a settings file" '[ "$(lib koreader_proxy_state)" = on ]'
+    sh "$PKG_DIR/launch.sh" koreader-proxy-off >/dev/null 2>&1
+    check "proxy off removes keys that did not exist before" '"$LUAJIT" -e "local t=dofile(\"$KO/settings.reader.lua\") assert(t.http_proxy==nil and t.http_proxy_enabled==nil)"'
+    printf 'return { broken =\n' >"$KO/settings.reader.lua"
+    cp "$KO/settings.reader.lua" "$R/broken.lua"
+    sh "$PKG_DIR/launch.sh" koreader-proxy-on >"$R/out" 2>&1
+    check "a damaged settings file is left alone" 'cmp -s "$KO/settings.reader.lua" "$R/broken.lua" && grep -q "could not be changed" "$R/out"'
+    i=0
+    while [ "$i" -lt 7 ]; do
+        touch "$BK/settings.reader.lua.2026010$i-000000"
+        i=$((i + 1))
+    done
+    printf 'return {}\n' >"$KO/settings.reader.lua"
+    sh "$PKG_DIR/launch.sh" koreader-proxy-on >/dev/null 2>&1
+    check "only the 5 newest backups stay" '[ "$(ls "$BK"/settings.reader.lua.* | wc -l | tr -d " ")" -eq 5 ]'
+else
+    echo "skip - KOReader proxy tests need luajit"
+fi
+
+setup koreader_missing
+sh "$PKG_DIR/launch.sh" koreader-proxy-on >"$R/out" 2>&1
+check "proxy on without KOReader says so" 'grep -q "KOReader is not installed" "$R/out"'
+check "state without KOReader is missing" '[ "$(lib koreader_proxy_state)" = missing ]'
 
 # ---------------------------------------------------------------- languages
 

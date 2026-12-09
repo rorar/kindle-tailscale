@@ -755,6 +755,55 @@ unregister_waf() {
     rm -rf "$WAF_DIR" "$WAF_DATA_DIR"
 }
 
+# ---------------------------------------------------------------- KOReader
+
+KO_DIR=$KT_ROOT/mnt/us/koreader
+KO_SETTINGS=$KO_DIR/settings.reader.lua
+KO_BACKUP_DIR=$DATA_DIR/koreader-backup
+KO_PREV=$KO_BACKUP_DIR/proxy.prev
+KO_KEEP_BACKUPS=5
+
+koreader_installed() {
+    [ -x "$KO_DIR/luajit" ] && [ -f "$KO_DIR/frontend/dump.lua" ]
+}
+
+koreader_running() {
+    sys ps w 2>/dev/null | grep -q "[r]eader\.lua"
+}
+
+# ko_lua ARGS runs app/koreader-proxy.lua with KOReader's luajit in the
+# KOReader folder.
+ko_lua() {
+    (cd "$KO_DIR" && ./luajit "$PKG_DIR/app/koreader-proxy.lua" "$KO_SETTINGS" "$@")
+}
+
+# koreader_proxy_state prints one word: missing, running, on, off or other.
+# on: the proxy of this package is set and turned on. other: another proxy.
+koreader_proxy_state() {
+    koreader_installed || { echo missing; return; }
+    _ks=$(ko_lua status 2>/dev/null)
+    _en=$(echo "$_ks" | sed -n 's/^enabled=//p')
+    _px=$(echo "$_ks" | sed -n 's/^proxy=s://p')
+    if [ "$_en" = true ] && [ "$_px" = "http://$(get proxy)" ]; then
+        echo on
+    elif [ "$_en" = true ]; then
+        echo other
+    else
+        echo off
+    fi
+}
+
+# koreader_backup copies the KOReader settings file with a time stamp and
+# keeps the newest KO_KEEP_BACKUPS copies.
+koreader_backup() {
+    [ -f "$KO_SETTINGS" ] || return 0
+    mkdir -p "$KO_BACKUP_DIR" || return 1
+    cp -p "$KO_SETTINGS" "$KO_BACKUP_DIR/settings.reader.lua.$(date +%Y%m%d-%H%M%S)" || return 1
+    for _f in "$KO_BACKUP_DIR"/settings.reader.lua.*; do
+        [ -f "$_f" ] && echo "$_f"
+    done | sort -r | tail -n +$((KO_KEEP_BACKUPS + 1)) | while read -r _old; do rm -f "$_old"; done
+}
+
 # ---------------------------------------------------------------- library
 
 # rescan_library makes the Kindle index new files in documents/.

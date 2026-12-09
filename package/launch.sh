@@ -546,6 +546,44 @@ do_app_watch() {
     log "app: session on port $_port closed after ${_t}s"
 }
 
+# do_koreader_proxy on|off sets the proxy of this package in KOReader, or
+# puts the old values back. The KOReader settings file is backed up first.
+do_koreader_proxy() {
+    if ! koreader_installed; then
+        msg koreader_not_installed
+        return 1
+    fi
+    if koreader_running; then
+        msg koreader_close_first
+        return 1
+    fi
+    if ! koreader_backup; then
+        msg koreader_backup_failed
+        return 1
+    fi
+    if [ "$1" = on ]; then
+        mkdir -p "$KO_BACKUP_DIR"
+        if ko_lua set "http://$(get proxy)" "$KO_PREV" 2>>"$LOG_DIR/kindle-tailscale.log" &&
+            [ "$(koreader_proxy_state)" = on ]; then
+            log "koreader proxy on"
+            msg koreader_proxy_set "http://$(get proxy)"
+            return 0
+        fi
+    else
+        if [ ! -f "$KO_PREV" ]; then
+            msg koreader_nothing_to_restore
+            return 1
+        fi
+        if ko_lua restore "$KO_PREV" 2>>"$LOG_DIR/kindle-tailscale.log"; then
+            log "koreader proxy restored"
+            msg koreader_proxy_restored
+            return 0
+        fi
+    fi
+    msg koreader_change_failed
+    return 1
+}
+
 do_quick() {
     set_setting quick_actions "$1" || return 1
     install_scriptlets
@@ -563,6 +601,8 @@ case "${1:-}" in
     quick-on) do_quick on ;;
     quick-off) do_quick off ;;
     quick) do_quick "${2:-}" ;;
+    koreader-proxy-on) do_koreader_proxy on ;;
+    koreader-proxy-off) do_koreader_proxy off ;;
     start) do_start ;;
     stop) do_stop ;;
     status) do_status ;;
