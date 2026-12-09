@@ -1,0 +1,145 @@
+# Build tun.ko for one Kindle kernel build from a device report.
+#
+# A maintainer commits the device report to the branch kmod-reports (issue
+# attachments of a private repository cannot be downloaded with the
+# GITHUB_TOKEN), then starts this workflow by hand. The result is an
+# artifact with the module folder; a maintainer tests it on a device and
+# takes it over with a pull request. See docs/en/development.md.
+name: build-tun
+
+on:
+  workflow_dispatch:
+    inputs:
+      report:
+        description: "Device report in the branch kmod-reports, e.g. reports/4.1.15-lab126_a45d9def.tar.gz"
+        required: true
+        type: string
+      source:
+        description: "Key of the Amazon source archive in tools/kmod/sources.tsv, e.g. 5.18.1_4417610025"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REPORT_PATH: ${{ inputs.report }}
+      SOURCE_KEY: ${{ inputs.source }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ $REPORT_PATH =~ ^reports/[A-Za-z0-9._+-]+\.tar\.gz$ ]] || { echo "::error::report must be reports/<name>.tar.gz"; exit 1; }
+          [[ $SOURCE_KEY =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::source must be a key of sources.tsv"; exit 1; }
+
+      - name: Check out the build scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the device report
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: kmod-reports
+          path: _reports
+          sparse-checkout: ${{ inputs.report }}
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Look up the source archive
+        id: src
+        run: |
+          IFS=$'\t' read -r url md5 size firmware < <(sh tools/kmod/source-of.sh "$SOURCE_KEY")
+          {
+            echo "url=$url"
+            echo "md5=$md5"
+            echo "size=$size"
+            echo "archive=tools/kmod/work/src/${url##*/}"
+          } >>"$GITHUB_OUTPUT"
+          echo "source: $url (MD5 $md5, $size bytes, firmware $firmware)"
+          echo "report: $(sha256sum "_reports/$REPORT_PATH")"
+
+      - name: Restore the source archive from the cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.src.outputs.archive }}
+          key: kindle-src-${{ steps.src.outputs.md5 }}
+
+      - name: Download the source archive and check its MD5
+        env:
+          URL: ${{ steps.src.outputs.url }}
+          MD5: ${{ steps.src.outputs.md5 }}
+          SIZE: ${{ steps.src.outputs.size }}
+          ARCHIVE: ${{ steps.src.outputs.archive }}
+        run: |
+          mkdir -p "$(dirname "$ARCHIVE")"
+          if [ -f "$ARCHIVE" ]; then
+            echo "from the cache"
+          else
+            curl -fL --retry 3 --proto '=https' -o "$ARCHIVE" "$URL"
+          fi
+          got_size=$(stat -c %s "$ARCHIVE")
+          got_md5=$(md5sum "$ARCHIVE" | cut -d' ' -f1)
+          echo "size $got_size, MD5 $got_md5"
+          if [ "$got_size" != "$SIZE" ] || [ "$got_md5" != "$MD5" ]; then
+            rm -f "$ARCHIVE"
+            echo "::error::source archive has the wrong size or MD5"
+            exit 1
+          fi
+
+      - name: Build tun.ko
+        env:
+          KMOD_OUT: ${{ runner.temp }}/out
+        run: sh tools/kmod/build-tun.sh "_reports/$REPORT_PATH" "$SOURCE_KEY"
+
+      - name: Check the symbol versions against the device
+        id: check
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          name=$(basename "$(ls -d "$OUT"/*/)")
+          echo "name=$name" >>"$GITHUB_OUTPUT"
+          W=tools/kmod/work
+          python3 -I tools/kmod/verify-crcs.py check "$OUT/$name/tun.ko" "$W/report" "$W/build" | tee "$OUT/$name/verify-crcs.txt"
+          {
+            echo "### tun.ko for $(cat "$OUT/$name/proc_version")"
+            echo
+            echo "- folder: \`$name\`"
+            echo "- SHA-256: \`$(cat "$OUT/$name/sha256")\`"
+            echo "- size: $(stat -c %s "$OUT/$name/tun.ko") bytes"
+            echo
+            echo '```'
+            cat "$OUT/$name/verify-crcs.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with the module in the repository
+        env:
+          OUT: ${{ runner.temp }}/out
+          NAME: ${{ steps.check.outputs.name }}
+        run: |
+          shipped=package/kmod/$NAME
+          if [ ! -f "$shipped/tun.ko" ]; then
+            echo "- no module for this kernel in the repository yet" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          vm_new=$(python3 -I tools/kmod/verify-crcs.py vermagic "$OUT/$NAME/tun.ko")
+          vm_old=$(python3 -I tools/kmod/verify-crcs.py vermagic "$shipped/tun.ko")
+          if cmp -s "$OUT/$NAME/tun.ko" "$shipped/tun.ko"; then same="byte-identical"; else same="different bytes"; fi
+          {
+            echo "- module in the repository: $same"
+            echo "- vermagic built: \`$vm_new\`"
+            echo "- vermagic in the repository: \`$vm_old\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$vm_new" = "$vm_old" ] || { echo "::error::vermagic differs from the module in the repository"; exit 1; }
+
+      - name: Upload the module folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tun-${{ steps.check.outputs.name }}
+          path: ${{ runner.temp }}/out/${{ steps.check.outputs.name }}/
+          if-no-files-found: error
+          retention-days: 30
