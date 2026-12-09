@@ -1,0 +1,21 @@
+tun.ko for Linux 4.1.15-lab126 as shipped with Kindle Paperwhite 4 (10th gen) firmware 5.18.1.
+
+Built from Amazon's GPL source release Kindle_src_5.18.1_4417610025.tar.gz
+(gplrelease/linux-4.1.15.tar.gz), download listed on
+https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720
+MD5 of the source archive: cb8b18f2e43472792610a248905ad726
+
+Configuration: /proc/config.gz of the device, with CONFIG_TUN=m as the only change.
+Compiler: arm-linux-gnueabihf-gcc 5.4.0 (Ubuntu 16.04), strip --strip-debug.
+Checks before release:
+- vermagic equals the device: 4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8
+- module_layout CRC equals the device modules: 0xd6000be0
+- 1116 of 1116 symbol CRCs shared with the 61 modules on the device are equal;
+  69 of the 110 imports of tun.ko are cross-checked, 0 differ
+- loaded with insmod on a Paperwhite 4 (5.18.1): tailscaled reports TUN: true
+
+The package loads this module only if /proc/version equals proc_version exactly
+and the SHA-256 of tun.ko equals sha256. It is loaded into memory only (insmod);
+nothing is written to the root file system. A restart removes it.
+
+License: GPL-2.0 (Linux kernel source).

@@ -219,3 +219,4 @@ app.expiryOff=Der Schlüsselablauf ist für diesen Kindle aus. Die Anmeldung lä
 app.expiresOn=Anmeldung läuft ab am {1}
 app.expiresNever=Anmeldung läuft nicht ab
 app.expiresNeverTag=Anmeldung läuft nicht ab (ACL-Tag)
+report_written=Geräte-Bericht geschrieben: kindle-tailscale/device-report.tar.gz im USB-Speicher. Er enthält keine Seriennummer.

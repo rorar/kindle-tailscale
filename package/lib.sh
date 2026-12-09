@@ -167,7 +167,9 @@ valid_setting() {
             esac
             [ "${#2}" -le 63 ] || return 1 ;;
         mode)
-            case "$2" in userspace|tun) ;; *) return 1 ;; esac ;;
+            case "$2" in auto|userspace|tun) ;; *) return 1 ;; esac ;;
+        tun_dns)
+            case "$2" in on|off) ;; *) return 1 ;; esac ;;
         ssh|no_logs)
             case "$2" in on|off) ;; *) return 1 ;; esac ;;
         proxy)
@@ -219,7 +221,7 @@ valid_setting() {
 
 # Defaults of all settings. settings.default in the package uses the same
 # values.
-DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
+DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
 
 default_of() {
     for _pair in $DEFAULTS; do

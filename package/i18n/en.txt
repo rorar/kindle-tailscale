@@ -219,3 +219,4 @@ app.expiryOff=Key expiry is off for this Kindle. The login does not expire.
 app.expiresOn=Login expires on {1}
 app.expiresNever=Login does not expire
 app.expiresNeverTag=Login does not expire (ACL tag)
+report_written=Device report written: kindle-tailscale/device-report.tar.gz on USB storage. It holds no serial number.

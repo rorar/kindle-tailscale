@@ -15,8 +15,32 @@ mkdir -p "$RUN_DIR" 2>/dev/null
 
 # ---------------------------------------------------------------- tun mode
 
+# load_bundled_tun loads a tun.ko that the package ships for exactly this
+# kernel build. A module matches only if /proc/version is the same text and
+# the file has the recorded SHA-256. insmod loads it into memory only.
+load_bundled_tun() {
+    _pv=$(cat "$KT_ROOT/proc/version" 2>/dev/null)
+    [ -n "$_pv" ] || return 1
+    for _d in "$PKG_DIR"/kmod/*; do
+        [ -f "$_d/tun.ko" ] && [ -f "$_d/proc_version" ] || continue
+        [ "$(cat "$_d/proc_version")" = "$_pv" ] || continue
+        [ "$(sha256_of "$_d/tun.ko")" = "$(cat "$_d/sha256" 2>/dev/null)" ] || { log "tun.ko checksum wrong in $_d"; continue; }
+        if sys insmod "$_d/tun.ko" >/dev/null 2>&1; then
+            log "loaded bundled tun.ko from $_d"
+            return 0
+        fi
+        log "insmod failed for $_d"
+    done
+    return 1
+}
+
+tun_loaded() {
+    grep -qw tun "$KT_ROOT/proc/misc" 2>/dev/null
+}
+
 tun_ready() {
-    sys modprobe tun >/dev/null 2>&1
+    tun_loaded || sys modprobe tun >/dev/null 2>&1
+    tun_loaded || load_bundled_tun
     if [ ! -c "$KT_ROOT/dev/net/tun" ]; then
         mkdir -p "$KT_ROOT/dev/net" 2>/dev/null
         sys mknod "$KT_ROOT/dev/net/tun" c 10 200 2>/dev/null
@@ -42,7 +66,65 @@ firewall_close() {
 
 # ---------------------------------------------------------------- daemon
 
+# ---------------------------------------------------------------- DNS
+#
+# In TUN mode, programs reach tailnet names (tower, tower.example.ts.net)
+# through Tailscale's resolver 100.100.100.100. tailscaled cannot set this
+# itself, because it keeps a backup in the read-only /etc. The keeper puts
+# 100.100.100.100 first into /var/run/resolv.conf (tmpfs) and keeps the
+# servers of the Wi-Fi as fallback. Wi-Fi reconnects rewrite the file, so
+# the keeper checks it every 30 seconds. Stop restores the Wi-Fi file.
+
+RESOLV=$KT_ROOT/var/run/resolv.conf
+RESOLV_SAVED=$RUN_DIR/resolv.wifi
+
+dns_apply() {
+    [ -f "$RESOLV" ] || return 0
+    _suffix=$(ts status --json --peers=false 2>/dev/null |
+        sed -n 's/.*"MagicDNSSuffix"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9.-]*\)".*/\1/p' | head -n 1)
+    if grep -q "^nameserver 100\.100\.100\.100" "$RESOLV"; then
+        # Already ours. Only add the search domain once it is known.
+        { [ -z "$_suffix" ] || grep -q "^search $_suffix\$" "$RESOLV"; } && return 0
+    else
+        cp -f "$RESOLV" "$RESOLV_SAVED"
+    fi
+    {
+        echo "nameserver 100.100.100.100"
+        grep "^nameserver" "$RESOLV_SAVED" 2>/dev/null | grep -v "100\.100\.100\.100"
+        [ -n "$_suffix" ] && echo "search $_suffix"
+        echo "options timeout:2"
+    } >"$RESOLV.kts"
+    cat "$RESOLV.kts" >"$RESOLV" && rm -f "$RESOLV.kts"
+    log "dns: tailnet resolver set${_suffix:+ (search $_suffix)}"
+}
+
+dns_restore() {
+    _k=$(cat "$RUN_DIR/dns.pid" 2>/dev/null)
+    [ -n "$_k" ] && kill "$_k" 2>/dev/null
+    rm -f "$RUN_DIR/dns.pid"
+    if [ -f "$RESOLV_SAVED" ] && grep -q "^nameserver 100\.100\.100\.100" "$RESOLV" 2>/dev/null; then
+        cat "$RESOLV_SAVED" >"$RESOLV"
+        log "dns: wifi resolver restored"
+    fi
+    rm -f "$RESOLV_SAVED"
+}
+
+start_dns_keeper() {
+    [ "$(get tun_dns)" = on ] || return 0
+    dns_apply
+    sys setsid sh "$PKG_DIR/launch.sh" dns-keeper </dev/null >/dev/null 2>&1 &
+    echo $! >"$RUN_DIR/dns.pid"
+}
+
+do_dns_keeper() {
+    while daemon_pid >/dev/null && [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ]; do
+        sleep "${KTS_DNS_INTERVAL:-30}"
+        dns_apply
+    done
+}
+
 kill_daemon() {
+    dns_restore
     _p=$(daemon_pid)
     if [ -n "$_p" ]; then
         kill "$_p" 2>/dev/null
@@ -85,7 +167,7 @@ start_daemon() {
         --socks5-server="$_proxy" --outbound-http-proxy-listen="$_proxy"
     [ "$(get no_logs)" = on ] && set -- "$@" --no-logs-no-support
 
-    if [ "$_mode" = tun ]; then
+    if [ "$_mode" = tun ] || [ "$_mode" = auto ]; then
         if tun_ready; then
             firewall_open
             "$TSD" "$@" </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
@@ -94,11 +176,12 @@ start_daemon() {
             if daemon_pid >/dev/null; then
                 echo tun >"$RUN_DIR/mode"
                 log "tailscaled started (tun)"
+                start_dns_keeper
                 return 0
             fi
             firewall_close
         fi
-        msg tun_not_available_using_userspace
+        [ "$_mode" = tun ] && msg tun_not_available_using_userspace
     fi
 
     "$TSD" "$@" -tun userspace-networking </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
@@ -204,6 +287,7 @@ do_start() {
 
     if [ "$(backend_state)" = Running ]; then
         rm -f "$STATE_KEY_FILE" "$LOGIN_URL_FILE"
+        [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] && [ "$(get tun_dns)" = on ] && dns_apply
         do_status
         [ -z "${KTS_NO_AUTO_UPDATE:-}" ] &&
             sys setsid sh "$PKG_DIR/launch.sh" auto-update </dev/null >/dev/null 2>&1 &
@@ -641,7 +725,32 @@ do_quick() {
     fi
 }
 
+# do_report writes kindle-tailscale/device-report.tar.gz to USB storage.
+# A maintainer needs it to build a tun module for a new kernel (see
+# tools/kmod/build-tun.sh). It holds no serial number and no network data:
+# kernel version, kernel configuration, firmware version, TUN state and a few
+# small kernel modules for the symbol check.
+do_report() {
+    _r=$RUN_DIR/report
+    rm -rf "$_r"
+    mkdir -p "$_r/modules"
+    cat "$KT_ROOT/proc/version" >"$_r/proc_version" 2>/dev/null
+    sys uname -r >"$_r/uname_r" 2>/dev/null
+    sys uname -m >"$_r/uname_m" 2>/dev/null
+    cp "$KT_ROOT/proc/config.gz" "$_r/config.gz" 2>/dev/null
+    sed -n '1p' "$KT_ROOT/etc/prettyversion.txt" >"$_r/firmware" 2>/dev/null
+    { tun_loaded && echo "tun loaded" || echo "tun not loaded"
+      zcat "$_r/config.gz" 2>/dev/null | grep -E "^(# )?CONFIG_(TUN|MODULES|MODVERSIONS|MODULE_SIG)[ =]"; } >"$_r/tun_state"
+    # the 5 smallest modules are enough for the symbol check
+    find "$KT_ROOT/lib/modules/$(sys uname -r)" -name "*.ko" -size -200k 2>/dev/null | head -n 5 |
+        while read -r _m; do cp "$_m" "$_r/modules/"; done
+    tar -czf "$DATA_DIR/device-report.tar.gz" -C "$_r" . 2>/dev/null
+    rm -rf "$_r"
+    msg report_written
+}
+
 case "${1:-}" in
+    report) do_report ;;
     app) do_app ;;
     app-watch) do_app_watch "${2:-}" "${3:-}" ;;
     quick-on) do_quick on ;;
@@ -660,6 +769,7 @@ case "${1:-}" in
     autostart-on) do_autostart_on ;;
     autostart-off) do_autostart_off ;;
     autostart-run) do_autostart_run ;;
+    dns-keeper) do_dns_keeper ;;
     *)
         echo "usage: launch.sh app|start|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST"
         exit 2 ;;

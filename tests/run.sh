@@ -29,7 +29,7 @@ setup() {
     export PATH
 
     # Kindle tools: record calls, change nothing.
-    for t in modprobe mknod iptables pidof lipc-set-prop mntroot sqlite3 tcpsvd ps; do
+    for t in modprobe mknod iptables pidof lipc-set-prop mntroot sqlite3 tcpsvd ps insmod; do
         printf '#!/bin/sh\necho "%s $*" >>"$STUB/calls"\nexit 1\n' "$t" >"$R/stubs/$t"
     done
     printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"
@@ -321,6 +321,41 @@ check "an upgrade stops a running Tailscale" '[ ! -e "$STUB/daemon" ]'
 sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
 check "the upgrade starts Tailscale again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out"'
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+# ---------------------------------------------------------------- TUN module and DNS
+
+# ko_load runs load_bundled_tun from launch.sh in a subshell.
+ko_load() {
+    ( . "$PKG_DIR/lib.sh"; eval "$(sed -n '/^load_bundled_tun()/,/^}/p' "$PKG_DIR/launch.sh")"; load_bundled_tun )
+}
+
+setup tunmod
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+mkdir -p "$R/proc" "$PKG_DIR/kmod/testkernel" "$R/var/run" "$R/dev/net"
+echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
+echo "fake module" >"$PKG_DIR/kmod/testkernel/tun.ko"
+echo "Linux version 9.9.9-test #1 SMP" >"$PKG_DIR/kmod/testkernel/proc_version"
+sha "$PKG_DIR/kmod/testkernel/tun.ko" >"$PKG_DIR/kmod/testkernel/sha256"
+# insmod stand-in: "loads" the module by creating the device node and /proc/misc entry
+printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\necho "200 tun" >"$KT_ROOT/proc/misc"\nexit 0\n' >"$R/stubs/insmod"
+printf '#!/bin/sh\necho "mknod $*" >>"$STUB/calls"\n: >"$KT_ROOT/dev/net/tun.fake"\nexit 1\n' >"$R/stubs/mknod"
+chmod 755 "$R/stubs/insmod" "$R/stubs/mknod"
+check "a module for this exact kernel is loaded" 'ko_load && grep -q "insmod .*kmod/testkernel/tun.ko" "$STUB/calls"'
+: >"$STUB/calls"; rm -f "$R/proc/misc"
+echo "Linux version 9.9.9-test #2 SMP" >"$R/proc/version"
+check "a module for another kernel build is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls"'
+echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
+echo "0000" >"$PKG_DIR/kmod/testkernel/sha256"
+check "a module with a wrong checksum is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls"'
+check "the shipped PW4 module has a matching checksum file" '[ "$(sha "$REPO/package/kmod/4.1.15-lab126_2025-03-14/tun.ko")" = "$(cat "$REPO/package/kmod/4.1.15-lab126_2025-03-14/sha256")" ]'
+
+printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"
+echo Running >"$STUB/state"
+( . "$PKG_DIR/lib.sh"; eval "$(sed -n "/^dns_apply()/,/^}/p;/^dns_restore()/,/^}/p" "$PKG_DIR/launch.sh")"; RESOLV=$R/var/run/resolv.conf; RESOLV_SAVED=$R/tmp/kindle-tailscale/resolv.wifi; mkdir -p "$R/tmp/kindle-tailscale"; dns_apply )
+check "DNS puts the tailnet resolver first and keeps the Wi-Fi server" '[ "$(sed -n 1p "$R/var/run/resolv.conf")" = "nameserver 100.100.100.100" ] && grep -q "^nameserver 192.0.2.1" "$R/var/run/resolv.conf"'
+( . "$PKG_DIR/lib.sh"; eval "$(sed -n "/^dns_apply()/,/^}/p;/^dns_restore()/,/^}/p" "$PKG_DIR/launch.sh")"; RESOLV=$R/var/run/resolv.conf; RESOLV_SAVED=$R/tmp/kindle-tailscale/resolv.wifi; dns_restore )
+check "DNS restore puts the Wi-Fi file back" '[ "$(cat "$R/var/run/resolv.conf")" = "nameserver 192.0.2.1" ]'
+check "mode auto is the default" '[ "$(lib get mode)" = auto ]'
 
 # ---------------------------------------------------------------- taildrop and device name
 

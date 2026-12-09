@@ -4,6 +4,20 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- TUN for every program, also on Kindles whose kernel has no TUN driver. The package ships `tun.ko` for known Kindle kernel builds (`package/kmod/`) and loads it with `insmod` into memory only, if `/proc/version` matches exactly and the SHA-256 is right. First module: Kindle Paperwhite 4, firmware 5.18.1 (Linux 4.1.15-lab126), built from Amazon's GPL source and checked against the symbol versions of the device.
+- New default `mode=auto`: TUN if possible, else userspace. The proxy on 127.0.0.1:1055 stays in both modes.
+- Tailnet names for every program in TUN mode (`tun_dns=on`): Tailscale's resolver 100.100.100.100 goes first into `/var/run/resolv.conf` (tmpfs), the Wi-Fi DNS stays as fallback, with the tailnet search domain; a keeper re-applies it after Wi-Fi reconnects, Stop restores the Wi-Fi file.
+- `kpm launch kindle-tailscale report`: device report for new kernels (no serial number).
+- `tools/kmod/`: reproducible build of `tun.ko` from Amazon's source in a container, and `verify-crcs.py` to compare symbol versions with the device.
+
+### Notes
+
+- Existing installations keep their `mode` setting. Set `mode=auto` to use TUN.
+
 ## [0.5.2] - 2026-12-09
 
 ### Changed
