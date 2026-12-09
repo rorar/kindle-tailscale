@@ -1,7 +1,7 @@
 # Entwicklung
 
 **Für wen:** Entwickler und Mitwirkende.
-**Was du danach kannst:** Du testest Änderungen, baust das Paket, installierst es auf einem Kindle und veröffentlichst ein Release.
+**Was du danach kannst:** Du testest Änderungen, baust das Paket, installierst es auf einem Kindle, fügst eine Sprache hinzu und veröffentlichst ein Release.
 
 ## Werkzeuge
 
@@ -9,18 +9,21 @@
 | --- | --- |
 | POSIX-`sh` | Tests ausführen |
 | `shellcheck` (0.10 oder neuer) | Skripte prüfen |
-| `python3` | Repository-Manifest erzeugen |
+| `python3` | Repository-Manifest erzeugen. In den Tests: JSON des App-Servers prüfen. |
 | GNU `tar`, `gzip` | Paket packen |
+| optional: `luajit` | Tests des KOReader-Proxys |
+| optional: `node` | Test, dass `i18n.js` gültiges JavaScript ist |
 | optional: ein Kindle mit SSH | Test auf echter Hardware |
 
 ## Stilregeln
 
 - Nur POSIX-sh. Die Skripte laufen in busybox ash. Keine Bash-Erweiterungen wie `[[ ]]`, `local`, Arrays oder `$'…'`.
-- Jede Ausgabe für den Bildschirm geht über `say "englisch" "deutsch"`.
+- Jede Ausgabe für den Bildschirm geht über `msg KEY ARG …`. Jeder Schlüssel braucht eine Zeile in `package/i18n/en.txt` und in jeder anderen Sprachdatei.
 - Alle absoluten Pfade beginnen mit `$KT_ROOT`. Die Tests setzen diese Variable auf einen Testordner.
 - `settings.txt` wird nie mit `.` eingelesen, nur über `setting` und `get`.
 - `install.sh` und `uninstall.sh` enden immer mit 0.
-- Die App-Seite in `package/app/waf/` nutzt nur ES5. Der Kindle zeigt sie mit WebKit 534. Ihre Texte stehen in `app.js` in den Tabellen `en` und `de`.
+- Die App-Seite in `package/app/waf/` nutzt nur ES5. Der Kindle zeigt sie mit WebKit 534. Ihre Texte stehen in den Sprachdateien, mit der Vorsilbe `app.`. `app.js` liest sie mit `t("key")`.
+- Die App reagiert auf `mousedown` und deaktiviert nie einen Knopf. `config.xml` hat keinen `kindle:gestures`-Block. Siehe [architecture.md](architecture.md).
 - Der App-Server `app/server.sh` nimmt nur Aktionen von seiner festen Liste an. Eine neue Aktion braucht einen Eintrag dort und einen Test.
 
 ## Prüfen und testen
@@ -28,9 +31,11 @@
 ```sh
 shellcheck -s sh -x package/*.sh package/app/server.sh package/scriptlets/*.sh tools/build.sh
 sh tests/run.sh
+sh tests/check-i18n.sh
+sh tests/check-docs.sh
 ```
 
-`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd` und `setsid`. Kein Test verändert das echte System.
+`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd` und `setsid`. Für den KOReader-Proxy bauen die Tests einen falschen KOReader-Ordner. Sein `luajit` ruft das `luajit` des Computers auf, und ein kleiner Ersatz vertritt `frontend/dump.lua`. Kein Test verändert das echte System.
 
 Die Tests sind in Gruppen geordnet:
 
@@ -42,13 +47,22 @@ Die Tests sind in Gruppen geordnet:
 | autostart | Autostart-Job und Notschalter |
 | uninstall | Deinstallation, Upgrade, Neustart von Tailscale nach dem Upgrade |
 | settings | `set_setting` und `json_str` |
-| quick actions | `quick-on`, `quick-off` und Upgrade mit ausgeblendeten Quick Actions |
-| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409 |
-| app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers |
+| updates | Update, Gesundheitsprüfung, automatische Rückkehr nach einer gescheiterten Version, Rollback ohne Download, Pause des automatischen Updates, 2 gespeicherte Versionen, automatisches Update einmal pro Woche und mit `auto_update=off` |
+| KOReader proxy | Ablehnung, solange KOReader läuft, Setzen und Zurückspielen des Proxys, andere Einstellungen bleiben, Sicherung mit Zeitstempel, 5 Sicherungen, beschädigte Einstellungsdatei, OPDS-Adressen ohne Passwörter, KOReader nicht installiert |
+| languages | `lang=auto` mit und ohne passende Sprachdatei, Platzhalter, Rückfall auf den Schlüssel, `write_i18n_js`, `tests/check-i18n.sh` |
+| quick actions | `quick-on`, `quick-off`, Listen wie `start,status`, abgelehnte Listen, Upgrade mit ausgeblendeten Quick Actions |
+| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs` |
+| app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers, eine neuere Sitzung bleibt |
 
-Neu in 0.2.2 sind die Gruppen settings, quick actions, app server und app launch. Die Suite hat 111 Tests. Ein Test prüft das JSON des App-Servers mit `python3` und fällt ohne `python3` weg. Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `app/server.sh`. Sie brauchen kein Netz.
+Neu in 0.3.0 sind die Gruppen updates, KOReader proxy und languages. Die Suite hat 174 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
 
-`tests/check-docs.sh` prüft, dass alle in der Doku genannten Scriptlet-Namen, Einstellungen und Paketdateien existieren.
+- ohne `luajit`: die 15 Tests des KOReader-Proxys, die die Werkzeuge von KOReader brauchen
+- ohne `python3`: die JSON-Prüfung des App-Servers
+- ohne `node`: die JavaScript-Prüfung von `i18n.js`
+
+Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `app/server.sh`. Sie brauchen kein Netz.
+
+`tests/check-i18n.sh` prüft die Sprachdateien, siehe „Sprachen“ unten. `tests/check-docs.sh` prüft, dass alle in der Doku genannten Scriptlet-Namen, Einstellungen und Paketdateien existieren.
 
 Die Tests laufen auch auf dem Kindle:
 
@@ -56,6 +70,36 @@ Die Tests laufen auch auf dem Kindle:
 scp -r package tests kindle:/tmp/kts/
 ssh kindle 'cd /tmp/kts && sh tests/run.sh'
 ```
+
+Auf dem Kindle nutzen die KOReader-Tests `/mnt/us/koreader/luajit`, wenn es kein anderes `luajit` gibt.
+
+## Sprachen
+
+Jede Sprache ist eine Datei in `package/i18n/`. Die Skripte und die App nutzen dieselbe Datei. Eine neue Sprache braucht nur diese Datei und ein Flaggenbild. Am Code ändert sich nichts.
+
+**Eine Sprache hinzufügen:**
+
+1. Kopiere `package/i18n/en.txt` nach `package/i18n/<code>.txt`. Der Code ist der Sprachcode mit 2 Kleinbuchstaben, zum Beispiel `fr`. Für eine regionale Variante nimm die Form `fr_CA`.
+2. Übersetze in der neuen Datei den Text hinter jedem `=`. Ändere die Schlüssel vor dem `=` nicht.
+3. Behalte jeden Platzhalter `{1}`, `{2}` im übersetzten Text.
+4. Setze `_name` auf den Namen der Sprache in dieser Sprache, zum Beispiel `Français`.
+5. Setze `_flag` auf den Namen des Flaggenbilds ohne `.svg`, zum Beispiel `fr`.
+6. Lege das Flaggenbild als `package/app/waf/flags/<flag>.svg` ab.
+7. Führe `sh tests/check-i18n.sh` aus.
+8. Korrigiere jede Zeile, die mit `FAIL` beginnt. Wiederhole Schritt 7, bis das Skript „check-i18n: 0 problem(s)“ ausgibt.
+
+Nach der nächsten Installation zeigt der Sprach-Dialog der App die neue Sprache. Mit `lang=auto` nutzt das Paket sie auf jedem Kindle, dessen Systemsprache zum Code passt.
+
+**Was `tests/check-i18n.sh` prüft:**
+
+- Jede Sprachdatei hat `_name` und `_flag`, und das Flaggenbild existiert.
+- Jeder Schlüssel aus `en.txt` steht in jeder anderen Sprachdatei, mit denselben Platzhaltern.
+- Keine andere Sprachdatei hat einen Schlüssel, der nicht in `en.txt` steht.
+- Jeder Schlüssel in `msg KEY` in den Skripten und in `t("KEY")` in `app.js` steht in `en.txt`.
+
+Eine fehlende Übersetzung ist in der Prüfung ein Fehler. Auf dem Kindle fällt ein fehlender Text auf Englisch zurück.
+
+**Einen Text hinzufügen:** Trage den Schlüssel in `en.txt` und in jede andere Sprachdatei ein. Führe danach `sh tests/check-i18n.sh` aus.
 
 ## Bauen
 

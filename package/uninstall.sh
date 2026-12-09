@@ -30,6 +30,11 @@ if [ "${1:-}" = upgrade ]; then
     exit 0
 fi
 
+# KOReader would point to a proxy that no longer exists: put its old
+# values back if this package changed them.
+if [ -f "$KO_PREV" ] && koreader_installed && ! koreader_running; then
+    ko_lua restore "$KO_PREV" >/dev/null 2>&1 && log "koreader proxy restored on uninstall"
+fi
 remove_scriptlets
 rescan_library
 unregister_waf

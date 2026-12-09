@@ -9,21 +9,35 @@
 | --- | --- | --- |
 | Der Eintrag **Tailscale** fehlt in der Bibliothek. | Der Kindle hat den Ordner `documents` noch nicht neu eingelesen. | Wechsle zur Startseite und zurück. Hilft das nicht: Kindle per USB verbinden und wieder auswerfen. |
 | Die App zeigt „Keine Verbindung zur App.“ | Die Sitzung ist nach 30 Minuten abgelaufen, oder der App-Server wurde gestoppt, etwa weil die App nicht mehr vorne war. | Schließe die App. Öffne den Eintrag **Tailscale** erneut. |
-| Die Quick Actions erscheinen nicht in der Bibliothek. | Die Bibliothek liest den Ordner `documents` erst nach 1 bis 2 Minuten neu ein. | Warte 2 Minuten. Prüfe in der App, dass „Quick Actions“ auf **An** steht. |
+| Der Einrichtungs-Assistent öffnet sich bei jedem Start der App. | Der Assistent öffnet sich, bis du ihn beendest oder schließt. | Tippe in Schritt 8 auf **Fertig** oder in Schritt 1 auf **Schließen**. |
+| Die Quick Actions erscheinen nicht in der Bibliothek. | Die Bibliothek liest den Ordner `documents` erst nach 1 bis 2 Minuten neu ein. | Warte 2 Minuten. Prüfe in der App, dass der Knopf in der Zeile „Quick Actions“ nicht **Aus** zeigt. |
 | Der QR-Code lässt sich nicht scannen. | Die Kamera erkennt den Code nicht, etwa wegen Spiegelung oder zu wenig Licht. | Tippe den Link unter dem QR-Code am Handy oder Computer ab. Er steht auch in `kindle-tailscale/login-url.txt`. |
-| Ein Knopf in der App ist gestrichelt und reagiert nicht. | Eine Aktion läuft noch, Tailscale ist nicht verbunden (**Abholen**), oder die Programme fehlen (**Verbinden**). | Warte, bis die Aktion fertig ist. Verbinde zuerst. Oder tippe auf **Aktualisieren**. |
+| Ein Knopf in der App ist gestrichelt und reagiert nicht. | Eine Aktion läuft noch, Tailscale ist nicht verbunden (**Abholen**), die Programme fehlen (**Verbinden**), oder der Kernel ist zu alt (**Versionen**). | Warte, bis die Aktion fertig ist. Verbinde zuerst. Oder installiere die Programme, siehe die Zeile „Tailscale-Programme fehlen“. |
 | „Eine andere Aktion läuft noch.“ | Die App führt immer nur eine Aktion aus. | Warte, bis das Meldungsfeld das Ergebnis zeigt. Tippe dann erneut. |
-| „Tailscale-Programme fehlen“ | Der Download bei der Installation ist gescheitert. | Öffne die App **Tailscale** und tippe auf **Aktualisieren**. Ohne WLAN: siehe „Tailscale aktualisieren“ in [user-guide.md](user-guide.md). |
+| „Tailscale-Programme fehlen“ | Der Download bei der Installation ist gescheitert. | Tippe in der App auf **Versionen** und dann auf „Auf … aktualisieren“. Im Einrichtungs-Assistenten geht auch **Aktualisieren** in Schritt 3. Ohne WLAN: siehe „Versionen und Updates“ in [user-guide.md](user-guide.md). |
+| Der Versionen-Dialog zeigt keinen Knopf „Auf … aktualisieren“. | Die neueste Version ist schon installiert. Oder es gibt kein WLAN, und die Liste der Versionen ist leer. | Zeigt der Dialog „Das ist die neueste Version.“, ist nichts zu tun. Ohne WLAN: WLAN einschalten, oder den Weg „Ohne WLAN“ in [user-guide.md](user-guide.md) nehmen. |
 | „Download fehlgeschlagen. WLAN prüfen.“ | Kein WLAN, oder pkgs.tailscale.com ist nicht erreichbar. | WLAN einschalten, Bildschirm anlassen, erneut versuchen. Sonst den Offline-Weg nehmen. |
 | „Prüfsumme falsch“ | Die Datei ist beschädigt oder nicht die erwartete Version. | Datei löschen und neu laden. Das Paket hat nichts verändert. |
 | „Zu wenig freier Speicher“ | Weniger als 170 MB frei im USB-Speicher. | Bücher oder alte Dateien löschen. |
+| „Tailscale 1.x.y lief nicht. Zurück auf“ eine ältere Version | Die neuen Programme starteten nicht, oder die neue Version erreichte „Verbunden“ nicht innerhalb von 45 Sekunden. Das Paket hat die Version davor zurückgespielt. Das passiert auch beim automatischen Update. Dann steht die Meldung nur im Update-Log. | Nichts zu tun. Tailscale läuft mit der alten Version. Sieh dir das Update-Log unten im Versionen-Dialog an. Versuche das Update später erneut. |
+| „Tailscale 1.x.y lief nicht, und keine ältere Version ist gespeichert.“ | Wie oben, aber es gab keine gespeicherte Version zum Zurückgehen. | Öffne den Versionen-Dialog. Tippe auf „Auf … aktualisieren“ oder auf eine Version mit „Download etwa 33 MB“. |
+| „Das automatische Update ist pausiert, damit diese Version bleibt.“ | Du bist zu einer älteren Version zurückgegangen. Das Paket hat `auto_update=off` gesetzt, damit die wöchentliche Prüfung deine Wahl nicht rückgängig macht. | Nichts zu tun. Für neue Updates tippst du im Versionen-Dialog auf **Wöchentlich**. |
+| „Ein Update läuft bereits.“ | Ein Update aus der App, aus **Tailscale Update** oder aus dem automatischen Update läuft noch. | Warte, bis das Update fertig ist. Sieh dir das Update-Log im Versionen-Dialog an. Versuche es dann erneut. |
+| „Schließe zuerst KOReader“ | KOReader läuft. KOReader schreibt beim Schließen seine Einstellungen. Es würde die Änderung überschreiben. | Schließe KOReader. Tippe danach in der Zeile „Proxy in KOReader“ erneut auf **An** oder **Aus**. |
+| „Die KOReader-Einstellungen ließen sich nicht ändern. Nichts wurde geändert.“ | Das Paket kann `koreader/settings.reader.lua` nicht lesen, der KOReader-Serializer `frontend/dump.lua` fehlt, oder die Prüfung der neuen Datei ist gescheitert. | Öffne KOReader und schließe es wieder, damit KOReader seine Einstellungsdatei neu schreibt. Versuche es danach erneut. Der Grund steht in `/tmp/kindle-tailscale/kindle-tailscale.log`, in einer Zeile, die mit „koreader-proxy:“ beginnt. |
+| „Die KOReader-Einstellungen ließen sich nicht sichern. Nichts wurde geändert.“ | Das Paket kann nicht in `kindle-tailscale/koreader-backup/` schreiben, zum Beispiel weil der USB-Speicher voll ist. | Bücher oder alte Dateien löschen. Danach erneut versuchen. |
+| „Es gibt keine alten KOReader-Werte zum Zurückspielen.“ | Die Datei `proxy.prev` fehlt. Das Paket hat den Proxy nicht eingetragen, oder es hat die alten Werte schon zurückgespielt. | Ändere den Proxy in KOReader von Hand, unter **Einstellungen → Netzwerk → HTTP-Proxy**. |
+| Schritt 6 des Einrichtungs-Assistenten zeigt „Der Server antwortet nicht“. | Tailscale ist nicht verbunden. Der Schritt zeigt dann auch „Erst verbinden (Schritt Anmelden).“ | Geh zurück zu Schritt 4 und tippe auf **Verbinden**. |
+| Schritt 6 des Einrichtungs-Assistenten zeigt „Der Server antwortet nicht“. | Deine Tailnet-Regeln erlauben dem Kindle den Server oder dessen Port nicht. | Tailnet-Regeln prüfen, siehe [tailnet-admins.md](tailnet-admins.md). |
+| Schritt 6 des Einrichtungs-Assistenten zeigt „Der Server antwortet nicht“. | Die Adresse ist falsch, zum Beispiel `http` statt `https`, ein falscher Port oder ein falscher Gerätename. „HTTP 000“ heißt: keine Antwort innerhalb von 15 Sekunden. | Nimm dieselbe Adresse wie an einem Computer im Tailnet, mit Port. Nimm den MagicDNS-Namen oder die `100.`-Adresse des Servers. |
+| Ein Text in der App oder eine Meldung am Bildschirm ist englisch, obwohl eine andere Sprache eingestellt ist. | Der Sprachdatei fehlt der Text für diese Meldung. Dann zeigen App und Skripte den englischen Text. | Ergänze die fehlende Zeile in der Sprachdatei, siehe „Sprachen“ in [development.md](development.md). `tests/check-i18n.sh` listet die fehlenden Zeilen. |
 | „Kernel … ist zu alt“ | Der Kindle hat Linux älter als 3.2. Tailscale läuft darauf nicht. | Keine Lösung möglich. Siehe [compatibility.md](compatibility.md). |
 | „Programme im USB-Speicher können nicht laufen“ | Der Hotfix des Jailbreaks fehlt. | Den Jailbreak nach Anleitung vollständig einrichten. |
 | Der Anmelde-Link funktioniert nicht mehr. | Links gelten nur einmal und laufen ab. | Tippe in der App auf **Trennen** und danach auf **Verbinden**. Die App zeigt einen neuen QR-Code. |
 | Die App zeigt „Wartet auf Freigabe“. | Dein Tailnet verlangt, dass ein Verwalter neue Geräte freigibt. | Gib den Kindle in der Tailscale-Verwaltung unter *Machines* frei. |
 | „Auth-Key wurde nicht angenommen.“ | Der Key ist abgelaufen, schon benutzt oder falsch kopiert. | Neuen Key erzeugen, als `kindle-tailscale/auth.key` speichern. Tippe in der App auf **Trennen** und danach auf **Verbinden**. |
 | „Noch nicht verbunden“ | Kein WLAN, oder die Verbindung braucht länger. | Bildschirm anlassen, 1 Minute warten, den Zustand in der App ansehen. |
-| KOReader erreicht den Server nicht. | Der Proxy ist in KOReader nicht eingestellt, oder deine Tailnet-Regeln sperren den Port. | Proxy `http://127.0.0.1:1055` in KOReader einschalten. Tailnet-Regeln prüfen, siehe [tailnet-admins.md](tailnet-admins.md). |
+| KOReader erreicht den Server nicht. | Der Proxy ist in KOReader nicht eingestellt, oder deine Tailnet-Regeln sperren den Port. | Stelle in der App „Proxy in KOReader“ auf **An**. Tailnet-Regeln prüfen, siehe [tailnet-admins.md](tailnet-admins.md). |
 | Die Verbindung bricht ab, wenn der Bildschirm ausgeht. | Der Kindle schaltet im Standby das WLAN ab. | Normal. Nach dem Aufwecken verbindet sich Tailscale neu. |
 | Ein anderes Tailscale-Programm läuft nicht mehr. | Nur ein tailscaled kann laufen. **Verbinden** und **Tailscale Start** beenden andere. | Siehe [migration.md](migration.md). |
 | SSH über Tailscale geht nicht. | `ssh` ist `off`, oder deine Tailnet-Regeln erlauben es nicht. | Stelle in der App „Tailscale-SSH“ auf **An**, oder setze `ssh=on` in `settings.txt`. Regeln prüfen. |
@@ -45,11 +59,15 @@ Prüfe die Rettungswege in dieser Reihenfolge:
 
 ## Logs
 
-Die Logs liegen im Arbeitsspeicher und verschwinden beim Neustart:
+Diese Logs liegen im Arbeitsspeicher und verschwinden beim Neustart:
 
-- `/tmp/kindle-tailscale/kindle-tailscale.log`: Aktionen des Pakets, auch Öffnen und Schließen der App
+- `/tmp/kindle-tailscale/kindle-tailscale.log`: Aktionen des Pakets, auch Öffnen und Schließen der App, und Fehler des KOReader-Proxys
 - `/tmp/kindle-tailscale/tailscaled.log`: Meldungen von tailscaled
 - `/tmp/kindle-tailscale/job.out`: Meldungen der letzten Aktion aus der App
+
+Dieses Log bleibt nach einem Neustart:
+
+- `/var/local/tailscale/update.log`: jeder Versionswechsel mit Ergebnis. Der Versionen-Dialog zeigt die letzten 5 Zeilen.
 
 Du liest sie per SSH, zum Beispiel mit `cat /tmp/kindle-tailscale/tailscaled.log`.
 
@@ -60,7 +78,8 @@ Nenne diese Angaben:
 - Kindle-Modell und Firmware-Version (Einstellungen → Geräteoptionen → Geräteinfo)
 - Ausgabe von `uname -r`
 - Version des Pakets (Fußzeile der App) und von Tailscale (Zeile „Tailscale-Programme“ in der App)
+- bei Problemen mit dem KOReader-Proxy: die KOReader-Version
 - die genaue Meldung am Bildschirm
 - die letzten 30 Zeilen der Logs
 
-Teile **nie** diese Dinge: den Inhalt von `/var/local/tailscale`, Auth-Keys, Anmelde-Links, QR-Codes, den Inhalt von `session.js`, die Seriennummer des Kindle. Ersetze Tailscale-Adressen und Gerätenamen durch Platzhalter wie `100.64.0.1` und `kindle`.
+Teile **nie** diese Dinge: den Inhalt von `/var/local/tailscale`, Auth-Keys, Anmelde-Links, QR-Codes, den Inhalt von `session.js`, die Seriennummer des Kindle, die Dateien in `kindle-tailscale/koreader-backup`. Diese Dateien sind Kopien der KOReader-Einstellungen und können die Passwörter deiner OPDS-Kataloge enthalten. Ersetze Tailscale-Adressen und Gerätenamen durch Platzhalter wie `100.64.0.1` und `kindle`.

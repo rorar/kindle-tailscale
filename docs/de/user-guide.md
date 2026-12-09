@@ -19,14 +19,144 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 | **Verbinden** / **Trennen** | Startet Tailscale und verbindet den Kindle mit dem Tailnet, oder beendet Tailscale. Die Anmeldung bleibt beim Trennen gespeichert. Während einer Aktion steht dort „Bitte warten …“. |
 | Meldungsfeld | Während einer Aktion: der Name der Aktion und die letzten 4 Zeilen ihrer Meldungen. Danach: das Ergebnis, zum Beispiel „Dateien empfangen.“ |
 | Taildrop, Knopf **Abholen** | Holt Dateien ab, die du mit Taildrop an den Kindle geschickt hast. Geht nur, wenn die App „Verbunden“ zeigt. |
-| Tailscale-Programme, Knopf **Aktualisieren** | Zeigt die installierte Tailscale-Version oder „Nicht installiert“. Der Knopf lädt die neueste Version und prüft sie. |
+| Tailscale-Programme, Knopf **Versionen** | Zeigt die installierte Tailscale-Version und das automatische Update, zum Beispiel „1.106.4 · Auto-Update wöchentlich“. Der Knopf öffnet den Versionen-Dialog. Siehe „Versionen und Updates“ unten. |
+| Proxy in KOReader, **Aus** / **An** | Trägt den Proxy von Tailscale in KOReader ein oder spielt die alten Werte zurück. Siehe „KOReader-Proxy“ unten. Ohne KOReader zeigt die Zeile „KOReader ist nicht installiert“ und hat keine Knöpfe. |
 | Autostart, **Aus** / **An** | Schaltet den Start beim Einschalten des Kindle ein oder aus. **An** braucht ein zweites Tippen innerhalb von 10 Sekunden. Siehe „Autostart“ unten. |
-| Quick Actions, **Aus** / **An** | Blendet die 7 einzelnen Einträge in der Bibliothek ein oder aus. Siehe „Quick Actions“ unten. |
+| Quick Actions, Knopf | Zeigt **Aus**, **Alle** oder eine Anzahl, zum Beispiel „3 von 7“. Der Knopf öffnet einen Dialog mit einem Kästchen pro Quick Action. Siehe „Quick Actions“ unten. |
 | Tailscale-SSH, **Aus** / **An** | Setzt `ssh`. Läuft Tailscale, verbindet die App neu, damit die Einstellung wirkt. |
-| Sprache, **Deutsch** / **English** | Setzt `lang`. Gilt sofort für die App und für die Meldungen am Bildschirm. |
-| Fußzeile | Version des Pakets, zum Beispiel „kindle-tailscale 0.2.2“. |
+| Sprache, Knopf | Zeigt Flagge und Namen der benutzten Sprache. Bei der automatischen Sprache steht zusätzlich „Sprache des Kindle“ dort. Der Knopf öffnet den Sprach-Dialog. Siehe „Sprache“ unten. |
+| Fußzeile | Der Knopf **Einrichtungs-Assistent** und die Version des Pakets, zum Beispiel „kindle-tailscale 0.3.0“. |
 
-Ein gestrichelter Knopf reagiert nicht. Das passiert, wenn eine Aktion noch läuft, wenn Tailscale nicht verbunden ist (**Abholen**) oder wenn die Programme fehlen (**Verbinden**). Es läuft immer nur eine Aktion. Tippst du währenddessen eine zweite an, meldet die App „Eine andere Aktion läuft noch.“
+Ein gestrichelter Knopf reagiert nicht. Das passiert, wenn eine Aktion noch läuft, wenn Tailscale nicht verbunden ist (**Abholen**), wenn die Programme fehlen (**Verbinden**) oder wenn der Kernel zu alt ist (**Versionen**). Es läuft immer nur eine Aktion. Tippst du währenddessen eine zweite an, meldet die App „Eine andere Aktion läuft noch.“
+
+## Einrichtungs-Assistent
+
+Der Einrichtungs-Assistent führt dich in 8 Schritten durch die erste Einrichtung. Jeder Schritt ist eine Entscheidung.
+
+- Er öffnet sich von selbst, wenn du die App zum ersten Mal öffnest. Das gilt auch für den ersten Start nach einem Upgrade von 0.2.x.
+- Er öffnet sich bei jedem Start der App erneut, bis du in Schritt 8 auf **Fertig** oder in Schritt 1 auf **Schließen** tippst. Die App speichert dann `onboarding` mit dem Wert `done` in `settings.txt`.
+- Später öffnest du ihn mit **Einrichtungs-Assistent** am Fuß der App.
+
+Oben zeigt jeder Schritt seine Nummer, zum Beispiel „Schritt 1 von 8“. Unten stehen 2 Knöpfe:
+
+- Links: **Zurück**. In Schritt 1 heißt dieser Knopf **Schließen**.
+- Rechts: **Weiter**, wenn der Schritt erledigt ist, **Überspringen**, wenn er nicht erledigt ist, **Fertig** in Schritt 8.
+
+Du kannst jeden Schritt überspringen.
+
+| Schritt | Was er zeigt | Was du antippen kannst |
+| --- | --- | --- |
+| 1. Sprache | Die benutzte Sprache mit Flagge | **Sprache wählen** öffnet den Sprach-Dialog. |
+| 2. Diesen Kindle prüfen | 3 Kästchen: „Kernel ist neu genug“, „Tailscale-Programme sind vorhanden“, „KOReader ist installiert“ | Nichts. Der Schritt ist erledigt, wenn der Kernel neu genug ist. |
+| 3. Tailscale-Programme | Die installierte Version oder „Nicht installiert“ | **Aktualisieren** lädt und prüft die neueste Version. Der Knopf erscheint nur, wenn die Programme fehlen. |
+| 4. Anmelden | Den Zustand. Wenn eine Anmeldung nötig ist: einen QR-Code und den Link. | **Verbinden** startet Tailscale. Der Schritt ist bei „Verbunden“ erledigt. |
+| 5. KOReader | Das Kästchen „Proxy in KOReader“ | **Proxy in KOReader eintragen**. Siehe „KOReader-Proxy“ unten. |
+| 6. Bücher-Server testen (optional) | Einen Knopf pro OPDS-Katalog in KOReader, ein Textfeld für eine Adresse und das Ergebnis | „testen“ mit der Adresse eines Katalogs, oder **Diese Adresse testen** für das Textfeld |
+| 7. Quick Actions | Die Auswahl, zum Beispiel **Aus** | **Quick Actions** öffnet den Quick-Actions-Dialog. |
+| 8. Autostart | Das Kästchen „Autostart“ | **Autostart einschalten** |
+
+> **Achtung:** In Schritt 8 schreibt **Autostart einschalten** in den Systembereich. Wie der Schalter im Hauptbildschirm verlangt er ein zweites Tippen innerhalb von 10 Sekunden. Lies „Autostart“ unten, bevor du darauf tippst.
+
+**Der Test in Schritt 6:** Die App schickt die Adresse an den App-Server. Der App-Server ruft die Adresse über den lokalen Proxy von Tailscale auf und wartet höchstens 15 Sekunden. Danach zeigt die App den HTTP-Statuscode.
+
+- Jede Antwort des Servers zählt als Erfolg, auch 401 „Anmeldung nötig“. Die App zeigt dann „Der Server antwortet (HTTP 401)“.
+- Der Code 000 heißt: keine Antwort. Ein Code, der mit 5 beginnt, zählt ebenfalls als „Der Server antwortet nicht“.
+- Die Adresse muss mit `http://` oder `https://` beginnen. Sie darf höchstens 300 Zeichen haben. Leerzeichen, Anführungszeichen und Buchstaben außerhalb von ASCII sind nicht erlaubt.
+- Ohne Verbindung zeigt der Schritt „Erst verbinden (Schritt Anmelden).“
+
+Auf einem Kindle Paperwhite 4 antwortete der Test einer Komga-OPDS-Adresse über den Proxy mit 401.
+
+## Versionen und Updates
+
+Die benutzten Tailscale-Programme liegen in `kindle-tailscale/bin` im USB-Speicher. Im Versionen-Dialog aktualisierst du sie, schaltest das automatische Update und gehst zu einer älteren Version zurück.
+
+**Versionen-Dialog öffnen:**
+
+1. Öffne die App **Tailscale**.
+2. Tippe in der Zeile „Tailscale-Programme“ auf **Versionen**.
+
+Der Dialog zeigt:
+
+- „Installiert“ mit der benutzten Version
+- einen Knopf „Auf … aktualisieren“ mit der neuesten Version, oder den Text „Das ist die neueste Version.“
+- den Schalter „Automatisches Update“ mit **Aus** und **Wöchentlich**
+- die Liste „Zurück zu einer älteren Version“
+- die letzten 5 Zeilen des Update-Logs
+- den Knopf **Schließen**
+
+Die Liste der neueren stabilen Tailscale-Versionen holt der Dialog aus den Releases von tailscale/tailscale auf GitHub. Das Paket behält diese Liste 1 Stunde lang. Ohne WLAN ist die Liste leer.
+
+### Update
+
+1. Öffne den Versionen-Dialog.
+2. Tippe auf den Knopf „Auf … aktualisieren“ mit der Versionsnummer.
+3. Warte, bis das Meldungsfeld „Installiert:“ und die neue Version zeigt.
+
+Was passiert:
+
+1. Das Paket fragt pkgs.tailscale.com nach der neuesten stabilen Version.
+2. Es lädt das Archiv, etwa 33 MB, und prüft die SHA-256-Prüfsumme.
+3. Es verschiebt die alten Programme zu den gespeicherten Versionen und installiert die neuen.
+4. Es prüft die neuen Programme. Die Programme müssen starten. Lief Tailscale vorher, muss die neue Version innerhalb von 45 Sekunden „Verbunden“ erreichen.
+5. Ist die Prüfung bestanden, zeigt das Meldungsfeld „Installiert:“ und die Version.
+6. Scheitert die Prüfung, spielt das Paket die Version davor ohne Rückfrage zurück. Das Meldungsfeld zeigt „Tailscale 1.x.y lief nicht. Zurück auf“ und die alte Version.
+
+Während des Updates ist Tailscale kurz getrennt. Es läuft immer nur ein Update. Ein zweites meldet „Ein Update läuft bereits.“ Mit Quick Actions tut **Tailscale Update** dasselbe wie „Auf … aktualisieren“.
+
+Ein Download braucht etwa 170 MB freien Platz im USB-Speicher.
+
+### Automatisches Update
+
+Standardmäßig gilt `auto_update=weekly`. Das automatische Update arbeitet so:
+
+- Es läuft im Hintergrund nach jedem Verbinden mit **Verbinden** oder **Tailscale Start**.
+- Es fragt pkgs.tailscale.com höchstens einmal in 7 Tagen. Die erste Prüfung läuft nach dem ersten Verbinden.
+- Gibt es eine neuere Version, installiert es sie mit derselben Prüfung wie ein Update von Hand. Scheitert die Prüfung, geht es ohne Rückfrage zur Version davor zurück.
+- Antwortet pkgs.tailscale.com nicht, versucht es es beim nächsten Verbinden erneut.
+- Der Autostart beim Booten startet das automatische Update nicht.
+- Die Ergebnisse stehen im Update-Log unten im Versionen-Dialog.
+
+**Ausschalten:** Tippe im Versionen-Dialog in der Zeile „Automatisches Update“ auf **Aus**. Das setzt `auto_update=off`.
+
+**Einschalten:** Tippe im Versionen-Dialog in der Zeile „Automatisches Update“ auf **Wöchentlich**.
+
+### Zu einer älteren Version zurück
+
+Unter „Zurück zu einer älteren Version“ listet der Dialog bis zu 5 Versionen:
+
+- zuerst die gespeicherten Versionen, markiert mit „auf diesem Kindle gespeichert“
+- danach andere neuere Versionen, markiert mit „Download etwa 33 MB“
+
+1. Öffne den Versionen-Dialog.
+2. Tippe auf eine Version, zum Beispiel „Version 1.104.2“.
+3. Warte, bis das Meldungsfeld „Installiert:“ und die Version zeigt.
+
+Das Paket installiert die Version mit derselben Prüfung wie ein Update. Eine gespeicherte Version kommt ohne Download zurück. Eine geladene Version wird gegen die `.sha256`-Datei geprüft, die Tailscale neben dem Archiv veröffentlicht.
+
+Ist die gewählte Version älter als die neueste Version, pausiert das Paket das automatische Update. Es setzt `auto_update=off` und meldet „Das automatische Update ist pausiert, damit diese Version bleibt.“ Ohne diese Pause würde die nächste wöchentliche Prüfung deine Wahl rückgängig machen. Für neue Updates tippst du im Versionen-Dialog auf **Wöchentlich**.
+
+Auf einem Kindle Paperwhite 4 mit Firmware 5.18.1 dauerte der Weg zurück auf 1.104.2 mit Download 88 Sekunden und erreichte „Verbunden“. Der Weg zurück auf die gespeicherte Version 1.106.4 dauerte 24 Sekunden ohne Download.
+
+### Was „gespeichert“ heißt
+
+Bei jedem Versionswechsel verschiebt das Paket die benutzten Programme nach `kindle-tailscale/versions/<version>/` im USB-Speicher. Das sind die gespeicherten Versionen.
+
+- Das Paket behält die 2 nach Versionsnummer neuesten davon und löscht die älteren.
+- Eine Version, die die Prüfung nicht bestanden hat, wird nicht gespeichert.
+- Eine gespeicherte Version kommt ohne Download und ohne WLAN zurück.
+- Jede gespeicherte Version braucht so viel Platz wie die benutzten Programme.
+
+### Ohne WLAN
+
+Ohne WLAN zeigt der Versionen-Dialog keinen Knopf „Auf … aktualisieren“. Nimm stattdessen die Archiv-Datei im USB-Speicher:
+
+1. Lade am Computer die Datei `tailscale_<version>_arm.tgz` von pkgs.tailscale.com. Die Version muss die Version aus `tailscale.version` im Paket sein.
+2. Kopiere die Datei in den Ordner `kindle-tailscale` im USB-Speicher.
+3. Tippe in der Bibliothek auf **Tailscale Update**. Fehlen die Programme, kannst du stattdessen in Schritt 3 des Einrichtungs-Assistenten auf **Aktualisieren** tippen.
+
+Das Paket prüft die Datei gegen die Prüfsumme in `tailscale.version`. Nach der Installation löscht es die Datei.
+
+**Upgrade des Pakets:** Ein Upgrade von kindle-tailscale mit KPM behält Programme, gespeicherte Versionen, Einstellungen und Anmeldung. Lief Tailscale vor dem Upgrade, startet das Upgrade es danach wieder.
 
 ## Quick Actions
 
@@ -34,31 +164,99 @@ Quick Actions sind 7 einzelne Einträge in der Bibliothek. Jeder Eintrag tut das
 
 Standardmäßig sind die Quick Actions aus. Dann steht in der Bibliothek nur der Eintrag **Tailscale**.
 
-| Eintrag | Was er tut | In der App | Typische Meldung |
-| --- | --- | --- | --- |
-| **Tailscale Start** | Startet Tailscale und verbindet den Kindle mit dem Tailnet. Ohne Anmeldung zeigt er einen Anmelde-Link. | **Verbinden** | „Tailscale: Running“ |
-| **Tailscale Stop** | Beendet Tailscale. Die Anmeldung bleibt gespeichert. | **Trennen** | „Tailscale gestoppt.“ |
-| **Tailscale Status** | Zeigt Zustand, Tailscale-Adresse, Modus, Proxy, Version und Autostart. | Zustand und Angaben | „Tailscale: Running / Adresse: 100.64.0.1“ |
-| **Tailscale Taildrop** | Holt Dateien ab, die du mit Taildrop an den Kindle geschickt hast. | **Abholen** | „Dateien empfangen.“ |
-| **Tailscale Update** | Lädt die neueste Tailscale-Version und prüft sie. | **Aktualisieren** | „Installiert: 1.x.y“ |
-| **Tailscale Autostart on** | Schaltet den Start beim Einschalten des Kindle ein. Fragt nicht nach. | Autostart **An** | „Autostart ist an.“ |
-| **Tailscale Autostart off** | Schaltet den Autostart wieder aus. | Autostart **Aus** | „Autostart ist aus.“ |
+| Eintrag | Name in der Liste | Was er tut | In der App | Typische Meldung |
+| --- | --- | --- | --- | --- |
+| **Tailscale Start** | `start` | Startet Tailscale und verbindet den Kindle mit dem Tailnet. Ohne Anmeldung zeigt er einen Anmelde-Link. | **Verbinden** | „Tailscale: Running“ |
+| **Tailscale Stop** | `stop` | Beendet Tailscale. Die Anmeldung bleibt gespeichert. | **Trennen** | „Tailscale gestoppt.“ |
+| **Tailscale Status** | `status` | Zeigt Zustand, Tailscale-Adresse, Modus, Proxy, Version und Autostart. | Zustand und Angaben | „Tailscale: Running / Adresse: 100.64.0.1“ |
+| **Tailscale Taildrop** | `taildrop` | Holt Dateien ab, die du mit Taildrop an den Kindle geschickt hast. | **Abholen** | „Dateien empfangen.“ |
+| **Tailscale Update** | `update` | Installiert die neueste Tailscale-Version, mit derselben Prüfung wie der Versionen-Dialog. | „Auf … aktualisieren“ im Versionen-Dialog | „Installiert: 1.x.y“ |
+| **Tailscale Autostart on** | `autostart-on` | Schaltet den Start beim Einschalten des Kindle ein. Fragt nicht nach. | Autostart **An** | „Autostart ist an.“ |
+| **Tailscale Autostart off** | `autostart-off` | Schaltet den Autostart wieder aus. | Autostart **Aus** | „Autostart ist aus.“ |
 
-**Einblenden:**
+**Quick Actions wählen:**
 
 1. Öffne die App **Tailscale**.
-2. Tippe in der Zeile „Quick Actions“ auf **An**.
-3. Warte 1 bis 2 Minuten. Der Kindle liest den Ordner `documents` in dieser Zeit neu ein. Danach stehen die 7 Einträge in der Bibliothek.
+2. Tippe in der Zeile „Quick Actions“ auf den Knopf.
+3. Tippe im Dialog auf jeden Eintrag, den du willst. Ein Tippen setzt oder löscht sein Häkchen.
+4. Tippe auf **Speichern**.
+5. Warte 1 bis 2 Minuten. Der Kindle liest den Ordner `documents` in dieser Zeit neu ein. Danach stehen die gewählten Einträge in der Bibliothek.
 
-**Ausblenden:** Tippe in der Zeile „Quick Actions“ auf **Aus**. Nach 1 bis 2 Minuten sind die 7 Einträge aus der Bibliothek verschwunden.
+**Alle ausblenden:** Lösche im Dialog alle Häkchen und tippe auf **Speichern**. **Abbrechen** schließt den Dialog ohne Änderung.
 
 Auf einem Kindle Paperwhite 4 dauerte das Einblenden etwa 100 Sekunden und das Ausblenden 40 bis 60 Sekunden.
 
-Der Schalter speichert die Einstellung `quick_actions` in `settings.txt`. Per SSH schaltest du mit `/var/local/kmc/bin/kpm launch kindle-tailscale quick-on` oder `quick-off`. Änderst du `quick_actions` von Hand in `settings.txt`, wirkt das erst beim nächsten Upgrade des Pakets.
+**Die Einstellung:** Der Dialog speichert die Einstellung `quick_actions` in `settings.txt`. Sie hat 3 Formen:
+
+- `quick_actions=on`: alle 7 Einträge
+- `quick_actions=off`: kein Eintrag
+- eine Liste von Namen aus der Tabelle, durch Kommas getrennt, ohne Leerzeichen, zum Beispiel `quick_actions=start,stop`
+
+Enthält die Liste einen unbekannten Namen, ein leeres Element oder ein Leerzeichen, nimmt das Paket `off`. Per SSH nutzt du `/var/local/kmc/bin/kpm launch kindle-tailscale quick start,stop`. Die Befehle `quick-on` und `quick-off` gehen auch. Änderst du `quick_actions` von Hand in `settings.txt`, wirkt das erst beim nächsten Upgrade des Pakets.
+
+## Sprache
+
+Die App und die Meldungen am Bildschirm nutzen dieselbe Sprache. Version 0.3.0 hat die Sprachen Deutsch und English.
+
+**Sprache wählen:**
+
+1. Öffne die App **Tailscale**.
+2. Tippe in der Zeile „Sprache“ auf den Knopf.
+3. Tippe im Dialog „Sprache wählen“ auf eine Sprache.
+
+Die App wechselt die Sprache sofort. **Abbrechen** schließt den Dialog ohne Änderung.
+
+**Automatische Sprache:** Die erste Zeile des Dialogs ist „Wie der Kindle (automatisch)“. Rechts steht die Sprache, die der Kindle gerade nutzt. Diese Zeile setzt `lang=auto`. Das ist der Standard.
+
+Mit `lang=auto` findet das Paket die Sprache so:
+
+1. Es liest die Zeile `LANG=` in der Datei `/var/local/system/locale`, zum Beispiel `de_DE`.
+2. Es nimmt die Sprachdatei mit genau diesem Namen, zum Beispiel `de_DE.txt`.
+3. Gibt es diese Datei nicht, nimmt es die Datei mit dem ersten Teil des Namens, zum Beispiel `de.txt`.
+4. Gibt es auch diese Datei nicht, nimmt es Englisch.
+
+Fehlt in einer Sprachdatei der Text einer Meldung, zeigen App und Skripte den englischen Text. Wie du eine Sprache hinzufügst, steht in [development.md](development.md).
+
+## KOReader-Proxy
+
+Im Modus `userspace` erreichen Programme das Tailnet nur über den Proxy. KOReader braucht die Proxy-Adresse `http://127.0.0.1:1055`. Die App kann sie für dich eintragen.
+
+**Was sich ändert:** Das Paket ändert genau 2 Werte in der KOReader-Einstellungsdatei `koreader/settings.reader.lua`:
+
+- `http_proxy` bekommt die Adresse aus der Einstellung `proxy`, standardmäßig `http://127.0.0.1:1055`.
+- `http_proxy_enabled` bekommt den Wert `true`.
+
+Alle anderen KOReader-Einstellungen bleiben, wie sie sind. Das Paket schreibt die Datei mit dem Programm luajit und dem Serializer von KOReader selbst. So hat die Datei das Format, das KOReader schreibt. Das Paket schreibt zuerst eine Zwischendatei und liest sie zur Prüfung wieder ein. Erst danach ersetzt es die Einstellungsdatei. Lässt sich die Datei nicht lesen, ändert das Paket sie nicht.
+
+**Sicherung:** Vor jeder Änderung kopiert das Paket die Einstellungsdatei nach `kindle-tailscale/koreader-backup/` im USB-Speicher. Der Name trägt einen Zeitstempel, zum Beispiel `settings.reader.lua.20261209-143000`. Das Paket behält die 5 neuesten Kopien. Bei der ersten Änderung speichert es zusätzlich die 2 alten Werte in der Datei `proxy.prev` im selben Ordner.
+
+> **Achtung:** Schließe KOReader, bevor du auf **An** oder **Aus** tippst. KOReader schreibt beim Schließen seine Einstellungen. Es würde die Änderung überschreiben. Läuft KOReader, zeigt die App „Schließe zuerst KOReader“ und ändert nichts.
+
+**Proxy eintragen:**
+
+1. Schließe KOReader.
+2. Öffne die App **Tailscale**.
+3. Tippe in der Zeile „Proxy in KOReader“ auf **An**.
+4. Warte, bis das Meldungsfeld „KOReader nutzt den Proxy http://127.0.0.1:1055.“ zeigt.
+
+**Rückgängig machen:**
+
+1. Schließe KOReader.
+2. Öffne die App **Tailscale**.
+3. Tippe in der Zeile „Proxy in KOReader“ auf **Aus**.
+4. Warte, bis das Meldungsfeld „Die alten Proxy-Einstellungen von KOReader sind zurück.“ zeigt.
+
+Das Paket spielt die 2 Werte aus `proxy.prev` zurück und löscht danach diese Datei. Gab es einen Wert vorher nicht, entfernt das Paket ihn wieder.
+
+Nutzt KOReader einen anderen Proxy, zeigt die Zeile „KOReader nutzt einen anderen Proxy“. Ein Tippen auf **An** ersetzt ihn. **Aus** spielt den anderen Proxy danach zurück.
+
+**Von Hand:** Stelle in KOReader unter **Einstellungen → Netzwerk → HTTP-Proxy** die Adresse `http://127.0.0.1:1055` ein.
+
+Über den Proxy funktionieren Adressen mit `http://`. Ob `https://` durch den Proxy geht, hängt von der KOReader-Version ab. Der Proxy des Pakets wurde mit KOReader v2026.07.1 getestet, siehe [compatibility.md](compatibility.md).
 
 ## Einstellungen
 
-Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 3 davon änderst du direkt in der App: `lang`, `ssh` und `quick_actions`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
+Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 5 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update` und `onboarding`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
 
 | Name | Bedeutung | Standard | Erlaubte Werte |
 | --- | --- | --- | --- |
@@ -68,17 +266,13 @@ Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Spe
 | `ssh` | Tailscale-SSH: Geräte im Tailnet dürfen eine root-Shell auf dem Kindle öffnen, wenn deine Tailnet-Regeln das erlauben. Schalter in der App. | `off` | `on`, `off` |
 | `taildrop_dir` | Ordner für Taildrop-Dateien | `/mnt/us/documents` | Pfad unter `/mnt/us` |
 | `no_logs` | `on`: tailscaled schickt keine Logs an Tailscale. Der Tailscale-Support kann dann nicht helfen. | `off` | `on`, `off` |
-| `lang` | Sprache der App und der Meldungen. Schalter in der App. | `en` | `en`, `de` |
-| `quick_actions` | `on`: Die 7 einzelnen Einträge stehen in der Bibliothek. `off`: Nur der Eintrag **Tailscale** steht dort. Schalter in der App. | `off` | `on`, `off` |
+| `lang` | Sprache der App und der Meldungen. `auto` folgt der Sprache des Kindle. Dialog in der App. | `auto` | `auto` oder der Name einer Sprachdatei in `package/i18n/`, zum Beispiel `en`, `de` |
+| `quick_actions` | Einzelne Einträge in der Bibliothek. `on`: alle 7. `off`: keiner, nur der Eintrag **Tailscale**. Oder eine Liste, zum Beispiel `start,stop`. Dialog in der App. | `off` | `on`, `off` oder eine Liste aus `start`, `stop`, `status`, `taildrop`, `update`, `autostart-on`, `autostart-off`, durch Kommas getrennt |
+| `auto_update` | Automatisches Update der Tailscale-Programme, höchstens einmal pro Woche, nach einem Verbinden. Schalter im Versionen-Dialog. | `weekly` | `weekly`, `off` |
+| `onboarding` | `new`: Der Einrichtungs-Assistent öffnet sich beim Start der App. Die App setzt `done`, wenn du den Assistenten beendest oder schließt. Diese Zeile steht nicht in der Vorlage, die App fügt sie hinzu. | `new` | `new`, `done` |
 | `extra_up_args` | Weitere Schalter für `tailscale up`, zum Beispiel `--accept-routes` | leer | Buchstaben, Ziffern, `= . _ , : / -` und Leerzeichen |
 
 Ein ungültiger Wert wird nicht benutzt. Das Paket nimmt den Standard und schreibt eine Zeile ins Log. **Tailscale Start** meldet den Wert zusätzlich am Bildschirm.
-
-## KOReader und andere Programme
-
-Im Modus `userspace` erreichen Programme das Tailnet nur über den Proxy. Stelle in KOReader unter **Einstellungen → Netzwerk → HTTP-Proxy** die Adresse `http://127.0.0.1:1055` ein.
-
-Über den Proxy funktionieren Adressen mit `http://`. Ob `https://` durch den Proxy geht, hängt von der KOReader-Version ab.
 
 ## Taildrop
 
@@ -93,20 +287,6 @@ Mit Quick Actions geht es auch ohne App: Tippe auf **Tailscale Taildrop**.
 
 Gibt es schon eine Datei mit demselben Namen, bekommt die neue Datei einen geänderten Namen.
 
-## Tailscale aktualisieren
-
-**Mit WLAN:** Öffne die App **Tailscale** und tippe in der Zeile „Tailscale-Programme“ auf **Aktualisieren**. Mit Quick Actions geht auch **Tailscale Update**. Das Paket fragt pkgs.tailscale.com nach der neuesten Version, lädt sie und prüft die SHA-256-Prüfsumme. Erst nach bestandener Prüfung ersetzt es die alten Programme. Die alten bleiben als `.bak`-Dateien. Lief Tailscale vorher, startet es danach neu.
-
-**Ohne WLAN:**
-
-1. Lade am Computer die Datei `tailscale_<version>_arm.tgz` von pkgs.tailscale.com. Die Version muss in `tailscale.version` im Paket stehen.
-2. Kopiere die Datei in den Ordner `kindle-tailscale` im USB-Speicher.
-3. Öffne die App **Tailscale** und tippe auf **Aktualisieren**. Das Paket prüft die Datei gegen die gespeicherte Prüfsumme.
-
-Das Update braucht etwa 170 MB freien Speicher.
-
-**Upgrade des Pakets:** Ein Upgrade von kindle-tailscale mit KPM behält Programme, Einstellungen und Anmeldung. Lief Tailscale vor dem Upgrade, startet das Upgrade es danach wieder.
-
 ## Autostart
 
 Standardmäßig startet Tailscale nur, wenn du in der App auf **Verbinden** tippst.
@@ -119,7 +299,7 @@ Standardmäßig startet Tailscale nur, wenn du in der App auf **Verbinden** tipp
 2. Tippe in der Zeile „Autostart“ auf **An**. Der Text darunter ändert sich zu „Schreibt in den Systembereich. Zum Bestätigen noch einmal auf An tippen.“
 3. Tippe innerhalb von 10 Sekunden noch einmal auf **An**.
 
-Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sobald WLAN da ist. Mit Quick Actions geht auch **Tailscale Autostart on**. Dieser Eintrag fragt nicht nach.
+Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sobald WLAN da ist. Mit Quick Actions geht auch **Tailscale Autostart on**. **Autostart einschalten** in Schritt 8 des Einrichtungs-Assistenten geht ebenfalls und verlangt ein zweites Tippen. Die Quick Action fragt nicht nach.
 
 **Ausschalten:** Tippe in der Zeile „Autostart“ auf **Aus**, oder tippe auf **Tailscale Autostart off**. Die Datei im Systembereich wird gelöscht.
 
@@ -134,9 +314,16 @@ Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sob
 
 ## Entfernen
 
-Tippe `;kpm uninstall kindle-tailscale` in die Suchleiste der Startseite.
+> **Achtung:** Schließe KOReader vor dem Entfernen. Hat die App den Proxy in KOReader eingetragen, stellt das Entfernen die alten KOReader-Werte wieder her, aber nur bei geschlossenem KOReader. Ist KOReader offen, behält KOReader den Proxy, und ohne Tailscale antwortet unter dieser Adresse nichts. Mach den Proxy dann von Hand rückgängig, siehe „KOReader-Proxy“ oben.
 
-- **Danach weg:** der Eintrag **Tailscale**, die Quick Actions, die App-Seite und ihre Registrierung, die Tailscale-Programme, die Autostart-Datei.
-- **Danach noch da:** `settings.txt` und die Anmeldung in `/var/local/tailscale`. Eine neue Installation braucht deshalb keine neue Anmeldung.
+1. Schließe KOReader.
+2. Öffne die App **Tailscale**.
+3. Tippe in der Zeile „Proxy in KOReader“ auf **Aus**.
+4. Tippe `;kpm uninstall kindle-tailscale` in die Suchleiste der Startseite.
+
+- **Danach weg:** der Eintrag **Tailscale**, die Quick Actions, die App-Seite und ihre Registrierung, die Tailscale-Programme in `kindle-tailscale/bin`, die Autostart-Datei.
+- **Danach noch da:** `settings.txt`, die Ordner `kindle-tailscale/versions` und `kindle-tailscale/koreader-backup` im USB-Speicher sowie die Anmeldung und das Update-Log in `/var/local/tailscale`. Eine neue Installation braucht deshalb keine neue Anmeldung.
+
+Den Platz der gespeicherten Versionen gibst du so frei: Lösche den Ordner `kindle-tailscale/versions` über USB.
 
 Die Anmeldung löschst du so: Lösche per SSH den Ordner `/var/local/tailscale` und entferne den Kindle in der Tailscale-Verwaltung.

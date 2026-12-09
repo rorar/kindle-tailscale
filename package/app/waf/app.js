@@ -324,9 +324,11 @@
             if (!v || !v.ok) { closeOverlay(); return; }
             var html = '<div class="dialog"><div class="dtitle">' + t("update") + "</div>";
             html += '<div class="dline">' + t("installedVersion") + ": <b>" + (v.current || t("missing")) + "</b></div>";
-            if (v.remote.length && v.remote[0] !== v.current) {
+            if (!v.latest) {
+                html += '<div class="dline">' + t("noVersionInfo") + "</div>";
+            } else if (v.latest !== v.current) {
                 html += '<button type="button" class="lrow ok" data-a="update">' +
-                    t("updateTo").replace("{1}", v.remote[0]) + "</button>";
+                    t("updateTo").replace("{1}", v.latest) + "</button>";
             } else if (v.current) {
                 html += '<div class="dline">' + t("upToDate") + "</div>";
             }
@@ -465,7 +467,11 @@
         } else if (key === "autostart") {
             html += obCheck(s.autostart, t("autostart"));
             html += '<div class="dline">' + t("autostartSub") + "</div>";
-            if (!s.autostart) { acts += obButton("run:autostart-on", t("ob.autostartOn")); }
+            if (!s.autostart) {
+                var armed = confirmAutostart > new Date().getTime();
+                if (armed) { html += '<div class="dline"><b>' + t("autostartConfirm") + "</b></div>"; }
+                acts += obButton("ob-autostart", armed ? t("on") : t("ob.autostartOn"), armed ? "ok" : "");
+            }
             done = true;
         }
         html += acts;
@@ -496,6 +502,7 @@
                 ob.step++; ob.probe = null; drawOnboarding(); return;
             }
             if (a === "pick-lang") { ob.returnTo = true; openLangDialog(); return; }
+            if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
             if (a === "pick-quick") { ob.returnTo = true; openQuickDialog(); return; }
             if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
             if (a.indexOf("probe:") === 0) {

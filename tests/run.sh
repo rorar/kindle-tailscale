@@ -166,7 +166,7 @@ check "install ends with 0 when the download fails" '[ $? -eq 0 ]'
 check "install seeds settings.txt" '[ -f "$R/mnt/us/kindle-tailscale/settings.txt" ]'
 check "install adds only the app entry by default" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-.*\.sh$")" = kts-app.sh ]'
 check "install registers the app page" 'grep -q "INTO handlerIds(handlerId) VALUES(.io.github.rorar.kindletailscale.)" "$STUB/calls" && [ -f "$R/var/local/mesquite/kindle-tailscale/index.html" ]'
-check "install points to the update in the app" 'grep -q "Update" "$R/out"'
+check "install points to the versions in the app" 'grep -q "Versions" "$R/out"'
 
 setup install_old_kernel
 STUB_KERNEL=2.6.31; export STUB_KERNEL
@@ -258,7 +258,7 @@ sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
 setup start_no_binaries
 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
-check "start without programs points to the update in the app" 'grep -q "tap Update" "$R/out"'
+check "start without programs points to the versions in the app" 'grep -q "tap Versions" "$R/out"'
 
 # ---------------------------------------------------------------- autostart
 

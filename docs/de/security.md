@@ -9,19 +9,24 @@ Der USB-Speicher (`/mnt/us`) ist für jeden lesbar, der den Kindle an einen Comp
 
 | Datei | Ort | Lesbar über USB | Inhalt |
 | --- | --- | --- | --- |
-| Paket-Skripte | `/mnt/us/kmc/kpm/packages/kindle-tailscale/` | ja | Shell-Skripte und die App-Seite, keine Geheimnisse |
+| Paket-Skripte | `/mnt/us/kmc/kpm/packages/kindle-tailscale/` | ja | Shell-Skripte, Sprachdateien und die App-Seite, keine Geheimnisse |
 | Tailscale-Programme | `/mnt/us/kindle-tailscale/bin/` | ja | offizielle Programme von Tailscale |
+| Gespeicherte Versionen | `/mnt/us/kindle-tailscale/versions/` | ja | bis zu 2 ältere Versionen der offiziellen Programme |
 | `settings.txt` | `/mnt/us/kindle-tailscale/` | ja | Einstellungen, keine Geheimnisse |
 | `auth.key` (nur kurz) | `/mnt/us/kindle-tailscale/` | ja | Der Key liegt dort nur bis zum nächsten Verbinden. |
 | `login-url.txt` (nur kurz) | `/mnt/us/kindle-tailscale/` | ja | Einmaliger Anmelde-Link. Gelöscht nach der Anmeldung und beim Trennen. |
+| KOReader-Sicherungen | `/mnt/us/kindle-tailscale/koreader-backup/` | ja | Bis zu 5 Kopien der KOReader-Einstellungen mit Zeitstempel, und `proxy.prev` mit den 2 alten Proxy-Werten. Die Kopien enthalten alle KOReader-Einstellungen, auch Benutzernamen und Passwörter von OPDS-Katalogen. |
 | Geräteschlüssel (`tailscaled.state`) | `/var/local/tailscale/` (Rechte 700, root) | nein | Identität des Kindle im Tailnet |
-| App-Seite | `/var/local/mesquite/kindle-tailscale/` | nein | Kopie von HTML, JavaScript und CSS der App, keine Geheimnisse |
+| Update-Log und Zeit der letzten Prüfung | `/var/local/tailscale/update.log`, `update.checked` | nein | Versionsnummern und Zeiten, keine Geheimnisse |
+| App-Seite | `/var/local/mesquite/kindle-tailscale/` | nein | Kopie von HTML, JavaScript, CSS und Texten der App, keine Geheimnisse |
 | `session.js` (nur solange die App offen ist) | `/var/local/mesquite/kindle-tailscale/` (Rechte 644) | nein | Port und Token des App-Servers |
 | App-Registrierung | `/var/local/appreg.db` | nein | Ein Eintrag für `io.github.rorar.kindletailscale` mit dem Startbefehl der App-Seite |
-| Logs und Meldungen der App-Aktionen | `/tmp/kindle-tailscale/` | nein | verschwinden beim Neustart |
+| Logs, Meldungen der App-Aktionen, Liste der Versionen | `/tmp/kindle-tailscale/` | nein | verschwinden beim Neustart |
 | Autostart-Job (nur wenn eingeschaltet) | `/etc/upstart/kindle-tailscale.conf` | nein | 15 Zeilen Startskript |
 
 Der USB-Speicher nutzt FAT. FAT überschreibt gelöschte Dateien nicht sofort. Ein gelöschter Auth-Key lässt sich deshalb eine Zeit lang wiederherstellen. Nutze nur Einmal-Keys. Der Weg mit QR-Code legt gar keinen Key ab.
+
+**KOReader-Sicherungen:** KOReader legt seine Einstellungen in `/mnt/us/koreader/settings.reader.lua` ab, also ebenfalls im USB-Speicher. Die Sicherungen haben denselben Inhalt und denselben Schutz wie diese Originaldatei. Jeder mit USB-Zugang kann beide lesen. Lösche alte Sicherungen, wenn du sie nicht brauchst. Die Deinstallation löscht sie nicht.
 
 Den QR-Code erzeugt die App selbst auf dem Kindle, mit `qrcode.js` von Kazuhiko Arase (MIT-Lizenz). Der Anmelde-Link geht an keinen fremden Dienst.
 
@@ -32,14 +37,18 @@ Scriptlets laufen auf einem Kindle mit Jailbreak als root. Das Paket nutzt diese
 - Start und Stopp von tailscaled
 - Lesen und Schreiben in `/var/local/tailscale` und `/tmp/kindle-tailscale`
 - im Modus `tun`: `modprobe tun`, falls nötig `mknod /dev/net/tun`, und 2 Firewall-Regeln für `tailscale0`, nur im Arbeitsspeicher
-- beim Öffnen der App: die App-Seite nach `/var/local/mesquite/kindle-tailscale/` kopieren, sie in `/var/local/appreg.db` eintragen und den App-Server starten
+- beim Öffnen der App: die App-Seite nach `/var/local/mesquite/kindle-tailscale/` kopieren, die Texte dort nach `i18n.js` schreiben, die App-Seite in `/var/local/appreg.db` eintragen und den App-Server starten
+- bei einem Update oder Versionswechsel: die Tailscale-Programme laden, prüfen und ersetzen, und die alten nach `versions/` verschieben
+- beim automatischen Update: dasselbe, im Hintergrund nach einem Verbinden, ohne Antippen
+- beim KOReader-Proxy: `luajit` aus dem KOReader-Ordner mit dem Skript `app/koreader-proxy.lua` ausführen und `settings.reader.lua` schreiben
+- beim Test im Einrichtungs-Assistenten: eine HTTP-Anfrage mit `curl` über den lokalen Proxy
 - beim Autostart: Schreiben und Löschen von `/etc/upstart/kindle-tailscale.conf`
 
 ## Der Systembereich
 
 KindleModding legt fest, dass Paket-Hooks nicht in den Systembereich (rootfs) schreiben. Das Paket hält sich daran, mit genau einer Ausnahme:
 
-- Autostart **An** in der App und **Tailscale Autostart on** schreiben den Job. Das passiert nur, wenn du es antippst.
+- Autostart **An** in der App, **Autostart einschalten** im Einrichtungs-Assistenten und **Tailscale Autostart on** schreiben den Job. Das passiert nur, wenn du es antippst.
 - Autostart **Aus** in der App und **Tailscale Autostart off** löschen ihn.
 - Die App ändert den Systembereich nicht. App-Seite und Registrierung liegen in `/var/local`.
 - **Ausnahme:** Die Deinstallation (`uninstall.sh`) löscht den Job, falls er existiert. Ein verwaister Job im Systembereich wäre schlimmer als dieser Eingriff. Ohne Job berührt die Deinstallation den Systembereich nicht. Ein Upgrade lässt ihn unverändert.
@@ -57,17 +66,33 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 - Die Kopfzeile `Host` muss genau `127.0.0.1:<port>` lauten. Sonst antwortet er mit 403. Das wehrt DNS-Rebinding ab.
 - Anfragen mit einer Kopfzeile `Origin` lehnt er mit 403 ab. Web-Seiten im Browser des Kindle senden diese Kopfzeile bei Skript-Anfragen an fremde Adressen.
 - Seine Antworten haben keine CORS-Kopfzeile. Eine Web-Seite aus dem Internet kann eine Antwort deshalb nicht lesen.
+- Der Server liest einen Parameterwert nur bis zum ersten Zeichen, das kein Buchstabe, keine Ziffer und keines von `. _ , -` ist.
 
-**Was er tut:** Er kennt nur eine feste Liste von Aktionen. Jede andere Anfrage bekommt 404.
+**Was er tut:** Er kennt nur eine feste Liste von 16 Aktionen. Jede andere Anfrage bekommt 404.
 
 | Aktion | Wirkung |
 | --- | --- |
 | `status` | Liefert den Zustand als JSON. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off` | Startet dieselbe Aktion wie das passende Scriptlet, als Hintergrund-Job. Es läuft immer nur ein Job. Ein zweiter bekommt 409. |
-| `quick` mit v=on oder v=off | Setzt `quick_actions` und blendet die Quick Actions ein oder aus. |
-| `set` mit k=lang oder k=ssh | Setzt `lang` oder `ssh`. Jeder andere Name bekommt 400. |
+| `koreader-proxy-on`, `koreader-proxy-off` | Trägt den Proxy in KOReader ein oder spielt die alten Werte zurück, als Hintergrund-Job. |
+| `rollback` mit v=Version | Installiert diese Tailscale-Version, als Hintergrund-Job. Die Version darf nur Ziffern und Punkte enthalten. Sonst lautet die Antwort 400. |
+| `versions` | Liefert die installierte Version, die gespeicherten Versionen, die neueren Versionen von GitHub und die letzten 5 Zeilen des Update-Logs. |
+| `catalogs` | Liefert die Adressen der OPDS-Kataloge in KOReader. Siehe unten. |
+| `probe` mit u=Adresse | Ruft eine Adresse über den Proxy auf und liefert den HTTP-Statuscode. Siehe unten. |
+| `done` | Setzt `onboarding` auf `done`. |
+| `quick` mit v=on, v=off oder einer Liste | Setzt `quick_actions` und blendet die Quick Actions ein oder aus. |
+| `set` mit k=lang, k=ssh oder k=auto_update | Setzt `lang`, `ssh` oder `auto_update`. Jeder andere Name bekommt 400. |
 
 Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein Wert aus einer Anfrage wird als Befehl ausgeführt. Der Server ist also kein allgemeiner Befehlskanal.
+
+**Die Aktion `probe`:** Der Einrichtungs-Assistent nutzt sie für den Test eines Bücher-Servers.
+
+- Die App schickt die Adresse hex-kodiert, zum Beispiel `687474703a2f2f` für `http://`. Die Anfrage braucht so kein Escaping. Der Server nimmt in diesem Parameter nur die Ziffern 0 bis 9 und die Buchstaben a bis f an.
+- Nach dem Dekodieren muss die Adresse mit `http://` oder `https://` beginnen. Sie darf höchstens 300 Zeichen haben. Sie darf nur Buchstaben, Ziffern und die Zeichen `. _ ~ : / ? # @ ! & * + , = % -` enthalten. Leerzeichen, Anführungszeichen, `;`, `$` und Klammern sind nicht erlaubt. Jede andere Adresse bekommt 400.
+- Der Server ruft `curl` mit der Adresse als einem einzigen Argument auf, über den lokalen Proxy von Tailscale, mit einer Grenze von 15 Sekunden. Keine Shell liest die Adresse.
+- Die Antwort enthält nur den HTTP-Statuscode, nicht den Inhalt der Seite.
+
+**Die Aktion `catalogs`:** Sie liest die OPDS-Kataloge mit `app/koreader-proxy.lua` aus den KOReader-Einstellungen. Sie liefert nur die Adressen. Benutzernamen und Passwörter bleiben in der Datei. Jede Adresse durchläuft dieselbe Prüfung wie eine Adresse für `probe`.
 
 **Wie lange er läuft:** Ein Wächter prüft alle 2 Sekunden, ob die App noch vorne ist. Verlässt du die App, stoppt er den Server und löscht `session.js`. Spätestens nach 30 Minuten passiert das auch bei offener App. Danach meldet die App „Keine Verbindung zur App.“
 
@@ -80,13 +105,32 @@ Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein W
 Das Paket lädt die Tailscale-Programme von `https://pkgs.tailscale.com/stable/`.
 
 - **Gepinnte Version:** Das Paket prüft gegen die SHA-256, die in `tailscale.version` im Paket steht.
-- **Neuere Version (Update):** Das Paket prüft gegen die `.sha256`-Datei, die Tailscale neben dem Archiv veröffentlicht. Diese Prüfung schützt vor beschädigten Downloads. Gegen einen Angreifer, der pkgs.tailscale.com kontrolliert, schützt sie nicht.
+- **Neuere Version (Update):** Das Paket prüft gegen die `.sha256`-Datei, die Tailscale neben dem Archiv veröffentlicht.
+- **Ältere Version (Download im Versionen-Dialog):** Das Paket prüft ebenso gegen die `.sha256`-Datei, die Tailscale neben dem Archiv veröffentlicht.
+- **Gespeicherte Version:** Sie kommt ohne Download und ohne neue Prüfung der Prüfsumme zurück. Es sind die Programme, die der Kindle vorher benutzt hat.
 
-Erst nach bestandener Prüfung ersetzt das Paket die Programme.
+Die Prüfung gegen die `.sha256`-Datei schützt vor beschädigten Downloads. Gegen einen Angreifer, der pkgs.tailscale.com kontrolliert, schützt sie nicht.
+
+Erst nach bestandener Prüfung ersetzt das Paket die Programme. Danach prüft es, ob die neuen Programme laufen. Laufen sie nicht, spielt es die Version davor zurück.
+
+**Liste der Versionen:** Der Versionen-Dialog holt die Liste der neueren Versionen von `https://api.github.com/repos/tailscale/tailscale/releases`. Das Paket nimmt aus dieser Antwort nur die Versionsnummern. Es nutzt eine Version nur, wenn sie nur Ziffern und Punkte enthält. Der Download selbst kommt immer von pkgs.tailscale.com.
+
+## Automatisches Update
+
+Mit `auto_update=weekly` (Standard) installiert das Paket neue Tailscale-Versionen ohne Antippen:
+
+- Es läuft als root, im Hintergrund, nach einem Verbinden mit **Verbinden** oder **Tailscale Start**.
+- Es fragt pkgs.tailscale.com höchstens einmal in 7 Tagen.
+- Es nutzt dieselbe Prüfung der Prüfsumme und dieselbe Prüfung der neuen Programme wie ein Update von Hand. Scheitert die neue Version, spielt das Paket die Version davor zurück.
+- Jeder Wechsel steht in `/var/local/tailscale/update.log`.
+
+Willst du über jede neue Version selbst entscheiden, setze `auto_update=off`. Dann lädt das Paket nichts ohne Antippen.
 
 ## Einstellungen aus dem USB-Speicher
 
 `settings.txt` ist über USB veränderbar, und die Skripte laufen als root. Darum führt das Paket die Datei nie aus. Es liest nur `name=wert`-Zeilen und prüft jeden Wert gegen eine Liste erlaubter Zeichen. Ungültige Werte werden durch den Standard ersetzt. Die App schreibt nur geprüfte Werte in die Datei.
+
+Auch die Sprachdateien in `package/i18n/` werden nur gelesen, nie ausgeführt. Das Paket liest sie mit `sed` und `awk`, und die App bekommt sie als JavaScript-Zeichenketten in `i18n.js`.
 
 ## Tailscale-SSH
 
@@ -99,7 +143,8 @@ tailscaled schickt standardmäßig Diagnose-Logs an Tailscale. Mit `no_logs=on` 
 ## Bekannte Grenzen
 
 - Wer den Kindle in der Hand hat und den Jailbreak nutzt, kommt an `/var/local/tailscale`. Schütze den Kindle wie jedes andere Gerät in deinem Tailnet. Entferne ein verlorenes Gerät sofort in der Tailscale-Verwaltung.
-- Solange die App offen ist, kann jedes Programm auf dem Kindle `session.js` lesen, das als root oder als anderer lokaler Benutzer läuft, etwa als Benutzer `framework`. Die Datei hat die Rechte 644. Mit dem Token kann ein solches Programm die Aktionen des App-Servers auslösen, zum Beispiel den Autostart oder Tailscale-SSH einschalten. Andere Befehle kann es darüber nicht ausführen. Installiere darum nur Programme, denen du vertraust.
+- Solange die App offen ist, kann jedes Programm auf dem Kindle `session.js` lesen, das als root oder als anderer lokaler Benutzer läuft, etwa als Benutzer `framework`. Die Datei hat die Rechte 644. Mit dem Token kann ein solches Programm die Aktionen des App-Servers auslösen, zum Beispiel den Autostart oder Tailscale-SSH einschalten. Mit `probe` kann es den Kindle Adressen im Tailnet aufrufen lassen und den Statuscode erfahren. Mit `catalogs` kann es die Adressen deiner OPDS-Kataloge lesen. Andere Befehle kann es darüber nicht ausführen. Installiere darum nur Programme, denen du vertraust.
+- Der KOReader-Proxy führt das Programm `luajit` aus dem KOReader-Ordner als root aus. Dieser Ordner liegt im USB-Speicher. Wer USB-Zugang hat, kann dieses Programm ersetzen. KOReader selbst läuft ebenfalls aus diesem Ordner.
 - Im Modus `userspace` gehen nur Programme mit Proxy-Einstellung über Tailscale. Andere Programme nutzen das normale WLAN.
 
 ## Sicherheitsprobleme melden

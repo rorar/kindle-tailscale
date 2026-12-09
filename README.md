@@ -9,11 +9,14 @@ Dieses Projekt stammt nicht von Tailscale Inc. und nicht von Amazon. Die Tailsca
 ## Funktionen
 
 - **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick und ein Knopf zum Verbinden und Trennen
+- **Einrichtungs-Assistent:** 8 Schritte von der Sprache bis zum Autostart, mit Anmeldung, KOReader-Proxy und einem Test deines Bücher-Servers über Tailscale
 - **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
-- **Quick Actions** auf Wunsch: 7 einzelne Einträge in der Bibliothek, mit einem Schalter in der App
-- **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP
+- **Quick Actions** auf Wunsch: bis zu 7 einzelne Einträge in der Bibliothek, einzeln wählbar in der App
+- **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP. Die App trägt ihn in KOReader ein, mit Sicherung und Rückgängig.
 - **Taildrop:** Dateien vom Handy an den Kindle schicken
 - **Update** der Tailscale-Programme, mit Prüfsumme, auch offline
+- **Automatisches Update** einmal pro Woche, mit Prüfung: Läuft die neue Version nicht, kommt die alte zurück. Rückkehr zu einer von 2 gespeicherten Versionen oder Download einer älteren.
+- **Sprachen:** Deutsch und Englisch, automatisch wie der Kindle. Eine neue Sprache ist eine Datei und ein Flaggenbild.
 - **Autostart** auf Wunsch, mit Bestätigung und Notschalter
 - **Kein dauerhafter Dienst** mit root-Rechten: Der App-Server läuft nur, solange die App offen ist. Keine Änderung am Systembereich ohne deine Zustimmung
 - Geräteschlüssel **außerhalb des USB-Speichers**

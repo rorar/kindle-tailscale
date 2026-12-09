@@ -41,6 +41,10 @@ quick_actions=off
 # if the new one does not work. Default: weekly
 auto_update=weekly
 
+# Setup assistant: new opens it at the next start of the app, done does not.
+# Default: new
+onboarding=new
+
 # Extra flags for "tailscale up", on one line. Example: --accept-routes
 # Default: empty
 extra_up_args=

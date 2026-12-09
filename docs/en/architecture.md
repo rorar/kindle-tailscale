@@ -10,21 +10,27 @@ Tap on "Tailscale" (documents/kts-app.sh)
   → sh_integration_launcher (jailbreak) runs the scriptlet as root
   → /var/local/kmc/bin/kpm launch kindle-tailscale app 2>/dev/null
   → launch.sh loads lib.sh and calls do_app:
-      register_waf    copies app/waf/* to /var/local/mesquite/kindle-tailscale/
+      register_waf    copies app/waf/* to /var/local/mesquite/kindle-tailscale/,
+                      writes i18n.js from package/i18n/*.txt (write_i18n_js),
                       and registers io.github.rorar.kindletailscale in /var/local/appreg.db
       stops an old app server, deletes the results of old jobs if no job runs
       writes session.js with port (40000-49999) and token (32 hex digits)
       starts tcpsvd -c 4 -E 127.0.0.1 <port> sh app/server.sh
       lipc-set-prop com.lab126.appmgrd stop, then start app://io.github.rorar.kindletailscale
-      starts the watcher: launch.sh app-watch
+      starts the watcher: launch.sh app-watch <server PID> <port>
       waits up to 15 s until the app is in front, then the scriptlet ends
-  → mesquite shows index.html. app.js reads session.js and requests /api/status
-    every 10 s, every 2.5 s during an action or a login.
+  → mesquite shows index.html. It loads session.js, i18n.js, qrcode.js, app.js.
+    app.js requests /api/status every 10 s, every 2.5 s during an action or a login.
+    If the status has onboarding other than done, app.js opens the setup assistant.
   → do_app_watch reads com.lab126.appmgrd activeApp every 2 s.
     App no longer in front or 30 minutes over: stop the server, delete session.js.
+    If session.js has a different port, a newer session runs. The watcher then
+    stops only its own server and leaves session.js alone.
 ```
 
 No part runs continuously, except tailscaled itself. The app server runs only while the app is open.
+
+`config.xml` turns on no Kindle gestures. With a `kindle:gestures` block and no gesture handler in the page, a real finger tap crashed mesquite on a Paperwhite 4. Without the block, the touch screen sends normal mouse events. The app reacts on `mousedown` and never disables a button, see [CHANGELOG.md](../../CHANGELOG.md) 0.2.3.
 
 ## Sequence of a quick action
 
@@ -36,6 +42,7 @@ Tap on "Tailscale Start" (documents/kts-start.sh)
   → KPM runs launch.sh in the package folder
   → launch.sh loads lib.sh and calls do_start
   → tailscaled continues to run in the background, with output in /tmp/kindle-tailscale
+  → at "Running": launch.sh auto-update starts in the background
 ```
 
 A button in the app runs the same function. For this, the app server starts `launch.sh <action>` as a background job.
@@ -53,12 +60,19 @@ A button in the app runs the same function. For this, the app server starts `lau
 | Path starts with `/api/` | 404 |
 | Action is on the fixed list | 404 |
 
+The function `param` reads a parameter value only up to the first character that is not in `A-Za-z0-9._,-`.
+
 | Action | Parameters | Answer | Effect |
 | --- | --- | --- | --- |
-| `status` | none | 200 with JSON | State, address, settings, login link, running job and its last 4 lines |
-| `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off` | none | 202, or 409 if a job runs | `launch.sh <action>` as a background job. PID, name, and output in `/tmp/kindle-tailscale/job.*` |
-| `quick` | v: `on` or `off` | 200 with JSON, 400 for an invalid value | `set_setting quick_actions`, `install_scriptlets`, read the library again |
-| `set` | k: `lang` or `ssh`, v: value | 200 with JSON, 400 for a different name or an invalid value | `set_setting` |
+| `status` | none | 200 with JSON | State, address, settings, language, KOReader state, login link, running job and its last 4 lines |
+| `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off` | none | 202, or 409 if a job runs | `launch.sh <action>` as a background job. PID, name, and output in `/tmp/kindle-tailscale/job.*` |
+| `rollback` | v: version | 202, 409, or 400 if v is not digits and dots | `launch.sh rollback <version>` as a background job |
+| `versions` | none | 200 with JSON | `current`, `latest`, `kept`, `remote`, `auto_update`, and the last 5 lines of `update.log`. `remote_versions` runs with a limit of 20 s. |
+| `catalogs` | none | 200 with JSON | OPDS addresses from KOReader (`koreader-proxy.lua catalogs`), each checked with `valid_probe_url` |
+| `probe` | u: address, hex-encoded | 200 with JSON, 400 for an invalid address | `hex_decode`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, only the status code |
+| `done` | none | 200 with JSON | `set_setting onboarding done` |
+| `quick` | v: `on`, `off`, or a list | 200 with JSON, 400 for an invalid value | `set_setting quick_actions`, `install_scriptlets`, read the library again |
+| `set` | k: `lang`, `ssh`, or `auto_update`, v: value | 200 with JSON, 400 for a different name or an invalid value | `set_setting` |
 
 Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see [security.md](security.md).
 
@@ -68,15 +82,17 @@ Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see 
 | --- | --- |
 | `manifest.json` | KPM metadata: ID, version, platforms |
 | `install.sh` | KPM hook after unpacking. Creates folders, copies the app entry and, depending on `quick_actions`, the quick actions, registers the app page, installs the Tailscale programs. After an upgrade, starts Tailscale again if it was running before. Always ends with 0. |
-| `uninstall.sh` | KPM hook before deletion. Stops Tailscale and the app server. With `upgrade`, it records if Tailscale was running, and everything stays except the package folder. Without `upgrade`, it removes scriptlets, the app page and its registration, programs, and the autostart job. Always ends with 0. |
-| `launch.sh` | All actions: `app`, `app-watch`, `quick-on`, `quick-off`, `start`, `stop`, `status`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `autostart-run` |
-| `lib.sh` | Paths, settings with `set_setting`, checks, downloads, app registration with `register_waf` and `unregister_waf`, helper functions |
+| `uninstall.sh` | KPM hook before deletion. Stops Tailscale and the app server. With `upgrade`, it records if Tailscale was running, and everything stays except the package folder. Without `upgrade`, it removes scriptlets, the app page and its registration, the programs in `bin/`, and the autostart job. Always ends with 0. |
+| `launch.sh` | All actions: `app`, `app-watch`, `quick-on`, `quick-off`, `quick`, `koreader-proxy-on`, `koreader-proxy-off`, `start`, `stop`, `status`, `taildrop`, `update`, `rollback`, `auto-update`, `autostart-on`, `autostart-off`, `autostart-run` |
+| `lib.sh` | Paths, settings with `set_setting`, languages with `msg`, checks, downloads, versions, KOReader functions, the test of an address, app registration with `register_waf` and `unregister_waf`, quick actions, helper functions |
 | `tailscale.version` | Pinned Tailscale version with SHA-256 |
 | `settings.default` | Template for `settings.txt` |
+| `i18n/<code>.txt` | One language file for each language: texts of the scripts and of the app |
 | `scriptlets/kts-app.sh` | Library entry **Tailscale** with an icon. Opens the app. |
 | `scriptlets/kts-*.sh` | the 7 quick actions, one for each action |
 | `app/server.sh` | App server: answers one HTTP request of the app |
-| `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, and `qrcode.js` (Kazuhiko Arase, MIT) |
+| `app/koreader-proxy.lua` | Reads and changes the proxy in the KOReader settings. Runs with the luajit of KOReader. |
+| `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), and the folder `flags/` with one SVG flag for each language and `none.svg` |
 
 ## Storage on the Kindle
 
@@ -84,29 +100,129 @@ Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see 
 | --- | --- | --- |
 | Package | `/mnt/us/kmc/kpm/packages/kindle-tailscale/` | specified by KPM |
 | Programs | `/mnt/us/kindle-tailscale/bin/` | Approximately 70 MB, too large for `/var/local`. They stay during an upgrade. |
+| Kept versions | `/mnt/us/kindle-tailscale/versions/<version>/` | for a rollback without download. They stay during an upgrade and after the uninstallation. |
+| KOReader backups | `/mnt/us/kindle-tailscale/koreader-backup/` | next to the original KOReader settings, readable over USB. They stay after the uninstallation. |
 | Settings | `/mnt/us/kindle-tailscale/settings.txt` | can be edited over USB |
 | State | `/var/local/tailscale/` | not readable over USB, stays after restarts |
-| App page and `session.js` | `/var/local/mesquite/kindle-tailscale/` | mesquite loads the page from there. Not in the system area. |
+| Update log and time of the last check | `/var/local/tailscale/update.log`, `update.checked` | stays after restarts, so that the weekly rhythm works |
+| App page, `i18n.js`, and `session.js` | `/var/local/mesquite/kindle-tailscale/` | mesquite loads the page from there. Not in the system area. |
 | App registration | `/var/local/appreg.db` | Registry of the Kindle application manager. Not in the system area. |
-| Logs, PID, mode, app server PID, job files | `/tmp/kindle-tailscale/` | tmpfs, so that `/var/local` does not become full |
+| Logs, PID, mode, app server PID, job files, update lock, list of versions | `/tmp/kindle-tailscale/` | tmpfs, so that `/var/local` does not become full |
 | Autostart job | `/etc/upstart/kindle-tailscale.conf` | only after Autostart **On** |
 
-## Mode selection
+## Languages
 
-- `mode=userspace` (default): `tailscaled -tun userspace-networking` with SOCKS5 and HTTP proxy on the same address.
-- `mode=tun`: `modprobe tun`, check or create the device node, set firewall rules for `tailscale0`, start tailscaled without `-tun`. If tailscaled does not run after 3 seconds, the start uses `userspace`.
+Each language is one file `package/i18n/<code>.txt`. The code has 2 lowercase letters, for example `de`, or the form `de_AT`.
 
-The proxy runs in both modes. Thus the KOReader setting stays the same on all devices.
+- Each line has a key, the sign `=`, and the text, for example `app.connect=Connect`. Lines that start with `#` are comments.
+- `{1}`, `{2}`, and so on are placeholders.
+- `_name` is the name of the language in this language. `_flag` is the name of the flag image in `app/waf/flags/`, without `.svg`.
+- Keys without a prefix are messages of the scripts. Keys with `app.` are texts of the app.
+
+**Which language:** `lang` reads the setting `lang`. With `lang=auto`, `system_lang` reads the line `LANG=` from `/var/local/system/locale`, for example `de_DE`. `resolve_lang` then takes the first file that exists: `de_DE.txt`, `de.txt`, `en.txt`.
+
+**Scripts:** `msg KEY ARG …` prints one message. It reads the text from the language in use, then from `en.txt`, then it uses the key itself. It replaces `{1}`, `{2}` with the arguments.
+
+**App:** At each start of the app, `register_waf` writes all language files with `write_i18n_js` into one file `i18n.js`:
+
+```text
+var KTS_I18N = {"de":{"_name":"Deutsch",…},"en":{"_name":"English",…}};
+```
+
+`write_i18n_js` escapes backslashes and quotation marks. The function `t(key)` in `app.js` reads `app.<key>` from the language in `status.lang`, then from `en`, then it uses the key. `status.lang` comes from `lang` on the server. Thus the app and the scripts always use the same language. The language dialog lists all languages in `KTS_I18N`, sorted by `_name`, each with the image `flags/<_flag>.svg`.
+
+`tests/check-i18n.sh` checks the files, see [development.md](development.md).
+
+## Versions and updates
+
+The programs in use are in `bin/`. Older versions are in `versions/<version>/`. `KEEP_VERSIONS=2` of them stay.
+
+```text
+launch.sh update [VERSION]     (app "update", Tailscale Update, rollback, auto-update)
+  → mkdir /tmp/kindle-tailscale/update.lock, else "An update is already running."
+  → without VERSION and with kindle-tailscale/tailscale_<pinned>_arm.tgz:
+      install_from_tgz with the SHA-256 from tailscale.version
+  → otherwise:
+      without VERSION: latest_version (pkgs.tailscale.com/stable/?mode=json, TarballsVersion)
+      VERSION = installed version: "up to date", end
+      stop tailscaled if it runs
+      VERSION in versions/:  restore_version (no download)
+      VERSION = pinned:      download_and_install with the SHA-256 from tailscale.version
+      other VERSION:         download_and_install with the published .sha256
+      install_pair: copy as .new, check "tailscale version",
+                    archive_current moves bin/ to versions/<old>/, rename .new
+  → health_check:
+      "tailscale version" and "tailscaled --version" run
+      if tailscaled ran before: start it, BackendState "Running" within 45 s
+  → ok:   update.log "A -> B ok", prune_versions, "Installed: B"
+  → fail: update.log "A -> B failed, back to A", stop tailscaled, delete B,
+          restore_version A, start tailscaled if it ran before,
+          "Tailscale B did not work. Back to A."
+```
+
+`prune_versions` deletes the version in use from `versions/`, keeps the 2 highest version numbers, deletes the others, and deletes old `.bak` files.
+
+**Rollback:** `launch.sh rollback VERSION` runs `do_update VERSION`. If the newest version from `latest_version_cached` is higher than VERSION, it sets `auto_update=off` and prints "Automatic update is paused, so this version stays."
+
+**Automatic update:** After `do_start` reaches "Running", it starts `launch.sh auto-update` with `setsid` in the background. `do_auto_update` continues only if all these conditions are true:
+
+- `auto_update=weekly`
+- the time in `update.checked` is 604800 seconds (7 days) or more ago, or the file does not exist
+- `latest_version` answers
+
+Then it writes the current time into `update.checked`. If the newest version is higher than the installed one, it runs `do_update` with it. `do_autostart_run` starts only tailscaled, so the autostart at boot does not check for updates.
+
+**List of versions:** `remote_versions` reads `https://api.github.com/repos/tailscale/tailscale/releases?per_page=12`. It takes the tags `v<digits and dots>`, keeps only stable versions (even minor number), and keeps the first 8. The list is cached for 60 minutes in `/tmp/kindle-tailscale/remote-versions`. The versions dialog shows the kept versions first, then remote versions that are not kept and not installed, at most 5 together. The label of the button "Update to" is the first remote version. The update itself asks pkgs.tailscale.com for the newest version.
+
+## The KOReader script
+
+`app/koreader-proxy.lua` changes the KOReader settings with KOReader's own tools. `ko_lua` runs it like this:
+
+```text
+cd /mnt/us/koreader && ./luajit <package>/app/koreader-proxy.lua settings.reader.lua ACTION …
+```
+
+The script sets `package.path` to `frontend/?.lua;common/?.lua`. Thus `require("dump")` loads `frontend/dump.lua`, the serializer of KOReader.
+
+| Action | Effect |
+| --- | --- |
+| `status` | Prints 2 lines, "enabled" and "proxy", with the values of `http_proxy_enabled` and `http_proxy` |
+| `set PROXY PREVFILE` | Accepts only `http://127.0.0.1:<port>`. Writes the old values to PREVFILE if PREVFILE does not exist yet. Sets `http_proxy` and `http_proxy_enabled`. |
+| `restore PREVFILE` | Puts the values from PREVFILE back. A value that was missing before is removed. Deletes PREVFILE. |
+| `catalogs` | Prints the `url` of each entry in `opds_servers`, one per line. No user names, no passwords. |
+
+**Write:** The script writes `return <dump>` into `settings.reader.lua.tmp`. It loads this file again with `dofile` and compares each simple value with the data. Only then does it rename the file over `settings.reader.lua`. If a step fails, it deletes the temporary file and ends with 1.
+
+**PREVFILE:** `proxy.prev` has 2 lines, "enabled" and "proxy", each with the sign `=` and a value. A value is `nil`, `true`, `false`, or `s:` followed by a text.
+
+**Shell side:** `do_koreader_proxy on|off` in `launch.sh` does this in sequence:
+
+1. `koreader_installed`: `/mnt/us/koreader/luajit` is executable and `frontend/dump.lua` exists. If not: "KOReader is not installed."
+2. `koreader_running`: `ps w` shows `reader.lua`. If yes: "Close KOReader first."
+3. `koreader_backup`: copy with time stamp to `koreader-backup/`, keep 5.
+4. `set` or `restore`. After `set`, `koreader_proxy_state` must return `on`.
+
+`koreader_proxy_state` returns one word for the app: `missing`, `on` (the proxy of this package is set and turned on), `other` (a different proxy is turned on), or `off`.
+
+## The setup assistant
+
+The setup assistant is the section "onboarding" in `app.js`. It runs completely in the app page and uses only actions of the app server.
+
+- `OB_STEPS` has 8 steps: `lang`, `check`, `programs`, `login`, `koreader`, `test`, `quick`, `autostart`.
+- The assistant draws itself into the overlay. It draws again at each new status, so that the login and the jobs update while it is open.
+- It opens one time for each page load if `status.onboarding` is not `done`. **Close** in step 1 and **Finish** in step 8 call `done`. The server then sets `onboarding` to `done`.
+- The language dialog and the quick actions dialog return to the assistant when they close.
+- Step `test` calls `catalogs` one time. For each test, the function `hex` encodes the address and calls `probe?u=<hex>`. For a character above code 126, `hex` returns nothing, and the app shows the code 000 without a request. A code other than 000 that does not start with 5 counts as success.
 
 ## Lifecycle with KPM
 
 | Event | KPM calls | Effect |
 | --- | --- | --- |
 | Installation | `install.sh` | Folders, app entry, app page, programs |
-| Upgrade (`kpm install` with a higher version) | `uninstall.sh upgrade`, delete the package folder, unpack, `install.sh upgrade` | Programs, settings, state, and autostart stay. If Tailscale was running before, `install.sh upgrade` starts it again. |
+| Upgrade (`kpm install` with a higher version) | `uninstall.sh upgrade`, delete the package folder, unpack, `install.sh upgrade` | Programs, kept versions, settings, state, and autostart stay. If Tailscale was running before, `install.sh upgrade` starts it again. |
 | `install.sh` ends with an error | `uninstall.sh` **without** `upgrade`, then delete the package | For this reason, `install.sh` always ends with 0. |
-| Uninstallation | `uninstall.sh`, then delete the package folder | Scriptlets, the app page and its registration, programs, and autostart job are removed. Settings and state stay. |
-| After the uninstallation and after the switch for quick actions | `lipc-set-prop com.lab126.scanner doFullScan 1` | The library reads its content again. This takes 1 to 2 minutes. |
+| Uninstallation | `uninstall.sh`, then delete the package folder | Scriptlets, the app page and its registration, programs in `bin/`, and autostart job are removed. Settings, state, `versions/`, and `koreader-backup/` stay. KOReader is not changed. |
+| After the uninstallation and after a change of the quick actions | `lipc-set-prop com.lab126.scanner doFullScan 1` | The library reads its content again. This takes 1 to 2 minutes. |
 
 ## Why this web interface needs no root service
 
@@ -115,7 +231,7 @@ qingshan/tailscale also shows a web interface (WAF). A WAF cannot run shell comm
 This package solves this differently:
 
 - **Only while the app is open:** The scriptlet that you tap starts the app server. The scriptlet already runs as root. It needs no job in the system area and no continuous service. The watcher stops the server when you leave the app, after 30 minutes at the latest.
-- **Fixed actions:** The server knows 9 actions. It checks values like the values from `settings.txt`. There is no general command channel.
+- **Fixed actions:** The server knows 16 actions. It checks values like the values from `settings.txt`. There is no general command channel.
 - **Token and checks:** Random port, random token, only `127.0.0.1`, check of `Host` and `Origin`, no CORS header.
 
 For the remaining limit, see [security.md](security.md): A program that runs on the Kindle can read `session.js` while the app is open.
@@ -126,6 +242,6 @@ tailscale_kual needs KUAL. KUAL does not run with modern jailbreaks from firmwar
 
 ## Output on the screen
 
-The launcher sends stdout and stderr to fbink. For this reason, the scripts write only with `echo`. The scriptlets discard stderr of `kpm`, because KPM writes header lines there. Background processes get `</dev/null >file 2>&1`. If not, fbink does not get an end of file, and the scriptlet does not end.
+The launcher sends stdout and stderr to fbink. For this reason, the scripts write only with `msg` or `echo`. The scriptlets discard stderr of `kpm`, because KPM writes header lines there. Background processes get `</dev/null >file 2>&1`. If not, fbink does not get an end of file, and the scriptlet does not end.
 
 In the app, the messages of a job go to `/tmp/kindle-tailscale/job.out`. The app shows the last 4 lines of it.

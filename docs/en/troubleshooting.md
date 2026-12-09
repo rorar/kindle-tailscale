@@ -9,21 +9,35 @@
 | --- | --- | --- |
 | The entry **Tailscale** is missing in the library. | The Kindle did not read the folder `documents` again yet. | Go to the home screen and go back. If this does not help: Connect the Kindle with USB and eject it again. |
 | The app shows "No connection to the app." | The session ended after 30 minutes, or the app server stopped, for example because the app was no longer in front. | Close the app. Open the entry **Tailscale** again. |
-| The quick actions do not appear in the library. | The library reads the folder `documents` again only after 1 to 2 minutes. | Wait 2 minutes. In the app, make sure that "Quick actions" is set to **On**. |
+| The setup assistant opens at each start of the app. | The assistant opens until you finish or close it. | Tap **Finish** in step 8, or **Close** in step 1. |
+| The quick actions do not appear in the library. | The library reads the folder `documents` again only after 1 to 2 minutes. | Wait 2 minutes. In the app, make sure that the button in the row "Quick actions" does not show **Off**. |
 | The QR code does not scan. | The camera does not recognize the code, for example because of reflections or too little light. | Type the link below the QR code on the phone or computer. The link is also in `kindle-tailscale/login-url.txt`. |
-| A button in the app has a dashed border and does not react. | An action still runs, Tailscale is not connected (**Receive**), or the programs are missing (**Connect**). | Wait until the action is complete. Connect first. Or tap **Update**. |
+| A button in the app has a dashed border and does not react. | An action still runs, Tailscale is not connected (**Receive**), the programs are missing (**Connect**), or the kernel is too old (**Versions**). | Wait until the action is complete. Connect first. Or install the programs, see the row "Tailscale programs are missing". |
 | "Another action is still running." | The app runs only one action at a time. | Wait until the message box shows the result. Then tap again. |
-| "Tailscale programs are missing" | The download during the installation failed. | Open the app **Tailscale** and tap **Update**. Without Wi-Fi: see "Update Tailscale" in [user-guide.md](user-guide.md). |
+| "Tailscale programs are missing" | The download during the installation failed. | In the app, tap **Versions** and then "Update to". In the setup assistant, **Update** in step 3 also works. Without Wi-Fi: see "Versions and updates" in [user-guide.md](user-guide.md). |
+| The versions dialog shows no button "Update to". | The newest version is already installed. Or there is no Wi-Fi, and the list of versions is empty. | If the dialog shows "This is the newest version.", nothing is necessary. Without Wi-Fi: Turn on Wi-Fi, or use the method "Without Wi-Fi" in [user-guide.md](user-guide.md). |
 | "Download failed. Check Wi-Fi." | No Wi-Fi, or pkgs.tailscale.com is not reachable. | Turn on Wi-Fi, keep the screen on, try again. If this does not help, use the offline method. |
 | "Checksum wrong" | The file is damaged or it is not the expected version. | Delete the file and download it again. The package did not change anything. |
 | "Not enough free space" | Less than 170 MB free in the USB storage. | Delete books or old files. |
+| "Tailscale 1.x.y did not work. Back to" an older version | The new programs did not start, or the new version did not reach "Connected" within 45 seconds. The package put the version before back. This also occurs during the automatic update. Then the message is only in the update log. | Nothing is necessary. Tailscale runs with the old version. Look at the update log at the bottom of the versions dialog. Try the update again later. |
+| "Tailscale 1.x.y did not work, and no older version is kept." | Like above, but no kept version was there to go back to. | Open the versions dialog. Tap "Update to", or tap a version with "download about 33 MB". |
+| "Automatic update is paused, so this version stays." | You went back to an older version. The package set `auto_update=off`, so that the weekly check does not undo your choice. | Nothing is necessary. To get updates again, tap **Weekly** in the versions dialog. |
+| "An update is already running." | An update from the app, from **Tailscale Update**, or from the automatic update still runs. | Wait until the update is complete. Look at the update log in the versions dialog. Then try again. |
+| "Close KOReader first" | KOReader runs. KOReader writes its settings when it closes. It would overwrite the change. | Close KOReader. Then tap **On** or **Off** in the row "Proxy in KOReader" again. |
+| "KOReader settings could not be changed. Nothing was changed." | The package cannot read `koreader/settings.reader.lua`, the KOReader serializer `frontend/dump.lua` is missing, or the check of the new file failed. | Open KOReader and close it again, so that KOReader writes its settings file again. Then try again. The reason is in `/tmp/kindle-tailscale/kindle-tailscale.log`, in a line that starts with "koreader-proxy:". |
+| "Could not back up the KOReader settings. Nothing was changed." | The package cannot write into `kindle-tailscale/koreader-backup/`, for example because the USB storage is full. | Delete books or old files. Then try again. |
+| "There are no old KOReader values to put back." | The file `proxy.prev` is missing. The package did not enter the proxy, or it already put the old values back. | Change the proxy in KOReader by hand, under **Settings → Network → HTTP proxy**. |
+| Step 6 of the setup assistant shows "The server does not answer". | Tailscale is not connected. The step then also shows "Connect first (step Log in)." | Go back to step 4 and tap **Connect**. |
+| Step 6 of the setup assistant shows "The server does not answer". | Your tailnet rules do not permit the Kindle to reach the server or its port. | Check the tailnet rules, see [tailnet-admins.md](tailnet-admins.md). |
+| Step 6 of the setup assistant shows "The server does not answer". | The address is wrong, for example `http` instead of `https`, a wrong port, or a wrong device name. "HTTP 000" means: no answer within 15 seconds. | Use the same address as on a computer in the tailnet, with the port. Use the MagicDNS name or the `100.` address of the server. |
+| A text in the app or a message on the screen is in English, although a different language is set. | The language file has no text for this message. Then the app and the scripts show the English text. | Add the missing line to the language file, see "Languages" in [development.md](development.md). `tests/check-i18n.sh` lists the missing lines. |
 | "Kernel … is too old" | The Kindle has a Linux version older than 3.2. Tailscale does not run on it. | No solution is possible. See [compatibility.md](compatibility.md). |
 | "programs on USB storage cannot run" | The hotfix of the jailbreak is missing. | Set up the jailbreak fully as the guide tells you. |
 | The login link does not work anymore. | Links are valid only one time and they expire. | In the app, tap **Disconnect** and then **Connect**. The app shows a new QR code. |
 | The app shows "Waiting for approval". | Your tailnet requires that an admin approves new devices. | Approve the Kindle in the Tailscale admin console under *Machines*. |
 | "Auth key was not accepted." | The key is expired, already used, or copied incorrectly. | Create a new key, save it as `kindle-tailscale/auth.key`. In the app, tap **Disconnect** and then **Connect**. |
 | "Not connected yet" | No Wi-Fi, or the connection needs more time. | Keep the screen on, wait 1 minute, look at the state in the app. |
-| KOReader cannot reach the server. | The proxy is not set in KOReader, or your tailnet rules block the port. | Turn on the proxy `http://127.0.0.1:1055` in KOReader. Check the tailnet rules, see [tailnet-admins.md](tailnet-admins.md). |
+| KOReader cannot reach the server. | The proxy is not set in KOReader, or your tailnet rules block the port. | In the app, set "Proxy in KOReader" to **On**. Check the tailnet rules, see [tailnet-admins.md](tailnet-admins.md). |
 | The connection stops when the screen goes off. | In standby, the Kindle turns off Wi-Fi. | This is normal. After the Kindle wakes up, Tailscale connects again. |
 | A different Tailscale program does not run anymore. | Only one tailscaled can run. **Connect** and **Tailscale Start** stop the others. | See [migration.md](migration.md). |
 | SSH through Tailscale does not work. | `ssh` is `off`, or your tailnet rules do not permit it. | In the app, set "Tailscale SSH" to **On**, or set `ssh=on` in `settings.txt`. Check the rules. |
@@ -45,11 +59,15 @@ Try the recovery methods in this sequence:
 
 ## Logs
 
-The logs are in the RAM. They are deleted at restart:
+These logs are in the RAM. They are deleted at restart:
 
-- `/tmp/kindle-tailscale/kindle-tailscale.log`: actions of the package, also when the app opens and closes
+- `/tmp/kindle-tailscale/kindle-tailscale.log`: actions of the package, also when the app opens and closes, and errors of the KOReader proxy
 - `/tmp/kindle-tailscale/tailscaled.log`: messages from tailscaled
 - `/tmp/kindle-tailscale/job.out`: messages of the last action from the app
+
+This log stays after a restart:
+
+- `/var/local/tailscale/update.log`: each change of version, with the result. The versions dialog shows its last 5 lines.
 
 Read them over SSH, for example with `cat /tmp/kindle-tailscale/tailscaled.log`.
 
@@ -60,7 +78,8 @@ Give this data:
 - Kindle model and firmware version (Settings → Device Options → Device Info)
 - output of `uname -r`
 - version of the package (footer of the app) and of Tailscale (row "Tailscale programs" in the app)
+- for problems with the KOReader proxy: the KOReader version
 - the exact message on the screen
 - the last 30 lines of the logs
 
-**Never** share these items: the content of `/var/local/tailscale`, auth keys, login links, QR codes, the content of `session.js`, the serial number of the Kindle. Replace Tailscale addresses and device names with placeholders such as `100.64.0.1` and `kindle`.
+**Never** share these items: the content of `/var/local/tailscale`, auth keys, login links, QR codes, the content of `session.js`, the serial number of the Kindle, the files in `kindle-tailscale/koreader-backup`. These files are copies of the KOReader settings and can contain the passwords of your OPDS catalogs. Replace Tailscale addresses and device names with placeholders such as `100.64.0.1` and `kindle`.

@@ -4,6 +4,22 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- **Turn on autostart** in the setup assistant now asks for a second tap, like the main screen.
+- Uninstall puts the old KOReader proxy values back (if KOReader is closed), so KOReader does not point to a proxy that no longer exists.
+- The versions dialog offers the newest version from pkgs.tailscale.com and says so when it cannot reach it.
+- Messages point to the button **Versions**, not to a button **Update** that the main screen no longer has.
+- `onboarding` is in `settings.default`.
+
+### Changed
+
+- Step 6 of the setup assistant is called "Test a book server (optional)".
+- The version list is called "Choose another version", because it can also hold newer kept versions.
+- Documentation for 0.3.0 and 0.3.1 in German and English.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

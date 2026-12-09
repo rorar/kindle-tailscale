@@ -5,7 +5,7 @@
 
 Tailscale verbindet deine Geräte zu einem privaten Netz, dem „Tailnet“. Jedes Gerät bekommt eine feste Adresse, egal in welchem WLAN es gerade ist.
 
-Die Anleitung hat 4 Teile und dauert etwa 20 Minuten.
+Die Anleitung dauert etwa 20 Minuten. Nach der Installation führt dich ein Einrichtungs-Assistent in der App. Willst du den Assistenten nicht nutzen, nimm den Weg von Hand weiter unten.
 
 ## Voraussetzungen
 
@@ -35,14 +35,76 @@ Lade das neueste Release herunter. Du brauchst 2 Teile:
 5. Öffne die Bibliothek. Tippe auf **Tailscale Install**.
    Der Kindle zeigt Text am oberen Rand. Am Ende steht „Tailscale … ist bereit. Öffne die App: Tailscale“ oder „Tailscale-Programme fehlen noch“.
 6. Öffne in der Bibliothek den neuen Eintrag **Tailscale**.
-   Nach einigen Sekunden zeigt der Kindle die App Tailscale. Oben steht der Zustand, darunter der große Knopf **Verbinden**.
-7. Wenn in der Zeile „Tailscale-Programme“ der Text „Nicht installiert“ steht: Tippe in dieser Zeile auf **Aktualisieren**. Der Kindle lädt dann etwa 33 MB. Warte, bis statt „Nicht installiert“ eine Versionsnummer steht.
+   Nach einigen Sekunden zeigt der Kindle die App Tailscale. Danach öffnet sich der Einrichtungs-Assistent von selbst.
 
 Wenn der Eintrag **Tailscale** fehlt: Wechsle einmal zur Startseite und zurück.
 
-In der Bibliothek steht nur dieser eine Eintrag. Willst du die Aktionen lieber als einzelne Einträge, etwa **Tailscale Start**: Stelle in der App die Zeile „Quick Actions“ auf **An**. Die Bibliothek zeigt sie nach 1 bis 2 Minuten. Mehr dazu in [user-guide.md](user-guide.md).
+## Mit dem Assistenten einrichten
 
-## Anmelden
+Der Assistent hat 8 Schritte. Oben steht „Schritt 1 von 8“. Der rechte Knopf unten zeigt **Weiter**, wenn ein Schritt erledigt ist, und **Überspringen**, wenn er nicht erledigt ist. Du kannst jeden Schritt überspringen.
+
+**Sprache und Prüfung:**
+
+1. Tippe in Schritt 1 „Sprache“ auf **Weiter**. Für eine andere Sprache tippst du vorher auf **Sprache wählen** und dann auf die Sprache.
+2. Tippe in Schritt 2 „Diesen Kindle prüfen“ auf **Weiter**. Hat „Kernel ist neu genug“ kein Häkchen, läuft Tailscale auf diesem Kindle nicht. Siehe [compatibility.md](compatibility.md).
+
+**Tailscale-Programme:**
+
+3. Suche in Schritt 3 „Tailscale-Programme“ den Knopf **Aktualisieren**. Zeigt der Schritt schon „Installiert“ mit einer Version, mach mit Punkt 6 dieser Liste weiter.
+4. Tippe auf **Aktualisieren**. Der Kindle lädt etwa 33 MB.
+5. Warte, bis „Installiert“ mit einer Versionsnummer erscheint.
+6. Tippe auf **Weiter**.
+
+**Anmelden:**
+
+7. Tippe in Schritt 4 „Anmelden“ auf **Verbinden**.
+8. Warte einige Sekunden. Der Schritt zeigt einen QR-Code und darunter einen Link, der mit `https://login.tailscale.com/` beginnt.
+9. Scanne den QR-Code mit der Kamera deines Handys. Das Handy öffnet die Anmeldeseite von Tailscale.
+10. Melde dich auf dieser Seite bei Tailscale an.
+11. Warte, bis der Schritt „Verbunden“ zeigt.
+12. Tippe auf **Weiter**.
+
+Anmeldung mit Auth-Key statt QR-Code: Speichere die Datei `auth.key` wie in Weg B unten, bevor du auf **Verbinden** tippst.
+
+**KOReader:**
+
+> **Achtung:** Schließe KOReader vor dem nächsten Punkt. KOReader schreibt beim Schließen seine Einstellungen. Es würde die Änderung überschreiben.
+
+13. Tippe in Schritt 5 „KOReader“ auf **Proxy in KOReader eintragen**.
+14. Warte, bis das Kästchen „Proxy in KOReader“ ein Häkchen hat.
+15. Tippe auf **Weiter**.
+
+**Test eines Bücher-Servers:**
+
+16. Tippe in Schritt 6 „Bücher-Server testen (optional)“ auf den Knopf „testen“ mit der Adresse deines OPDS-Katalogs. Gibt es keinen solchen Knopf, tippe die Adresse in das Textfeld, zum Beispiel `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`, und tippe auf **Diese Adresse testen**.
+17. Warte auf das Ergebnis. „Der Server antwortet“ ist richtig, auch mit „HTTP 401“.
+18. Tippe auf **Weiter**.
+
+**Quick Actions und Autostart:**
+
+19. Tippe in Schritt 7 „Quick Actions“ auf **Weiter**. Die Bibliothek zeigt dann nur den Eintrag **Tailscale**. Für einzelne Einträge wie **Tailscale Start** tippst du vorher auf **Quick Actions**.
+
+> **Achtung:** In Schritt 8 schreibt der Knopf **Autostart einschalten** sofort eine Datei in den Systembereich des Kindle. Lass ihn aus, wenn du die Rettungswege in [user-guide.md](user-guide.md) nicht kennst.
+
+20. Tippe in Schritt 8 „Autostart“ auf **Fertig**.
+
+Der Assistent schließt sich. Die App zeigt „Verbunden“. Hat KOReader noch keinen OPDS-Katalog, lege ihn jetzt an, siehe „KOReader verbinden“ unten.
+
+Den Assistenten öffnest du wieder mit **Einrichtungs-Assistent** am Fuß der App.
+
+## Weg von Hand ohne Assistenten
+
+Nimm diesen Weg, wenn du den Assistenten geschlossen hast oder ein Schritt im Assistenten nicht geklappt hat.
+
+### Tailscale-Programme
+
+Wenn in der Zeile „Tailscale-Programme“ der Text „Nicht installiert“ steht:
+
+1. Tippe in dieser Zeile auf **Versionen**.
+2. Tippe im Dialog auf den Knopf „Auf … aktualisieren“ mit der Versionsnummer. Der Kindle lädt dann etwa 33 MB.
+3. Warte, bis statt „Nicht installiert“ eine Versionsnummer steht.
+
+### Anmelden
 
 Du hast 2 Wege. Der Weg mit dem QR-Code ist einfacher.
 
@@ -63,10 +125,15 @@ Ohne Handy-Kamera: Tippe den Link unter dem QR-Code am Computer ab. Der Link ste
 3. Öffne die App **Tailscale** und tippe auf **Verbinden**. Das Paket verschiebt den Key aus dem USB-Speicher und löscht ihn nach der Anmeldung.
 4. Warte, bis die App „Verbunden“ zeigt.
 
-## KOReader verbinden
+### KOReader verbinden
 
-1. Öffne KOReader. Wähle das Menü **Einstellungen → Netzwerk** und tippe lange auf **HTTP-Proxy**. Trage `http://127.0.0.1:1055` ein und schalte den Proxy ein.
-2. Lege in KOReader einen OPDS-Katalog an. Nimm als Adresse die Tailscale-Adresse deines Servers, zum Beispiel `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`.
+> **Achtung:** Schließe KOReader vor Punkt 1.
+
+1. Tippe in der App in der Zeile „Proxy in KOReader“ auf **An**. Alternative ohne App: Wähle in KOReader das Menü **Einstellungen → Netzwerk** und tippe lange auf **HTTP-Proxy**. Trage `http://127.0.0.1:1055` ein und schalte den Proxy ein.
+2. Öffne KOReader.
+3. Lege in KOReader einen OPDS-Katalog an. Nimm als Adresse die Tailscale-Adresse deines Servers, zum Beispiel `http://bookserver.example.ts.net:25600/opds/v1.2/catalog`.
+
+In der Bibliothek steht nur der Eintrag **Tailscale**. Willst du die Aktionen lieber als einzelne Einträge, etwa **Tailscale Start**: Tippe in der App in der Zeile „Quick Actions“ auf den Knopf und wähle sie aus. Die Bibliothek zeigt sie nach 1 bis 2 Minuten. Mehr dazu in [user-guide.md](user-guide.md).
 
 ## Woran du siehst, dass es läuft
 
@@ -80,7 +147,12 @@ Tailscale startet nicht von selbst. Öffne nach jedem Neustart des Kindle die Ap
 
 ## Entfernen
 
-1. Tippe in die Suchleiste der Startseite `;kpm uninstall kindle-tailscale` und drück Enter.
-2. Entferne den Kindle in der Tailscale-Verwaltung unter *Machines*.
+> **Achtung:** Hat die App den Proxy in KOReader eingetragen, mach ihn zuerst rückgängig. KOReader behält den Proxy nach dem Entfernen.
+
+1. Schließe KOReader.
+2. Öffne die App **Tailscale**.
+3. Tippe in der Zeile „Proxy in KOReader“ auf **Aus**.
+4. Tippe in die Suchleiste der Startseite `;kpm uninstall kindle-tailscale` und drück Enter.
+5. Entferne den Kindle in der Tailscale-Verwaltung unter *Machines*.
 
 Mehr Hilfe: [troubleshooting.md](troubleshooting.md).
