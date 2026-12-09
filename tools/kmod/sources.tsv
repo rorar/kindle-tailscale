@@ -18,3 +18,4 @@
 # build-tun.sh and the workflow build-tun.yml check the MD5 again after the download.
 #key	firmware	url	md5	size	devices
 5.18.1_4417610025	5.18.1	https://fireos-eink-src.s3.amazonaws.com/HmwTAskcJF6nS7EvpaaQf6h1KQ/Kindle_src_5.18.1_4417610025.tar.gz	cb8b18f2e43472792610a248905ad726	393773608	Kindle Paperwhite 4, 10th generation (moonshine)
+5.18.1.1.1_4769680023	5.18.1.1.1	https://fireos-eink-src.s3.amazonaws.com/l8R5vPfowoV3tAY4vxqLsD2hEd/Kindle_src_5.18.1.1.1_4769680023.tar.gz	8cc017ba50800687a598929a0812c647	393771851	Kindle Paperwhite 4, 10th generation (moonshine)

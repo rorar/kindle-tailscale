@@ -9,6 +9,7 @@ kindle-tailscale itself is published under the MIT license, see [LICENSE](LICENS
 | qrcode-generator (`qrcode.js`) | Kazuhiko Arase | MIT | Yes, `package/app/waf/qrcode.js` |
 | tailscale_kual (parts of `launch.sh`) | Mitanshu Sukhwani | MIT | Yes, changed, in `package/launch.sh` |
 | BusyBox, KPM, KOReader | see below | see below | No. Interfaces on the Kindle only. |
+| KindleTool | NiLuJe and contributors | GPL-3.0 | No. Build-time tool of the maintainers only. |
 | Flag and icon images | rorar | MIT (own work) | Yes |
 
 ## Tailscale programs
@@ -62,6 +63,14 @@ For at least three years after the last distribution of a package version that c
 - **License:** MIT. The full text is in [LICENSE](LICENSE), below the license of kindle-tailscale.
 - **Source:** <https://github.com/mitanshu7/tailscale_kual>
 - **In the package:** parts of `package/launch.sh` (start of tailscaled in proxy mode, login with an auth key), changed.
+
+## KindleTool (build-time tool, not in the package)
+
+- **What:** a program that unpacks Amazon's Kindle update packages. `tools/kmod/report-from-firmware.sh` runs it to read the kernel and the modules of a firmware version, for building `tun.ko`.
+- **Author:** NiLuJe and contributors.
+- **License:** GPL-3.0.
+- **Source:** <https://github.com/NiLuJe/KindleTool>
+- **How the repository uses it:** only as an external program. `tools/kmod/build-kindletool.sh` clones a fixed commit from GitHub and builds it in `tools/kmod/work/`, locally or in the workflow `build-tun.yml`. The repository and the package contain no code and no program of KindleTool.
 
 ## Interfaces on the Kindle (not in the package)
 

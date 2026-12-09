@@ -418,6 +418,73 @@ if command -v bash >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU; t
     tar -czf "$KI/link.tar.gz" -C "$KI/rep" .
     check "build-tun.sh refuses a report with unexpected files" '! KMOD_WORK="$KI/w1" sh "$REPO/tools/kmod/build-tun.sh" "$KI/extra.tar.gz" 5.18.1_4417610025 >/dev/null 2>&1 && [ ! -e "$KI/w1/report/notes.txt" ]'
     check "build-tun.sh refuses a report with a symbolic link" '! KMOD_WORK="$KI/w2" sh "$REPO/tools/kmod/build-tun.sh" "$KI/link.tar.gz" 5.18.1_4417610025 >/dev/null 2>&1 && [ ! -e "$KI/w2/report/config.gz" ]'
+    # A report with firmware and version names its build; a source key of another build is refused.
+    rm -f "$KI/rep/config.gz" && echo x | gzip >"$KI/rep/config.gz"
+    echo "Kindle 5.18.1 (~~otaVersion~~)" >"$KI/rep/firmware"
+    printf 'System Software Version: 025-juno_1801_moonshine_rex-441761\n' >"$KI/rep/version"
+    tar -czf "$KI/ver.tar.gz" -C "$KI/rep" .
+    KMOD_WORK="$KI/w3" sh "$REPO/tools/kmod/build-tun.sh" "$KI/ver.tar.gz" 5.18.1.1.1_4769680023 >"$KI/w3.out" 2>&1
+    check "build-tun.sh refuses a source key of another build than the report" 'grep -q "from build 5.18.1_4417610025, but the source key is 5.18.1.1.1_4769680023" "$KI/w3.out" && [ -z "$(ls "$KI/w3/src")" ]'
+    KMOD_WORK="$KI/w4" sh "$REPO/tools/kmod/build-tun.sh" "$KI/ver.tar.gz" file:///nonexistent/src.tar.gz 00000000000000000000000000000000 >"$KI/w4.out" 2>&1
+    check "build-tun.sh accepts the report file version and reads the build from it" '! grep -q "unexpected files" "$KI/w4.out" && grep -qx "build: 5.18.1_4417610025" "$KI/w4.out"'
+fi
+
+# firmware.tsv: every line names a package and a line of sources.tsv.
+firmware_tsv_ok() {
+    grep -v '^#' "$REPO/tools/kmod/firmware.tsv" | while IFS="$(printf '\t')" read -r _k _model _fw _url _sha _size _src; do
+        _l=$(sh "$REPO/tools/kmod/firmware-of.sh" "$_k") || return 1
+        case $_k in *_"$_fw") ;; *) echo "key $_k does not end in _$_fw"; return 1 ;; esac
+        case $_src in "$_fw"_*) ;; *) echo "source $_src is not for firmware $_fw"; return 1 ;; esac
+        case $_url in *"_$_fw.bin") ;; *) echo "URL of $_k is not for firmware $_fw"; return 1 ;; esac
+        [ "$(printf '%s' "$_l" | cut -f4)" = "$_src" ] || return 1
+    done
+}
+check "every line of firmware.tsv is well-formed and names a line of sources.tsv" 'firmware_tsv_ok'
+check "firmware.tsv has the PW4 5.18.1 package with its SHA-256, size and source" '[ "$(sh "$REPO/tools/kmod/firmware-of.sh" pw4_5.18.1 | cut -f2-4)" = "$(printf "159d3f1a72181504df73a587b9f5f8d0c29cad4efb5c34e5175cf1a290582412\t352154191\t5.18.1_4417610025")" ]'
+check "firmware-of.sh rejects an unknown key" '! sh "$REPO/tools/kmod/firmware-of.sh" xx_0.0 2>/dev/null'
+
+# kimage.py and report-from-firmware.sh on a tiny fake firmware package.
+if command -v python3 >/dev/null 2>&1; then
+    KF=$TMP_BASE/kimage
+    mkdir -p "$KF/gz" "$KF/gz/k"
+    python3 -I "$HERE/kmod-fixture.py" "$KF/gz" gzip
+    python3 -I "$REPO/tools/kmod/kimage.py" split "$KF/gz/boot.img" "$KF/gz/k" >/dev/null &&
+        python3 -I "$REPO/tools/kmod/kimage.py" vmlinux "$KF/gz/k/kernel" "$KF/gz/vmlinux" >/dev/null &&
+        python3 -I "$REPO/tools/kmod/kimage.py" banner "$KF/gz/vmlinux" >"$KF/gz/pv" &&
+        python3 -I "$REPO/tools/kmod/kimage.py" ikconfig "$KF/gz/vmlinux" "$KF/gz/config.gz"
+    check "kimage.py reads banner and config from a gzip kernel in a boot.img" 'cmp -s "$KF/gz/pv" "$KF/gz/banner" && [ "$(gzip -dc "$KF/gz/config.gz")" = "$(cat "$KF/gz/config")" ]'
+    head -c 3000 "$KF/gz/boot.img" >"$KF/short.img"
+    check "kimage.py stops on a cut-off boot.img" '! python3 -I "$REPO/tools/kmod/kimage.py" split "$KF/short.img" "$KF/gz/k" 2>/dev/null'
+    check "kimage.py stops on a file without a kernel" '! python3 -I "$REPO/tools/kmod/kimage.py" vmlinux "$KF/gz/config" "$KF/none" 2>/dev/null && [ ! -e "$KF/none" ]'
+    if command -v lzop >/dev/null 2>&1 && command -v debugfs >/dev/null 2>&1 && command -v mke2fs >/dev/null 2>&1 &&
+        tar --version 2>/dev/null | grep -q GNU; then
+        mkdir -p "$KF/lzo/k"
+        python3 -I "$HERE/kmod-fixture.py" "$KF/lzo" lzo
+        python3 -I "$REPO/tools/kmod/kimage.py" split "$KF/lzo/boot.img" "$KF/lzo/k" >/dev/null &&
+            python3 -I "$REPO/tools/kmod/kimage.py" vmlinux "$KF/lzo/k/kernel" "$KF/lzo/vmlinux" >/dev/null
+        check "kimage.py unpacks an LZO kernel" 'python3 -I "$REPO/tools/kmod/kimage.py" banner "$KF/lzo/vmlinux" | cmp -s - "$KF/lzo/banner"'
+        # A package as KindleTool unpacks it: boot.img and an ext4 rootfs.img.gz.
+        mkdir -p "$KF/pkg/imx6sll_rex" "$KF/fs/lib/modules/9.9.9-test/kernel/x" "$KF/fs/etc"
+        cp "$KF/lzo/boot.img" "$KF/pkg/imx6sll_rex/boot.img"
+        echo "module a" >"$KF/fs/lib/modules/9.9.9-test/kernel/x/a.ko"
+        echo "module b" >"$KF/fs/lib/modules/9.9.9-test/b-c.ko"
+        printf 'Kindle 9.9.9 (~~otaVersion~~)' >"$KF/fs/etc/prettyversion.txt"
+        printf 'System Software Version: 025-test_rex-123456\nThu Jan 1 2026\n' >"$KF/fs/etc/version.txt"
+        mke2fs -q -t ext4 -d "$KF/fs" "$KF/rootfs.img" 4M >/dev/null 2>&1 && gzip -c "$KF/rootfs.img" >"$KF/pkg/rootfs.img.gz"
+        printf '#!/bin/sh\ncase $1 in\n  convert) echo "Target OTA     1234560025" ;;\n  extract) cp -R "%s/." "$3/" ;;\nesac\n' "$KF/pkg" >"$KF/kindletool"
+        chmod 755 "$KF/kindletool"
+        echo fake >"$KF/update.bin"
+        KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r1.tar.gz" >"$KF/r1.out" 2>&1
+        KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r2.tar.gz" >/dev/null 2>&1
+        mkdir -p "$KF/r" && tar -xzf "$KF/r1.tar.gz" -C "$KF/r" 2>/dev/null
+        check "report-from-firmware.sh writes the files of a device report" 'cmp -s "$KF/r/proc_version" "$KF/lzo/banner" && [ "$(gzip -dc "$KF/r/config.gz")" = "$(cat "$KF/lzo/config")" ] && [ "$(cat "$KF/r/uname_r")" = 9.9.9-test ] && [ "$(cat "$KF/r/firmware")" = "Kindle 9.9.9 (~~otaVersion~~)" ] && [ "$(wc -l <"$KF/r/firmware")" -eq 1 ] && [ "$(cat "$KF/r/version")" = "System Software Version: 025-test_rex-123456" ] && [ "$(ls "$KF/r/modules")" = "$(printf "a.ko\nb-c.ko")" ] && grep -q "build 1234560025; 2 modules" "$KF/r1.out"'
+        check "report-from-firmware.sh writes the same bytes twice" 'cmp -s "$KF/r1.tar.gz" "$KF/r2.tar.gz"'
+        check "report-from-firmware.sh leaves no work folder behind" '[ -z "$(find "$KF" -maxdepth 1 -name "kmod-fw.*")" ]'
+        KMOD_WORK="$KF/w" sh "$REPO/tools/kmod/build-tun.sh" "$KF/r1.tar.gz" file:///nonexistent/src.tar.gz 00000000000000000000000000000000 >"$KF/w.out" 2>&1
+        check "build-tun.sh accepts a report from report-from-firmware.sh" '! grep -q "unexpected files" "$KF/w.out" && grep -qx "build: 9.9.9_1234560025" "$KF/w.out"'
+        rm "$KF/pkg/imx6sll_rex/boot.img"
+        check "report-from-firmware.sh stops on a package without boot.img" '! KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r3.tar.gz" 2>/dev/null && [ ! -e "$KF/r3.tar.gz" ]'
+    fi
 fi
 
 printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"

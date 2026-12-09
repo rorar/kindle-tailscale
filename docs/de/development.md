@@ -142,7 +142,7 @@ Ein Kindle ohne TUN im Kernel braucht ein Modul für seinen genauen Kernel-Build
 
 **Eingaben:**
 
-- der Geräte-Bericht `device-report.tar.gz` vom Kindle, siehe [compatibility.md](compatibility.md). Das Skript liest `proc_version`, `uname_r`, `config.gz` und die Module in `modules/`. Es lehnt einen Bericht mit anderen Dateien, mit Links oder mit mehr als 10 MB ab.
+- der Geräte-Bericht `device-report.tar.gz` vom Kindle, siehe [compatibility.md](compatibility.md), oder ein Bericht aus Amazons Firmware-Paket, siehe „Bericht aus einem Firmware-Paket“ unten. Das Skript liest `proc_version`, `uname_r`, `config.gz` und die Module in `modules/`. Es lehnt einen Bericht mit anderen Dateien, mit Links oder mit mehr als 10 MB ab. Hat der Bericht `firmware` und `version`, liest das Skript daraus den Build, zum Beispiel `5.18.1_4417610025`, und bricht ab, wenn der Quell-Schlüssel zu einem anderen Build gehört.
 - der Schlüssel von Amazons GPL-Quellarchiv für die Firmware des Geräts in `tools/kmod/sources.tsv`, zum Beispiel `5.18.1_4417610025`. Die Tabelle enthält die direkte URL auf Amazons Server, die MD5 und die Größe. Statt eines Schlüssels nimmt das Skript auch die URL und die MD5 direkt.
 
 **Die Tabelle `tools/kmod/sources.tsv`:** eine Zeile je Firmware-Build, Spalten durch ein TAB getrennt: `key`, `firmware`, `url`, `md5`, `size`, `devices`. Der Schlüssel ist die Firmware-Version und die Build-Nummer. Die Build-Nummer steht in `/etc/version.txt` des Kindle: `025-juno_1801_moonshine_rex-441761` heißt Build `4417610025`. Amazon listet die Archive unter https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720; die Seite zeigt eine Liste aus dem S3-Bucket `fireos-eink-src`. So kommt eine Zeile dazu:
@@ -190,20 +190,61 @@ Scheitert eine Prüfung, gibt das Skript „ERROR“ und die Symbole aus und end
 
 Das Skript arbeitet in `tools/kmod/work/`. Das geladene Quellarchiv bleibt dort für den nächsten Lauf. Committe diesen Ordner nicht.
 
+### Bericht aus einem Firmware-Paket
+
+Amazon bietet die Firmware jedes Kindle als Update-Paket `update_kindle_*.bin` an. Das Paket enthält den Kernel und das Root-Dateisystem mit allen Modulen. Der Bericht kann also daraus kommen statt von einem Gerät. `tools/kmod/report-from-firmware.sh` erstellt ihn:
+
+```sh
+sh tools/kmod/build-kindletool.sh          # einmal: baut KindleTool nach tools/kmod/work/
+sh tools/kmod/report-from-firmware.sh update_kindle_all_new_paperwhite_v2_5.18.1.bin report.tar.gz
+sh tools/kmod/build-tun.sh report.tar.gz 5.18.1_4417610025
+```
+
+**Braucht:** `python3`, `lzop`, `debugfs` (e2fsprogs), GNU `tar` und KindleTool. `tools/kmod/build-kindletool.sh` klont KindleTool (<https://github.com/NiLuJe/KindleTool>, GPL-3.0) auf einem festen Commit und baut es; dazu braucht es `git`, `make`, `gcc`, `pkg-config` und unter Debian oder Ubuntu `libarchive-dev nettle-dev zlib1g-dev`. Das Repository nutzt KindleTool nur als externes Programm und enthält keinen Code davon. Das gebaute Programm enthält `user@host` des Rechners, auf dem es gebaut wurde: Committe oder veröffentliche es nicht.
+
+**Was das Skript tut:**
+
+1. KindleTool entpackt das Paket: die Signatur-Hülle `SP01` um das Recovery-Paket `FB03`, dessen Inhalt `boot.img` und `rootfs.img.gz` enthält.
+2. `tools/kmod/kimage.py` zerlegt das Android-`boot.img`, entpackt den komprimierten Kernel (gzip, xz oder LZO mit `lzop`) und liest das Banner (`proc_version`) und die eingebaute Konfiguration (`config.gz`, wie `/proc/config.gz`).
+3. `debugfs` liest das Root-Dateisystem, ohne es einzuhängen: alle Module aus `/lib/modules/<uname -r>/`, die erste Zeile von `/etc/prettyversion.txt` (`firmware`) und die erste Zeile von `/etc/version.txt` (`version`).
+4. Es schreibt den Bericht mit sortierten Namen und fester Zeit. Dasselbe Paket ergibt also immer dieselben Bytes. Die letzte Zeile nennt den Build, zum Beispiel `build 4417610025`.
+
+Das Skript kann Pakete mit einem Android-`boot.img` (i.MX-Geräte wie der Paperwhite 4). Andere Pakete, etwa von MediaTek-Geräten ab dem Kindle 11, enden mit einem Fehler. Der Platzbedarf liegt in der Spitze bei etwa dem 2,5-Fachen des Pakets. Für den Paperwhite 4 mit 5.18.1 gleicht der Bericht dem Geräte-Bericht: `proc_version`, `config.gz` und die Module des Geräte-Berichts sind byte-gleich, und das daraus gebaute `tun.ko` ist byte-gleich zum mitgelieferten.
+
+**Die Tabelle `tools/kmod/firmware.tsv`:** eine Zeile je Paket, Spalten durch ein TAB getrennt: `key`, `model`, `firmware`, `url`, `sha256`, `size`, `source`. Der Schlüssel ist `<Modell>_<Firmware>`, zum Beispiel `pw4_5.18.1`. `source` ist der Schlüssel der passenden Zeile in `sources.tsv`. `tools/kmod/firmware-of.sh <Schlüssel>` gibt die Zeile aus. So kommt eine Firmware-Version dazu:
+
+1. Lade das Paket einmal herunter, in einen leeren Ordner. Notiere `sha256sum` und `stat -c %s` der Datei.
+2. Führe `tools/kmod/report-from-firmware.sh` darauf aus. Die letzte Zeile nennt den Build, zum Beispiel `build 4769680023`; mit der Firmware-Version ergibt das den Quell-Schlüssel `5.18.1.1.1_4769680023`.
+3. Hat `sources.tsv` für diesen Schlüssel noch keine Zeile, trage sie zuerst ein, siehe oben.
+4. Trage die Zeile in `firmware.tsv` ein und führe `sh tests/run.sh` aus. Die Tests prüfen, dass jede Zeile das richtige Format hat und eine Zeile von `sources.tsv` nennt.
+5. Vergleiche den Bericht mit dem der vorigen Version, siehe das Beispiel unten. Nur wenn sich `proc_version` unterscheidet, braucht es ein neues Modul.
+
+**Beispiel 5.18.1.1.1:** Das Paket 5.18.1.1.1 des Paperwhite 4 hat dieselbe Kernel-Konfiguration und dieselben 61 Module wie 5.18.1, byte-gleich. Nur die Bauzeit im Banner unterscheidet sich: `#1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026` statt `Fri Mar 14 08:45:24 UTC 2025`. `/proc/version` hat damit eine andere SHA-256, und die App findet das Modul von 5.18.1 nicht mehr: 5.18.1.1.1 braucht einen eigenen Ordner in `package/kmod/` oder einen eigenen Eintrag im Modul-Index, nach einem `insmod`-Test auf einem Gerät mit 5.18.1.1.1.
+
 ### Auf GitHub bauen
 
-Der Workflow `.github/workflows/build-tun.yml` baut das Modul auf `ubuntu-latest` ohne privilegierten Container. Ein Nutzer schickt den Geräte-Bericht als Anhang an ein Issue. Diesen Anhang kann der Workflow nicht lesen: GitHub gibt Anhänge eines privaten Repositorys nur an einen angemeldeten Browser heraus, nicht an das `GITHUB_TOKEN` eines Workflows. Darum legt ein Maintainer den Bericht in den Branch `kmod-reports`:
+Der Workflow `.github/workflows/build-tun.yml` baut das Modul auf `ubuntu-latest` ohne privilegierten Container. Die Eingabe `from` wählt die Herkunft des Berichts: `kmod-reports` (ein Geräte-Bericht) oder `firmware` (ein Paket aus `firmware.tsv`).
 
-1. Lade den Bericht aus dem Issue und sieh hinein: `tar -tzvf device-report.tar.gz`. Er darf nur `proc_version`, `uname_r`, `uname_m`, `config.gz`, `firmware`, `tun_state` und `modules/*.ko` enthalten.
+**Aus einem Firmware-Paket:** Starte den Workflow mit dem Schlüssel aus `firmware.tsv`; den Quell-Schlüssel nimmt er aus der Tabelle:
+
+```sh
+gh workflow run build-tun.yml --ref <Branch> -f from=firmware -f firmware=pw4_5.18.1
+```
+
+Der Workflow baut KindleTool mit `tools/kmod/build-kindletool.sh` (nach dem ersten Lauf im Actions-Cache), lädt das Paket, prüft Größe und SHA-256, erstellt den Bericht mit `tools/kmod/report-from-firmware.sh` und löscht das Paket. Danach baut er wie mit einem Geräte-Bericht. Die Zusammenfassung nennt die SHA-256 von Paket und Bericht und die Zeile `version`.
+
+**Aus einem Geräte-Bericht:** Ein Nutzer schickt den Geräte-Bericht als Anhang an ein Issue. Diesen Anhang kann der Workflow nicht lesen: GitHub gibt Anhänge eines privaten Repositorys nur an einen angemeldeten Browser heraus, nicht an das `GITHUB_TOKEN` eines Workflows. Darum legt ein Maintainer den Bericht in den Branch `kmod-reports`:
+
+1. Lade den Bericht aus dem Issue und sieh hinein: `tar -tzvf device-report.tar.gz`. Er darf nur `proc_version`, `uname_r`, `uname_m`, `config.gz`, `firmware`, `version`, `tun_state` und `modules/*.ko` enthalten.
 2. Benenne ihn nach dem Modul-Ordner, `<uname -r>_<id>.tar.gz`, zum Beispiel `4.1.15-lab126_a45d9def.tar.gz`. `<id>`: `tar -xzOf device-report.tar.gz ./proc_version | sha256sum | cut -c1-8`.
 3. Committe ihn in den Branch `kmod-reports` in den Ordner `reports/` und pushe den Branch. Beim ersten Mal legst du den Branch ohne Historie an: `git switch --orphan kmod-reports`.
 4. Suche den Schlüssel der Firmware in `tools/kmod/sources.tsv`. Fehlt er, trage die Zeile zuerst ein, siehe oben.
 5. Starte den Workflow: auf GitHub unter „Actions“, „build-tun“, „Run workflow“, oder mit
    ```sh
-   gh workflow run build-tun.yml --ref <Branch> -f report=reports/4.1.15-lab126_a45d9def.tar.gz -f source=5.18.1_4417610025
+   gh workflow run build-tun.yml --ref <Branch> -f from=kmod-reports -f report=reports/4.1.15-lab126_a45d9def.tar.gz -f source=5.18.1_4417610025
    ```
 
-Der Workflow prüft die Eingaben, holt den Bericht aus `kmod-reports`, lädt das Quellarchiv und prüft Größe und MD5, führt `tools/kmod/build-tun.sh` aus und danach noch einmal `verify-crcs.py check`. Das Quellarchiv bleibt unter seiner MD5 im Actions-Cache. Hat das Repository schon ein Modul für diesen Kernel, vergleicht der Workflow beide: Die vermagic muss gleich sein, und die Zusammenfassung sagt, ob die Bytes gleich sind. Das Artefakt `tun-<Ordner>` enthält `tun.ko`, `sha256`, `proc_version`, `config.gz`, `firmware`, `SOURCE.txt` und `verify-crcs.txt`. Es bleibt 30 Tage.
+Der Workflow prüft die Eingaben, holt den Bericht aus `kmod-reports` (oder erstellt ihn aus dem Firmware-Paket), lädt das Quellarchiv und prüft Größe und MD5, führt `tools/kmod/build-tun.sh` aus und danach noch einmal `verify-crcs.py check`. Das Quellarchiv bleibt unter seiner MD5 im Actions-Cache. Hat das Repository schon ein Modul für diesen Kernel, vergleicht der Workflow beide: Die vermagic muss gleich sein, und die Zusammenfassung sagt, ob die Bytes gleich sind. Das Artefakt `tun-<Ordner>` enthält `tun.ko`, `sha256`, `proc_version`, `config.gz`, `firmware`, `SOURCE.txt` und `verify-crcs.txt`. Es bleibt 30 Tage.
 
 Ein Maintainer testet das Modul auf einem Gerät und übernimmt es per Pull Request nach `package/kmod/<Ordner>/`. Nur ein Modul mit einem `insmod`-Test auf einem echten Gerät kommt ins Paket oder in den Modul-Index.
 

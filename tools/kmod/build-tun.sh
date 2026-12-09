@@ -6,7 +6,8 @@
 #
 #   REPORT.tar.gz  device report made on the Kindle with
 #                  "kpm launch kindle-tailscale report" (contains
-#                  proc_version, config.gz and reference modules)
+#                  proc_version, config.gz and reference modules), or
+#                  made from a firmware package with report-from-firmware.sh
 #   SOURCE_KEY     key of the Amazon GPL source archive in sources.tsv,
 #                  e.g. 5.18.1_4417610025
 #   SOURCE_URL     or the URL of the archive directly, from
@@ -45,7 +46,7 @@ mkdir -p "$W/report" "$W/build" "$W/ext" "$W/src"
 tar -tvzf "$REPORT" | awk '$1 !~ /^[-d]/ { bad = 1 } END { exit bad }' ||
     { echo "report contains links or special files" >&2; exit 1; }
 tar -tzf "$REPORT" | sed 's|^\./||' |
-    grep -vxE '|proc_version|uname_r|uname_m|config\.gz|firmware|tun_state|modules/?|modules/[A-Za-z0-9_.+-]+\.ko' &&
+    grep -vxE '|proc_version|uname_r|uname_m|config\.gz|firmware|version|tun_state|modules/?|modules/[A-Za-z0-9_.+-]+\.ko' &&
     { echo "report contains unexpected files (listed above)" >&2; exit 1; }
 tar -xzf "$REPORT" -C "$W/report" --no-same-owner --no-same-permissions
 for f in proc_version uname_r config.gz; do
@@ -55,6 +56,22 @@ PV=$(cat "$W/report/proc_version")
 KREL=$(cat "$W/report/uname_r")
 printf '%s\n' "$KREL" | grep -qxE '[A-Za-z0-9._+-]+' || { echo "bad uname_r in report" >&2; exit 1; }
 echo "kernel: $PV"
+
+# The optional files firmware ("Kindle 5.18.1 (...)") and version ("System
+# Software Version: 025-juno_1801_moonshine_rex-441761", first line of
+# /etc/version.txt) name the build: 5.18.1_4417610025. A source key for
+# another build is most likely the source of another device.
+FW=$(sed -n '1s/^Kindle \([0-9][0-9.]*\) .*/\1/p' "$W/report/firmware" 2>/dev/null || true)
+BUILD=$(sed -n '1s/^System Software Version: \([0-9]\{1,4\}\)-.*-\([0-9]\{1,\}\)$/\2 \1/p' "$W/report/version" 2>/dev/null |
+    awk '{ printf "%s%04d", $1, $2 }' || true)
+if [ -n "$FW" ] && [ -n "$BUILD" ]; then
+    echo "build: ${FW}_$BUILD"
+    if [ -n "$KEY" ] && [ "$KEY" != "${FW}_$BUILD" ]; then
+        echo "the report is from build ${FW}_$BUILD, but the source key is $KEY" >&2
+        echo "(to build with another source anyway, give SOURCE_URL SOURCE_MD5)" >&2
+        exit 1
+    fi
+fi
 
 ARCHIVE=$W/src/$(basename "$URL")
 [ -f "$ARCHIVE" ] || curl -fsSL -o "$ARCHIVE" "$URL"
@@ -81,7 +98,7 @@ RUN_AS=
 "$DOCKER" --version | grep -qi podman || RUN_AS="--user $(id -u):$(id -g)"
 # Build the kernel objects (not the image: Amazon leaves out some files),
 # then the module as an external module against the collected CRCs.
-# shellcheck disable=SC2086 # RUN_AS is empty or two words
+# shellcheck disable=SC2086,SC2016 # RUN_AS is empty or two words; $(nproc) runs in the container
 "$DOCKER" run --rm $RUN_AS -v "$KSRC:/src:ro,Z" -v "$W/build:/build:Z" kindle-kbuild:xenial sh -c '
     cd /src
     make O=/build ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig >/dev/null

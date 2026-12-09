@@ -12,10 +12,15 @@ All notable changes to this project are listed here. The format follows
 - `tools/kmod/sources.tsv`: Amazon GPL source archives with direct URL, MD5, and size. First line: firmware 5.18.1, build 4417610025 (Paperwhite 4).
 - `tools/kmod/make-index.sh`: writes `kmod-index.json` and the release assets `tun-<folder>.ko`, sorted and without time stamps. The format is in `docs/en/development.md`, "Module index".
 - `verify-crcs.py vermagic MODULE` prints the vermagic of a module.
+- `tools/kmod/report-from-firmware.sh` and `tools/kmod/kimage.py`: make the device report from Amazon's firmware update package `update_kindle_*.bin`, so a module can be built before anybody sends a report. KindleTool unpacks the package; `tools/kmod/build-kindletool.sh` builds it at a fixed commit (external program, GPL-3.0, not part of the repository). For the Paperwhite 4 with 5.18.1 the report equals the device report, and the built `tun.ko` is byte-identical to the shipped one.
+- `tools/kmod/firmware.tsv`: firmware packages with URL, SHA-256, size, and the key of the GPL source. Lines: Paperwhite 4 with 5.18.1 and 5.18.1.1.1.
+- `sources.tsv`: firmware 5.18.1.1.1, build 4769680023 (Paperwhite 4).
+- `build-tun.yml` takes the report from a firmware package as well (`from=firmware`, `firmware=<key>`).
 
 ### Changed
 
 - The module folder of the Paperwhite 4 is now `package/kmod/4.1.15-lab126_a45d9def/`, named like `build-tun.sh` names new folders: kernel release and the first 8 hex digits of the SHA-256 of `proc_version`. It also has a file `firmware`. The package finds modules by `proc_version` and `sha256`, not by folder name.
+- `build-tun.sh` accepts the report file `version` (first line of `/etc/version.txt`). With `firmware` and `version` in the report, it refuses a source key of another build.
 - `build-tun.sh` takes a key from `sources.tsv` instead of URL and MD5, refuses reports with unexpected files or links, runs docker with the user ID of the caller, and builds the module in `/tunext` in the container. With this, it builds the shipped Paperwhite 4 module byte-identically from the device report.
 
 ## [0.7.1] - 2026-12-09
