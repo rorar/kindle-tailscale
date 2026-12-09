@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-09
+
+### Fixed
+
+- Tailscale stopped when a USB cable was plugged in. The Kindle takes the USB storage away then, and tailscaled, which ran from that storage, crashed with SIGBUS (seen on a Paperwhite 4). tailscaled now runs from a copy in `/var/local/kindle-tailscale-bin` (about 38 MB), refreshed when the program changes. Without enough space it runs from USB storage as before.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

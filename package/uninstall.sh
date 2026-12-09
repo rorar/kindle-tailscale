@@ -38,7 +38,7 @@ fi
 remove_scriptlets
 rescan_library
 unregister_waf
-rm -rf "$BIN_DIR" "$DATA_DIR/.staging" "$DATA_DIR/.download.tgz"
+rm -rf "$BIN_DIR" "$DATA_DIR/.staging" "$DATA_DIR/.download.tgz" "$RUN_BIN_DIR"
 rm -f "$LOGIN_URL_FILE" "$USB_KEY_FILE"
 remove_upstart_job
 

@@ -391,6 +391,45 @@ current_mode() {
     echo "$_m"
 }
 
+# ---------------------------------------------------------------- run copy
+#
+# tailscaled must not run from /mnt/us: when a USB cable is plugged in, the
+# Kindle takes the USB storage away and the running program gets SIGBUS
+# (seen on a Paperwhite 4). So it runs from a copy in /var/local, which
+# stays mounted. The copy is refreshed when the program in BIN_DIR changes.
+
+RUN_BIN_DIR=$KT_ROOT/var/local/kindle-tailscale-bin
+RUN_TSD=$RUN_BIN_DIR/tailscaled
+RUN_MARGIN_KB=20480
+
+# file_stamp FILE prints size and modification time of FILE.
+file_stamp() {
+    [ -f "$1" ] || return 1
+    echo "$(wc -c <"$1" | tr -d ' ') $(date -r "$1" +%s 2>/dev/null)"
+}
+
+# run_copy prints the path of the tailscaled to start: the copy in
+# /var/local if possible, else the original on /mnt/us.
+run_copy() {
+    _want=$(file_stamp "$TSD")
+    if [ -x "$RUN_TSD" ] && [ "$(cat "$RUN_BIN_DIR/stamp" 2>/dev/null)" = "$_want" ]; then
+        echo "$RUN_TSD"
+        return 0
+    fi
+    _need=$(( $(wc -c <"$TSD" | tr -d ' ') / 1024 + RUN_MARGIN_KB ))
+    rm -f "$RUN_TSD"
+    if [ "$(free_kb "$KT_ROOT/var/local")" -ge "$_need" ] && mkdir -p "$RUN_BIN_DIR" &&
+        cp "$TSD" "$RUN_TSD.new" && chmod 755 "$RUN_TSD.new" && mv -f "$RUN_TSD.new" "$RUN_TSD"; then
+        echo "$_want" >"$RUN_BIN_DIR/stamp"
+        log "run copy of tailscaled refreshed"
+        echo "$RUN_TSD"
+        return 0
+    fi
+    rm -f "$RUN_TSD.new"
+    log "no space for a run copy in /var/local; tailscaled runs from USB storage"
+    echo "$TSD"
+}
+
 # backend_state prints the BackendState of tailscaled, e.g. Running.
 backend_state() {
     ts status --json 2>/dev/null |

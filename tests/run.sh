@@ -322,6 +322,26 @@ sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
 check "the upgrade starts Tailscale again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out"'
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
+# ---------------------------------------------------------------- run copy
+
+setup runcopy
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+echo Running >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+check "tailscaled runs from a copy in /var/local" 'cmp -s "$R/var/local/kindle-tailscale-bin/tailscaled" "$R/mnt/us/kindle-tailscale/bin/tailscaled" && grep -q "kindle-tailscale-bin/tailscaled" "$R/tmp/kindle-tailscale/tailscaled.log" 2>/dev/null || [ -x "$R/var/local/kindle-tailscale-bin/tailscaled" ]'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+STAMP1=$(cat "$R/var/local/kindle-tailscale-bin/stamp")
+sleep 1; echo "# changed" >>"$R/mnt/us/kindle-tailscale/bin/tailscaled"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+check "a changed program refreshes the copy" '[ "$(cat "$R/var/local/kindle-tailscale-bin/stamp")" != "$STAMP1" ] && cmp -s "$R/var/local/kindle-tailscale-bin/tailscaled" "$R/mnt/us/kindle-tailscale/bin/tailscaled"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+STUB_FREE_KB=100; export STUB_FREE_KB
+rm -rf "$R/var/local/kindle-tailscale-bin"
+check "without space the original is used" '[ "$(lib run_copy)" = "$R/mnt/us/kindle-tailscale/bin/tailscaled" ]'
+unset STUB_FREE_KB
+sh "$PKG_DIR/uninstall.sh" >/dev/null 2>&1
+check "uninstall removes the copy" '[ ! -e "$R/var/local/kindle-tailscale-bin" ]'
+
 # ---------------------------------------------------------------- stale PID file
 
 setup stalepid

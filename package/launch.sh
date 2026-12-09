@@ -168,6 +168,7 @@ start_daemon() {
 
     _proxy=$(get proxy)
     _mode=$(get mode)
+    _tsd=$(run_copy)
     set -- --statedir="$STATE_DIR/" --socket="$SOCKET" \
         --socks5-server="$_proxy" --outbound-http-proxy-listen="$_proxy"
     [ "$(get no_logs)" = on ] && set -- "$@" --no-logs-no-support
@@ -175,7 +176,7 @@ start_daemon() {
     if [ "$_mode" = tun ] || [ "$_mode" = auto ]; then
         if tun_ready; then
             firewall_open
-            "$TSD" "$@" </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
+            "$_tsd" "$@" </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
             echo $! >"$RUN_DIR/tailscaled.pid"
             sleep 3
             if daemon_pid >/dev/null; then
@@ -189,7 +190,7 @@ start_daemon() {
         [ "$_mode" = tun ] && msg tun_not_available_using_userspace
     fi
 
-    "$TSD" "$@" -tun userspace-networking </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
+    "$_tsd" "$@" -tun userspace-networking </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
     echo $! >"$RUN_DIR/tailscaled.pid"
     sleep 3
     if daemon_pid >/dev/null; then
