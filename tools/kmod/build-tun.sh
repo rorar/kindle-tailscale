@@ -1,32 +1,59 @@
 #!/bin/sh
 # tools/kmod/build-tun.sh - build tun.ko for one Kindle kernel build.
 #
-# usage: tools/kmod/build-tun.sh REPORT.tar.gz SOURCE_URL SOURCE_MD5
+# usage: tools/kmod/build-tun.sh REPORT.tar.gz SOURCE_KEY
+#        tools/kmod/build-tun.sh REPORT.tar.gz SOURCE_URL SOURCE_MD5
 #
 #   REPORT.tar.gz  device report made on the Kindle with
 #                  "kpm launch kindle-tailscale report" (contains
 #                  proc_version, config.gz and reference modules)
-#   SOURCE_URL     Amazon GPL source archive for the firmware of the device,
-#                  listed on https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720
-#   SOURCE_MD5     MD5 of that archive (Amazon's S3 ETag)
+#   SOURCE_KEY     key of the Amazon GPL source archive in sources.tsv,
+#                  e.g. 5.18.1_4417610025
+#   SOURCE_URL     or the URL of the archive directly, from
+#                  https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720
+#   SOURCE_MD5     and its MD5 (Amazon's S3 ETag)
 #
-# Needs docker or podman. Builds in ./work, writes package/kmod/<name>/.
-# The module is only accepted if its symbol versions match the reference
-# modules of the device (see verify-crcs.py).
+# Needs docker or podman. Builds in tools/kmod/work and writes
+# $KMOD_OUT/<uname -r>_<first 8 hex digits of sha256(proc_version)>/
+# (KMOD_OUT defaults to package/kmod). The module is only accepted if its
+# symbol versions match the reference modules of the device (verify-crcs.py).
 
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
-REPORT=$1
-URL=$2
-MD5=$3
-W=$HERE/work
+REPORT=${1:?usage: build-tun.sh REPORT.tar.gz SOURCE_KEY | SOURCE_URL SOURCE_MD5}
+FIRMWARE=
+if [ $# -eq 2 ]; then
+    KEY=$2
+    LINE=$(sh "$HERE/source-of.sh" "$KEY")
+    URL=$(printf '%s' "$LINE" | cut -f1)
+    MD5=$(printf '%s' "$LINE" | cut -f2)
+    FIRMWARE=$(printf '%s' "$LINE" | cut -f4)
+else
+    KEY=
+    URL=${2:?SOURCE_URL missing}
+    MD5=${3:?SOURCE_MD5 missing}
+fi
+OUT_BASE=${KMOD_OUT:-$REPO/package/kmod}
+W=${KMOD_WORK:-$HERE/work}
 rm -rf "$W/report" "$W/build" "$W/ext"
 mkdir -p "$W/report" "$W/build" "$W/ext" "$W/src"
 
-tar -xzf "$REPORT" -C "$W/report"
+# The report may come from anybody. Unpack only the files that do_report
+# writes, all of them regular files, and at most 10 MB.
+[ "$(wc -c <"$REPORT")" -le 10485760 ] || { echo "report is larger than 10 MB" >&2; exit 1; }
+tar -tvzf "$REPORT" | awk '$1 !~ /^[-d]/ { bad = 1 } END { exit bad }' ||
+    { echo "report contains links or special files" >&2; exit 1; }
+tar -tzf "$REPORT" | sed 's|^\./||' |
+    grep -vxE '|proc_version|uname_r|uname_m|config\.gz|firmware|tun_state|modules/?|modules/[A-Za-z0-9_.+-]+\.ko' &&
+    { echo "report contains unexpected files (listed above)" >&2; exit 1; }
+tar -xzf "$REPORT" -C "$W/report" --no-same-owner --no-same-permissions
+for f in proc_version uname_r config.gz; do
+    [ -s "$W/report/$f" ] || { echo "report has no $f" >&2; exit 1; }
+done
 PV=$(cat "$W/report/proc_version")
 KREL=$(cat "$W/report/uname_r")
+printf '%s\n' "$KREL" | grep -qxE '[A-Za-z0-9._+-]+' || { echo "bad uname_r in report" >&2; exit 1; }
 echo "kernel: $PV"
 
 ARCHIVE=$W/src/$(basename "$URL")
@@ -47,31 +74,44 @@ echo 'obj-m := tun.o' >"$W/ext/Kbuild"
 
 DOCKER=$(command -v docker || command -v podman)
 "$DOCKER" build -q -t kindle-kbuild:xenial "$HERE" >/dev/null
+# Rootful docker writes as root; run as the calling user instead, so that
+# this script can read and clean up the build. Rootless podman maps the
+# user already.
+RUN_AS=
+"$DOCKER" --version | grep -qi podman || RUN_AS="--user $(id -u):$(id -g)"
 # Build the kernel objects (not the image: Amazon leaves out some files),
 # then the module as an external module against the collected CRCs.
-"$DOCKER" run --rm -v "$KSRC:/src:ro,Z" -v "$W/build:/build:Z" kindle-kbuild:xenial sh -c '
+# shellcheck disable=SC2086 # RUN_AS is empty or two words
+"$DOCKER" run --rm $RUN_AS -v "$KSRC:/src:ro,Z" -v "$W/build:/build:Z" kindle-kbuild:xenial sh -c '
     cd /src
     make O=/build ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig >/dev/null
     scripts/config --file /build/.config --module CONFIG_TUN
     make O=/build ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig >/dev/null
     make O=/build ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -k -j"$(nproc)" vmlinux >/dev/null 2>&1 || true'
 python3 -I "$HERE/verify-crcs.py" symvers "$W/build" >"$W/build/Module.symvers"
-"$DOCKER" run --rm -v "$KSRC:/src:ro,Z" -v "$W/build:/build:Z" -v "$W/ext:/ext:Z" kindle-kbuild:xenial sh -c '
-    make -C /build ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- M=/ext modules >/dev/null &&
-    arm-linux-gnueabihf-strip --strip-debug /ext/tun.ko'
+# The module folder is /tunext in the container: its path ends up in tun.ko
+# (__FILE__), and the shipped PW4 module was built there. Keep it, so that
+# the same report and source give a byte-identical tun.ko.
+# shellcheck disable=SC2086
+"$DOCKER" run --rm $RUN_AS -v "$KSRC:/src:ro,Z" -v "$W/build:/build:Z" -v "$W/ext:/tunext:Z" kindle-kbuild:xenial sh -c '
+    make -C /build ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- M=/tunext modules >/dev/null &&
+    arm-linux-gnueabihf-strip --strip-debug /tunext/tun.ko'
 
 python3 -I "$HERE/verify-crcs.py" check "$W/ext/tun.ko" "$W/report" "$W/build"
 
-NAME=${KREL}_$(echo "$PV" | sha256sum | cut -c1-8)
-OUT=$REPO/package/kmod/$NAME
+# Folder name: kernel release and the first 8 hex digits of the SHA-256 of
+# proc_version (the text of /proc/version with its newline at the end).
+NAME=${KREL}_$(printf '%s\n' "$PV" | sha256sum | cut -c1-8)
+OUT=$OUT_BASE/$NAME
 mkdir -p "$OUT"
 cp "$W/ext/tun.ko" "$OUT/tun.ko"
 cp "$W/report/config.gz" "$OUT/config.gz"
 printf '%s\n' "$PV" >"$OUT/proc_version"
 sha256sum "$OUT/tun.ko" | cut -d' ' -f1 >"$OUT/sha256"
+[ -z "$FIRMWARE" ] || printf '%s\n' "$FIRMWARE" >"$OUT/firmware"
 cat >"$OUT/SOURCE.txt" <<EOT
 tun.ko for $PV
-Source: $URL (MD5 $MD5)
+Source: $URL (MD5 $MD5${KEY:+, key $KEY in tools/kmod/sources.tsv})
 Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
 Compiler: arm-linux-gnueabihf-gcc 5.4.0 (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
 Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.

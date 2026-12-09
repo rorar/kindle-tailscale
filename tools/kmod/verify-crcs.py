@@ -9,6 +9,9 @@
       compare the vermagic and the __versions CRCs of MODULE with the
       reference modules in REPORT_DIR/modules and with BUILD_DIR.
       Exit code 1 on any mismatch.
+
+  verify-crcs.py vermagic MODULE
+      print the vermagic string of MODULE
 """
 import collections, glob, os, struct, subprocess, sys
 
@@ -60,6 +63,9 @@ def main():
     if sys.argv[1] == "symvers":
         for s, c in sorted(build_crcs(sys.argv[2]).items()):
             print("0x%08x\t%s\tvmlinux\tEXPORT_SYMBOL" % (c, s))
+        return 0
+    if sys.argv[1] == "vermagic":
+        print(vermagic(sys.argv[2]))
         return 0
     module, report, build = sys.argv[2:5]
     refs = glob.glob(os.path.join(report, "modules", "**", "*.ko"), recursive=True)

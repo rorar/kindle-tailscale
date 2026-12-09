@@ -4,6 +4,20 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- GitHub workflow `build-tun.yml`: builds `tun.ko` from a device report on `ubuntu-latest`, checks the symbol versions against the device, and uploads the module folder as an artifact. A maintainer starts it by hand with the report from the branch `kmod-reports` and a key from `tools/kmod/sources.tsv`.
+- `tools/kmod/sources.tsv`: Amazon GPL source archives with direct URL, MD5, and size. First line: firmware 5.18.1, build 4417610025 (Paperwhite 4).
+- `tools/kmod/make-index.sh`: writes `kmod-index.json` and the release assets `tun-<folder>.ko`, sorted and without time stamps. The format is in `docs/en/development.md`, "Module index".
+- `verify-crcs.py vermagic MODULE` prints the vermagic of a module.
+
+### Changed
+
+- The module folder of the Paperwhite 4 is now `package/kmod/4.1.15-lab126_a45d9def/`, named like `build-tun.sh` names new folders: kernel release and the first 8 hex digits of the SHA-256 of `proc_version`. It also has a file `firmware`. The package finds modules by `proc_version` and `sha256`, not by folder name.
+- `build-tun.sh` takes a key from `sources.tsv` instead of URL and MD5, refuses reports with unexpected files or links, runs docker with the user ID of the caller, and builds the module in `/tunext` in the container. With this, it builds the shipped Paperwhite 4 module byte-identically from the device report.
+
 ## [0.7.1] - 2026-12-09
 
 ### Fixed

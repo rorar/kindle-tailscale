@@ -380,7 +380,45 @@ check "a module for another kernel build is not loaded" '! ko_load && ! grep -q 
 echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
 echo "0000" >"$PKG_DIR/kmod/testkernel/sha256"
 check "a module with a wrong checksum is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls"'
-check "the shipped PW4 module has a matching checksum file" '[ "$(sha "$REPO/package/kmod/4.1.15-lab126_2025-03-14/tun.ko")" = "$(cat "$REPO/package/kmod/4.1.15-lab126_2025-03-14/sha256")" ]'
+check "the shipped PW4 module has a matching checksum file" '[ "$(sha "$REPO/package/kmod/4.1.15-lab126_a45d9def/tun.ko")" = "$(cat "$REPO/package/kmod/4.1.15-lab126_a45d9def/sha256")" ]'
+# kmod_names_ok: every shipped folder is <uname -r>_<sha8 of proc_version>, as build-tun.sh names it
+kmod_names_ok() {
+    for _d in "$REPO"/package/kmod/*/; do
+        _d=${_d%/}
+        _pv=$(cat "$_d/proc_version") || return 1
+        _rel=$(echo "$_pv" | awk '{print $3}')
+        [ "$(basename "$_d")" = "${_rel}_$(printf '%s\n' "$_pv" | sha256sum | cut -c1-8)" ] || return 1
+    done
+}
+check "every shipped module folder is named <kernel release>_<sha8 of proc_version>" 'kmod_names_ok'
+check "sources.tsv has the PW4 source archive with its MD5 and size" '[ "$(sh "$REPO/tools/kmod/source-of.sh" 5.18.1_4417610025 | cut -f2,3)" = "$(printf "cb8b18f2e43472792610a248905ad726\t393773608")" ]'
+check "every line of sources.tsv is well-formed" 'for _k in $(grep -v "^#" "$REPO/tools/kmod/sources.tsv" | cut -f1); do sh "$REPO/tools/kmod/source-of.sh" "$_k" >/dev/null || exit 1; done'
+check "source-of.sh rejects an unknown key" '! sh "$REPO/tools/kmod/source-of.sh" 0.0.0_0 2>/dev/null'
+# Host tools (bash, GNU tar): the module index and the report check of build-tun.sh.
+if command -v bash >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU; then
+    KI=$TMP_BASE/kmodindex
+    mkdir -p "$KI"
+    bash "$REPO/tools/kmod/make-index.sh" >"$KI/a.json" 2>/dev/null
+    bash "$REPO/tools/kmod/make-index.sh" -o "$KI/out" -u https://example.invalid/v1 2>/dev/null
+    check "make-index.sh lists the shipped PW4 module" 'grep -q "\"proc_version_sha256\": \"$(sha256sum <"$REPO/package/kmod/4.1.15-lab126_a45d9def/proc_version" | cut -c1-64)\"" "$KI/a.json" && grep -q "\"asset\": \"tun-4.1.15-lab126_a45d9def.ko\"" "$KI/a.json" && grep -q "\"sha256\": \"$(cat "$REPO/package/kmod/4.1.15-lab126_a45d9def/sha256")\"" "$KI/a.json" && grep -q "\"size\": $(wc -c <"$REPO/package/kmod/4.1.15-lab126_a45d9def/tun.ko" | tr -d " ")" "$KI/a.json"'
+    check "make-index.sh writes the same index twice and copies the assets" '[ -s "$KI/a.json" ] && [ "$(bash "$REPO/tools/kmod/make-index.sh" 2>/dev/null)" = "$(cat "$KI/a.json")" ] && cmp -s "$KI/out/tun-4.1.15-lab126_a45d9def.ko" "$REPO/package/kmod/4.1.15-lab126_a45d9def/tun.ko" && grep -q "\"url\": \"https://example.invalid/v1/tun-4.1.15-lab126_a45d9def.ko\"" "$KI/out/kmod-index.json"'
+    if command -v python3 >/dev/null 2>&1; then
+        check "the module index is valid JSON" 'python3 -I -m json.tool "$KI/out/kmod-index.json" >/dev/null'
+    fi
+    mkdir -p "$KI/bad" && cp -R "$REPO/package/kmod/4.1.15-lab126_a45d9def" "$KI/bad/"
+    echo 0000 >"$KI/bad/4.1.15-lab126_a45d9def/sha256"
+    check "make-index.sh stops on a wrong checksum" '! bash "$REPO/tools/kmod/make-index.sh" "$KI/bad" >/dev/null 2>&1'
+    sha "$KI/bad/4.1.15-lab126_a45d9def/tun.ko" >"$KI/bad/4.1.15-lab126_a45d9def/sha256"
+    mv "$KI/bad/4.1.15-lab126_a45d9def" "$KI/bad/4.1.15-lab126_2025-03-14"
+    check "make-index.sh stops on a folder name that does not fit proc_version" '! bash "$REPO/tools/kmod/make-index.sh" "$KI/bad" >/dev/null 2>&1'
+    # build-tun.sh must refuse a report with other files before it downloads or builds anything
+    mkdir -p "$KI/rep/modules" && echo x >"$KI/rep/proc_version" && echo x >"$KI/rep/uname_r" && echo x >"$KI/rep/notes.txt"
+    tar -czf "$KI/extra.tar.gz" -C "$KI/rep" .
+    rm "$KI/rep/notes.txt" && ln -s /etc/passwd "$KI/rep/config.gz"
+    tar -czf "$KI/link.tar.gz" -C "$KI/rep" .
+    check "build-tun.sh refuses a report with unexpected files" '! KMOD_WORK="$KI/w1" sh "$REPO/tools/kmod/build-tun.sh" "$KI/extra.tar.gz" 5.18.1_4417610025 >/dev/null 2>&1 && [ ! -e "$KI/w1/report/notes.txt" ]'
+    check "build-tun.sh refuses a report with a symbolic link" '! KMOD_WORK="$KI/w2" sh "$REPO/tools/kmod/build-tun.sh" "$KI/link.tar.gz" 5.18.1_4417610025 >/dev/null 2>&1 && [ ! -e "$KI/w2/report/config.gz" ]'
+fi
 
 printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"
 echo Running >"$STUB/state"
