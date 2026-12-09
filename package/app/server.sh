@@ -101,14 +101,14 @@ status_json() {
     fi
     _out=$(tail -n 4 "$JOB_OUT_FILE" 2>/dev/null)
     _pkgver=$(sed -n 's/.*"version": *\[\([0-9]*\), *\([0-9]*\), *\([0-9]*\)\].*/\1.\2.\3/p' "$PKG_DIR/manifest.json")
-    printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"auto_update":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
+    printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"auto_update":%s,"onboarding":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
         "$(json_str "$_pkgver")" "$_kernel" "$_bin" "$_running" "$(json_str "$_state")" \
         "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
         "$(json_str "$(cat "$RUN_DIR/mode" 2>/dev/null)")" "$(json_str "$(get proxy)")" \
         "$(json_str "$_tsver")" "$_auto" \
         "$(json_str "$(quick_selected | tr '\n' ',' | sed 's/,$//')")" \
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \
-        "$(json_str "$(lang)")" "$(json_str "$(get lang)")" "$(json_str "$(system_lang)")" "$(json_str "$(get auto_update)")" \
+        "$(json_str "$(lang)")" "$(json_str "$(get lang)")" "$(json_str "$(system_lang)")" "$(json_str "$(get auto_update)")" "$(json_str "$(get onboarding)")" \
         "$(json_str "$(koreader_proxy_state)")" "$([ -f "$KO_PREV" ] && echo true || echo false)" \
         "$(koreader_running && echo true || echo false)" \
         "$(json_str "$(tail -n 1 "$UPDATE_LOG" 2>/dev/null)")" "$(json_str "$_url")" \
@@ -146,6 +146,25 @@ case "$ACTION" in
         _remote=$(run_limited 20 remote_versions 2>/dev/null | awk '{printf "%s\"%s\"", (NR > 1 ? "," : ""), $0}')
         _latest=$(cat "$RUN_DIR/latest-version" 2>/dev/null)
         reply "200 OK" "{\"ok\":true,\"current\":$(json_str "$(current_version)"),\"latest\":$(json_str "$_latest"),\"kept\":[$_kept],\"remote\":[$_remote],\"auto_update\":$(json_str "$(get auto_update)"),\"log\":$(json_str "$(tail -n 5 "$UPDATE_LOG" 2>/dev/null)")}" ;;
+    catalogs)
+        _list=""
+        if koreader_installed; then
+            _list=$(ko_lua catalogs 2>/dev/null | while IFS= read -r _u; do
+                valid_probe_url "$_u" && printf ',%s' "$(json_str "$_u")"
+            done)
+        fi
+        reply "200 OK" "{\"ok\":true,\"catalogs\":[${_list#,}]}" ;;
+    probe)
+        # The URL comes hex-encoded, so the query needs no escaping.
+        _hex=$(param u)
+        case "$_hex" in ""|*[!0-9a-f]*) fail "400 Bad Request" "url" ;; esac
+        _url=$(hex_decode "$_hex")
+        valid_probe_url "$_url" || fail "400 Bad Request" "url"
+        _code=$(probe "$_url")
+        reply "200 OK" "{\"ok\":true,\"url\":$(json_str "$_url"),\"code\":$(json_str "$_code")}" ;;
+    done)
+        set_setting onboarding "done" || fail "400 Bad Request" "value"
+        reply "200 OK" "$(status_json)" ;;
     quick)
         _v=$(param v)
         set_setting quick_actions "$_v" || fail "400 Bad Request" "value"

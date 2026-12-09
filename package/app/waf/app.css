@@ -60,3 +60,9 @@ button.lrow.ok { background: #000; color: #fff; font-weight: bold; text-align: c
 .dlabel { font-size: 32px; font-weight: bold; }
 button.seg.wide { width: 220px; }
 .dlog { font-size: 22px; line-height: 30px; border-left: 6px solid #000; padding-left: 14px; margin: 12px 0; }
+.dprog { font-size: 24px; margin-bottom: 4px; }
+.obcheck { font-size: 32px; margin: 10px 0; }
+input.urlin { width: 100%; height: 90px; font-size: 28px; border: 3px solid #000; border-radius: 10px;
+              padding: 0 14px; margin: 10px 0; box-sizing: border-box; }
+button.ob { margin: 8px auto; display: block; }
+#obqr img { margin: 8px auto; }

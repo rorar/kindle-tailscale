@@ -9,6 +9,7 @@
     var pollTimer = null;
     var confirmAutostart = 0;
     var note = "", noteUntil = 0;
+    var obOffered = false;
 
     // Texts come from the language files in package/i18n (see i18n.js).
     var I18N = window.KTS_I18N || { en: {} };
@@ -90,8 +91,7 @@
         }
     }
 
-    function renderQr(url) {
-        var box = $("qr");
+    function qrInto(box, url, px) {
         if (box.getAttribute("data-url") === url) { return; }
         box.setAttribute("data-url", url);
         box.innerHTML = "";
@@ -100,9 +100,11 @@
         qr.addData(url);
         qr.make();
         var cells = qr.getModuleCount() + 8;
-        var size = Math.max(4, Math.floor(480 / cells));
+        var size = Math.max(4, Math.floor(px / cells));
         box.innerHTML = qr.createImgTag(size, size * 4);
     }
+
+    function renderQr(url) { qrInto($("qr"), url, 480); }
 
     function render() {
         var s = status;
@@ -209,7 +211,10 @@
         setText("l-lang", t("lang"));
         renderLangButton();
 
-        setText("foot", "kindle-tailscale " + s.package);
+        setText("b-ob", t("ob.start"));
+        setText("foot-text", "kindle-tailscale " + s.package);
+        if (ob && !ob.returnTo) { drawOnboarding(); }
+        if (!ob && !obOffered && s.onboarding !== "done") { obOffered = true; startOnboarding(); }
     }
 
     // ---------------------------------------------------------- language
@@ -246,9 +251,13 @@
         return v ? v.split(",") : [];
     }
 
-    function renderQuickButton() {
+    function quickLabel() {
         var n = quickList().length;
-        var label = n === 0 ? t("off") : (n === QUICK.length ? t("quickAll") : t("quickSome").replace("{1}", n));
+        return n === 0 ? t("off") : (n === QUICK.length ? t("quickAll") : t("quickSome").replace("{1}", n));
+    }
+
+    function renderQuickButton() {
+        var label = quickLabel();
         var cell = $("c-quick");
         if (cell.getAttribute("data-v") !== label) {
             cell.setAttribute("data-v", label);
@@ -298,8 +307,10 @@
     }
 
     function closeOverlay() {
+        $("overlay").setAttribute("data-v", "");
+        if (ob) { ob.returnTo = false; setTimeout(drawOnboarding, 50); return; }
         show("overlay", false);
-        setTimeout(function () { $("overlay").innerHTML = ""; }, 300);
+        setTimeout(function () { if (!ob) { $("overlay").innerHTML = ""; } }, 300);
     }
 
     // ---------------------------------------------------------- versions
@@ -358,6 +369,145 @@
                 }(b[i].getAttribute("data-a"))));
             }
         });
+    }
+
+    // ---------------------------------------------------------- onboarding
+    //
+    // A guided first setup. Each step is one decision. Every step can be
+    // skipped and the assistant can run again from the foot of the app.
+
+    var ob = null;
+    var OB_STEPS = ["lang", "check", "programs", "login", "koreader", "test", "quick", "autostart"];
+
+    function hex(text) {
+        var out = "", i, c;
+        for (i = 0; i < text.length; i++) {
+            c = text.charCodeAt(i);
+            if (c > 126) { return ""; }
+            out += (c < 16 ? "0" : "") + c.toString(16);
+        }
+        return out;
+    }
+
+    function startOnboarding() {
+        ob = { step: 0, probe: null, catalogs: null, url: "" };
+        drawOnboarding();
+    }
+
+    function obButton(id, label, cls) {
+        return '<button type="button" class="lrow ' + (cls || "") + '" data-a="' + id + '">' + label + "</button>";
+    }
+
+    function obCheck(ok, text) {
+        return '<div class="obcheck"><span class="box' + (ok ? " on" : "") + '"></span>' + text + "</div>";
+    }
+
+    function drawOnboarding() {
+        if (!ob || !status) { return; }
+        if ($("oburl")) { ob.url = $("oburl").value; }
+        var s = status, key = OB_STEPS[ob.step], html, done = false, acts = "";
+        html = '<div class="dialog"><div class="dprog">' +
+            t("obStep").replace("{1}", ob.step + 1).replace("{2}", OB_STEPS.length) + "</div>";
+        html += '<div class="dtitle">' + t("ob." + key) + "</div>";
+        html += '<div class="dhint">' + t("ob." + key + ".text") + "</div>";
+
+        if (key === "lang") {
+            html += '<div class="dline">' + flagImg(s.lang) + langName(s.lang) + "</div>";
+            acts += obButton("pick-lang", t("langTitle"));
+            done = true;
+        } else if (key === "check") {
+            html += obCheck(s.kernel_ok, t("ob.kernel"));
+            html += obCheck(s.binaries, t("ob.binaries"));
+            html += obCheck(s.koreader !== "missing", t("ob.hasKoreader"));
+            done = s.kernel_ok;
+        } else if (key === "programs") {
+            html += '<div class="dline">' + (s.ts_version ? t("installedVersion") + ": <b>" + s.ts_version + "</b>" : t("missing")) + "</div>";
+            if (!s.binaries) { acts += obButton("run:update", t("update_btn"), "ok"); }
+            done = s.binaries;
+        } else if (key === "login") {
+            html += '<div class="dline"><b>' + t(s.state || "unknown") + "</b></div>";
+            if (s.login_url && s.state !== "Running") {
+                html += '<div class="qr" id="obqr"></div><div class="url">' + s.login_url.replace(/</g, "") + "</div>";
+            }
+            if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", t("connect"), "ok"); }
+            done = s.state === "Running";
+        } else if (key === "koreader") {
+            if (s.koreader === "missing") {
+                html += '<div class="dline">' + t("koreaderMissing") + "</div>";
+                done = true;
+            } else {
+                html += obCheck(s.koreader === "on", t("koreader"));
+                if (s.koreader_running) { html += '<div class="dline">' + t("koreaderRunning") + "</div>"; }
+                if (s.koreader !== "on") { acts += obButton("run:koreader-proxy-on", t("ob.koreaderSet"), "ok"); }
+                done = s.koreader === "on";
+            }
+        } else if (key === "test") {
+            if (ob.catalogs === null) {
+                ob.catalogs = [];
+                api("catalogs", function (d) { ob.catalogs = (d && d.catalogs) || []; drawOnboarding(); });
+            }
+            var i;
+            for (i = 0; i < ob.catalogs.length; i++) {
+                acts += obButton("probe:" + i, t("ob.testThis").replace("{1}", ob.catalogs[i].replace(/</g, "")));
+            }
+            html += '<input type="text" id="oburl" class="urlin" value="' + (ob.url || "http://").replace(/"/g, "") + '">';
+            acts += obButton("probe:input", t("ob.testUrl"));
+            if (ob.probe) {
+                var code = ob.probe.code, good = code !== "000" && code.charAt(0) !== "5";
+                html += obCheck(good, (good ? t("ob.reached") : t("ob.notReached")) + " (HTTP " + code + ")");
+                done = good;
+            }
+            if (s.state !== "Running") { html += '<div class="dline">' + t("ob.needsConnection") + "</div>"; }
+        } else if (key === "quick") {
+            html += '<div class="dline">' + quickLabel() + "</div>";
+            acts += obButton("pick-quick", t("quickTitle"));
+            done = true;
+        } else if (key === "autostart") {
+            html += obCheck(s.autostart, t("autostart"));
+            html += '<div class="dline">' + t("autostartSub") + "</div>";
+            if (!s.autostart) { acts += obButton("run:autostart-on", t("ob.autostartOn")); }
+            done = true;
+        }
+        html += acts;
+        html += '<table class="dbuttons"><tr><td>' +
+            obButton("back", ob.step ? t("back") : t("close"), "cancel") + "</td><td>" +
+            obButton("next", ob.step === OB_STEPS.length - 1 ? t("finish") : (done ? t("next") : t("skip")),
+                     done ? "ok" : "") + "</td></tr></table></div>";
+        var ov = $("overlay");
+        if (ov.getAttribute("data-v") === html) { return; }
+        ov.setAttribute("data-v", html);
+        ov.innerHTML = html;
+        show("overlay", true);
+        if ($("obqr")) { qrInto($("obqr"), s.login_url, 380); }
+        var b = ov.getElementsByTagName("button"), k;
+        for (k = 0; k < b.length; k++) { bindPress(b[k], obAction(b[k].getAttribute("data-a"))); }
+    }
+
+    function obAction(a) {
+        return function () {
+            if (a === "back") {
+                if (ob.step === 0) { ob = null; closeOverlay(); api("done", took); return; }
+                ob.step--; ob.probe = null; drawOnboarding(); return;
+            }
+            if (a === "next") {
+                if (ob.step === OB_STEPS.length - 1) {
+                    ob = null; closeOverlay(); api("done", took); return;
+                }
+                ob.step++; ob.probe = null; drawOnboarding(); return;
+            }
+            if (a === "pick-lang") { ob.returnTo = true; openLangDialog(); return; }
+            if (a === "pick-quick") { ob.returnTo = true; openQuickDialog(); return; }
+            if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
+            if (a.indexOf("probe:") === 0) {
+                var url = a === "probe:input" ? $("oburl").value : ob.catalogs[parseInt(a.substring(6), 10)];
+                ob.url = url;
+                var h = hex(url);
+                ob.probe = { code: "…" };
+                if (!h) { ob.probe = { code: "000" }; drawOnboarding(); return; }
+                api("probe?u=" + h, function (d) { ob.probe = { code: (d && d.code) || "000" }; drawOnboarding(); });
+                drawOnboarding();
+            }
+        };
     }
 
     function openLangDialog() {
@@ -448,6 +598,7 @@
     });
     bindPress($("b-taildrop"), function () { run("taildrop"); });
     bindPress($("b-update"), openVersionsDialog);
+    bindPress($("b-ob"), startOnboarding);
 
     // Test hook: launch.sh writes "autotest" into the session only when the
     // developer sets KTS_AUTOTEST. It presses one control like a finger.

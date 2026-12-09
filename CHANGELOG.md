@@ -4,6 +4,22 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- Setup assistant in the app: language, checks, Tailscale programs, login with QR code, KOReader proxy, test of a book server through Tailscale, quick actions, autostart. It opens on the first start and from the button at the foot of the app.
+- Automatic update of the Tailscale programs (`auto_update=weekly`, default), with a health check: if the new version does not reach "Running" within 45 seconds, the version before comes back without asking.
+- Version dialog: update, switch the automatic update, go back to one of 2 kept versions or download an older one with checksum. A manual rollback pauses the automatic update.
+- Quick actions one by one: `quick_actions` takes `on`, `off` or a list such as `start,stop`; the app has a dialog with one checkbox each.
+- Language files in `package/i18n/` for the scripts and the app. A new language is one file and a flag image. `lang=auto` (default) follows the Kindle system language. Language dialog with flags. `tests/check-i18n.sh` checks that every language is complete.
+- KOReader proxy: the app enters `http://127.0.0.1:1055` in KOReader with KOReader's own serializer, after a time-stamped backup, and Undo puts the old values back.
+
+### Fixed
+
+- A real finger tap crashed the app on a Paperwhite 4. The app config no longer turns on Kindle gestures.
+- Reopening the app quickly could end the new session.
+
 ## [0.2.3] - 2026-12-09
 
 ### Fixed

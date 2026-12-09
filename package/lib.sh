@@ -193,6 +193,8 @@ valid_setting() {
             esac ;;
         auto_update)
             case "$2" in off|weekly) ;; *) return 1 ;; esac ;;
+        onboarding)
+            case "$2" in new|done) ;; *) return 1 ;; esac ;;
         quick_actions)
             # on, off, or a comma list of quick action names
             case "$2" in
@@ -213,7 +215,7 @@ valid_setting() {
 
 # Defaults of all settings. settings.default in the package uses the same
 # values.
-DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly extra_up_args="
+DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new extra_up_args="
 
 default_of() {
     for _pair in $DEFAULTS; do
@@ -802,6 +804,36 @@ koreader_backup() {
     for _f in "$KO_BACKUP_DIR"/settings.reader.lua.*; do
         [ -f "$_f" ] && echo "$_f"
     done | sort -r | tail -n +$((KO_KEEP_BACKUPS + 1)) | while read -r _old; do rm -f "$_old"; done
+}
+
+# valid_probe_url URL returns 0 for a plain http or https URL without
+# spaces, quotes or shell characters.
+valid_probe_url() {
+    case "$1" in
+        http://?*|https://?*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in *[!A-Za-z0-9._~:/?#@!\&*+,=%-]*) return 1 ;; esac
+    [ "${#1}" -le 300 ]
+}
+
+# hex_decode HEX prints the text of a hex string such as 687474.
+hex_decode() {
+    printf '%s' "$1" | awk '{
+        h = "0123456789abcdef"; out = ""
+        for (i = 1; i < length($0); i += 2) {
+            v = (index(h, substr($0, i, 1)) - 1) * 16 + index(h, substr($0, i + 1, 1)) - 1
+            out = out sprintf("%c", v)
+        }
+        printf "%s", out }'
+}
+
+# probe URL prints the HTTP status code of URL, fetched through the local
+# Tailscale proxy. 000 means: not reached.
+probe() {
+    valid_probe_url "$1" || { echo 000; return 1; }
+    _code=$(curl -s -o /dev/null -m 15 -x "http://$(get proxy)" -w '%{http_code}' "$1" 2>/dev/null)
+    echo "${_code:-000}"
 }
 
 # ---------------------------------------------------------------- library

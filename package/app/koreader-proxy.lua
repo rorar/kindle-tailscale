@@ -9,6 +9,7 @@
 --   luajit koreader-proxy.lua SETTINGS status
 --   luajit koreader-proxy.lua SETTINGS set PROXY PREVFILE
 --   luajit koreader-proxy.lua SETTINGS restore PREVFILE
+--   luajit koreader-proxy.lua SETTINGS catalogs
 --
 -- set     stores the old values in PREVFILE (only if PREVFILE does not exist
 --         yet, so the first old values survive repeated calls), then sets
@@ -116,6 +117,17 @@ elseif action == "restore" then
     write_settings(file, data)
     os.remove(prevfile)
 
+elseif action == "catalogs" then
+    -- One URL per line: the OPDS catalogs the user added in KOReader.
+    -- User name and password are not printed.
+    if type(data.opds_servers) == "table" then
+        for _, server in ipairs(data.opds_servers) do
+            if type(server) == "table" and type(server.url) == "string" then
+                io.write(server.url, "\n")
+            end
+        end
+    end
+
 else
-    die("usage: koreader-proxy.lua SETTINGS status|set PROXY PREVFILE|restore PREVFILE")
+    die("usage: koreader-proxy.lua SETTINGS status|set PROXY PREVFILE|restore PREVFILE|catalogs")
 end

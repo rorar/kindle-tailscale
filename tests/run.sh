@@ -459,6 +459,9 @@ LUA
     done
     printf 'return {}\n' >"$KO/settings.reader.lua"
     sh "$PKG_DIR/launch.sh" koreader-proxy-on >/dev/null 2>&1
+    printf 'return { ["opds_servers"] = { { ["title"] = "A", ["url"] = "http://bookserver:25600/opds", ["password"] = "secret" }, { ["url"] = "http://bad;x" } } }\n' >"$KO/settings.reader.lua"
+    check "catalogs lists KOReader OPDS URLs without passwords" '[ "$(lib ko_lua catalogs)" = "$(printf "http://bookserver:25600/opds\nhttp://bad;x")" ] && ! lib ko_lua catalogs | grep -q secret'
+    printf 'return {}\n' >"$KO/settings.reader.lua"
     check "only the 5 newest backups stay" '[ "$(ls "$BK"/settings.reader.lua.* | wc -l | tr -d " ")" -eq 5 ]'
 else
     echo "skip - KOReader proxy tests need luajit"
@@ -554,6 +557,13 @@ check "a second action while one runs answers 409" '[ "$(code "/api/stop?t=$KTS_
 kill "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null
 wait 2>/dev/null
 check "an action starts as a job" '[ "$(code "/api/taildrop?t=$KTS_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = taildrop ]'
+check "probe refuses a URL that is not hex" '[ "$(code "/api/probe?u=http://x&t=$KTS_TOKEN")" = 400 ]'
+check "probe refuses a non-http URL" '[ "$(code "/api/probe?u=$(printf "ftp://x" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 400 ]'
+check "probe refuses shell characters" '[ "$(code "/api/probe?u=$(printf "http://x;reboot" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 400 ]'
+printf '#!/bin/sh\necho "curl $*" >>"$STUB/calls"\nprintf 401\n' >"$R/stubs/curl"
+check "probe fetches through the local proxy" '[ "$(code "/api/probe?u=$(printf "http://bookserver:25600/opds" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 200 ] && grep -q "curl .*-x http://127.0.0.1:1055 .*http://bookserver:25600/opds" "$STUB/calls"'
+check "done marks the assistant as finished" '[ "$(code "/api/done?t=$KTS_TOKEN")" = 200 ] && grep -q "^onboarding=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "catalogs without KOReader is an empty list" 'req "/api/catalogs?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"catalogs\":\[\]"'
 unset KTS_TOKEN KTS_PORT
 
 # ---------------------------------------------------------------- app launch
