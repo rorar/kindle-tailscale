@@ -4,6 +4,24 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- Sign out of the tailnet from the app, with a confirmation dialog that names the consequences (new login, new owner, tags removed). This is also the way to remove an ACL tag.
+- Key expiry note: without an ACL tag, the app and the setup assistant show the expiry date of the login and how to turn key expiry off.
+
+### Fixed
+
+- The hint "The QR code is being made" showed on every connect; now only when a login is needed.
+- The device name button is inactive while an action runs.
+- The app showed English texts until the first status arrived; the session now carries the language.
+
+### Changed
+
+- American spelling "canceled" in English texts; an unused text key is removed.
+- Documentation: the 30-minute limit applies to the app server only, Tailscale stays connected; a PC or laptop webcam with QR software (for example CoBang) can scan the login code.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

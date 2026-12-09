@@ -10,7 +10,7 @@
 3. Permit `tag:kindle` only the ports of your book servers.
 4. Permit SSH to the Kindle only for your admins, with `check`.
 
-Devices with a tag do not belong to a user. For this reason, their key does not expire.
+Devices with a tag do not belong to a user. For this reason, their key does not expire. For the same reason, Taildrop does not work on a Kindle with a tag, see "Taildrop and tags" below.
 
 ## Auth keys
 
@@ -71,9 +71,39 @@ Caution with a rule `"src": ["*"]`: `*` includes devices with a tag. Then the Ki
 | Tailnet → Kindle, TCP | yes | yes |
 | Tailnet → Kindle, UDP | no | yes |
 | Tailscale SSH to the Kindle | if `ssh=on` and your rules permit it | if `ssh=on` and your rules permit it |
-| Taildrop | yes | yes |
+| Taildrop to the Kindle | only without a tag | only without a tag |
 
 The Kindle does not advertise subnet routes or an exit node, unless you set this with `extra_up_args`.
+
+## Taildrop and tags
+
+Taildrop sends files only between devices of the same user. A device with a tag belongs to no user. For this reason, Taildrop does not work to and from a Kindle with `tag:kindle`. Sources:
+
+- Tailscale documentation on Taildrop: <https://tailscale.com/docs/features/taildrop>
+- GitHub issue tailscale/tailscale#16612: <https://github.com/tailscale/tailscale/issues/16612>
+
+On a Kindle Paperwhite 4 with `tag:kindle`, `tailscale file cp` from a computer to the Kindle failed with "cannot send files: peer is owned by a different user".
+
+The package detects the tag. With a tag, the app shows "Not possible: this Kindle has an ACL tag." in the row "Taildrop" and does not offer **Receive**.
+
+Choose one of 2 setups:
+
+| Setup | Advantage | Disadvantage |
+| --- | --- | --- |
+| Kindle with `tag:kindle` | Your rules limit the Kindle to the services that it needs. The key does not expire. | No Taildrop |
+| Kindle without a tag, logged in as a user | Taildrop works. | The Kindle belongs to this user and gets the rights of this user. The key expires like the keys of other devices of this user. |
+
+Without a tag, a person who holds the Kindle can reach each device that this user can reach. For this reason, this guide recommends the tag.
+
+## Device name
+
+The user sets the device name in the app, as `hostname`. The default is `kindle`. With several Kindles in one tailnet, give each Kindle its own name, for example kindle-anna.
+
+A changed device name takes effect at the next connect. It changes the machine name and the MagicDNS name of the Kindle, for example from `kindle` to `kindle-anna`. If you renamed the Kindle in the admin console before, the name from the admin console stays.
+
+- Rules with `tag:kindle` stay valid. They do not use the name.
+- The Tailscale address of the Kindle stays the same. Entries under `hosts` with this address stay valid.
+- Change the old MagicDNS name in each place that uses it, for example in an SSH command.
 
 ## Remove the Kindle
 

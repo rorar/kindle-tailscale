@@ -15,7 +15,7 @@ Before you start, check these items:
 - [ ] The Kindle is connected to Wi-Fi.
 - [ ] You have a Tailscale account. A free account is sufficient.
 - [ ] You have a computer and a USB cable for the Kindle.
-- [ ] You have a phone with a camera. Without a camera, it also works, see method A.
+- [ ] You have a phone with a camera, or a PC or laptop with a webcam and software that reads QR codes (for example CoBang on Linux). Without a camera, it also works, see method A.
 
 For the Kindle models that work, see [compatibility.md](compatibility.md).
 
@@ -57,9 +57,12 @@ The assistant has 8 steps. At the top, it shows "Step 1 of 8". The right button 
 
 **Log in:**
 
-7. In step 4 "Log in", tap **Connect**.
+Step 4 "Log in" also shows the "Device name" of the Kindle, by default "kindle". If several people use your tailnet, give the Kindle its own name before you tap **Connect**, for example kindle-anna. The button **Change device name** opens the dialog for the name. For the rules, see "Device name" in [user-guide.md](user-guide.md).
+
+7. In step 4 "Log in", tap **Connect**. The step shows "The QR code is being made. This takes about 10 seconds …".
 8. Wait a few seconds. The step shows a QR code and below it a link that starts with `https://login.tailscale.com/`.
 9. Scan the QR code with the camera of your phone. The phone opens the login page of Tailscale.
+   Without a phone, you can also use the webcam of a PC or laptop with software that reads QR codes, for example CoBang on Linux.
 10. On this page, log in to Tailscale.
 11. Wait until the step shows "Connected".
 12. Tap **Next**.
@@ -111,10 +114,13 @@ You have 2 methods. The method with the QR code is easier.
 **Method A, with QR code:**
 
 1. In the app, tap **Connect**.
-2. Wait a few seconds. The app shows "Login needed", a QR code, and below it a link that starts with `https://login.tailscale.com/`.
+2. Wait a few seconds. First the app shows "The QR code is being made. This takes about 10 seconds …". Then it shows "Login needed", a QR code, and below it a link that starts with `https://login.tailscale.com/`.
 3. Scan the QR code with the camera of your phone. The phone opens the login page of Tailscale.
+   Without a phone, you can also use the webcam of a PC or laptop with software that reads QR codes, for example CoBang on Linux.
 4. On this page, log in to Tailscale.
 5. Look at the Kindle. The app updates automatically and shows "Connected".
+
+To change the device name, tap the button in the row "Device name", see [user-guide.md](user-guide.md).
 
 Without a phone camera: Type the link below the QR code on a computer. The link is also in the file `kindle-tailscale/login-url.txt` in the USB storage.
 
@@ -137,7 +143,7 @@ The library shows only the entry **Tailscale**. If you prefer the actions as sin
 
 ## How you can see that it works
 
-- The app shows "Connected", a filled dot, and an address that starts with `100.`, for example `100.64.0.1`.
+- The app shows "Connected", a black circle with a check mark, and an address that starts with `100.`, for example `100.64.0.1`.
 - In the Tailscale admin console, the Kindle is in the list under *Machines*.
 - KOReader loads the catalog also when the Kindle is in a different Wi-Fi network.
 

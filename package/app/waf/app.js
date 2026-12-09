@@ -37,7 +37,12 @@
         if (active && has) { el.className = el.className.replace(/ ?inactive/g, ""); }
         if (!active && !has) { el.className += " inactive"; }
     }
-    function lang() { return (status && I18N[status.lang]) ? status.lang : "en"; }
+    // Before the first status arrives, the language comes from the session.
+    function lang() {
+        if (status && I18N[status.lang]) { return status.lang; }
+        if (session && I18N[session.lang]) { return session.lang; }
+        return "en";
+    }
     function t(key) {
         var c = I18N[lang()] || {}, e = I18N.en || {};
         return c["app." + key] || e["app." + key] || key;
@@ -137,7 +142,7 @@
         }
 
         var needsLogin = s.login_url && s.state !== "Running";
-        var makingQr = !s.login_url && s.job_running && s.job === "start" && s.state !== "Running";
+        var makingQr = !s.login_url && s.job_running && s.job === "start" && s.state === "NeedsLogin";
         show("login-card", !!(needsLogin || makingQr));
         if (needsLogin) {
             renderQr(s.login_url);
@@ -175,9 +180,24 @@
         setText("b-taildrop", waiting ? t("cancel") : t("receive"));
         setActive($("b-taildrop"), waiting || (!s.job_running && s.state === "Running" && !s.tagged));
 
+        // Without an ACL tag the node key expires (180 days by default), and
+        // the Kindle then needs a new login. Tagged devices do not expire.
+        var expiryText = "";
+        if (s.state === "Running" && !s.tagged && s.key_expiry) {
+            expiryText = t("expiryHint").replace("{1}", s.key_expiry.substring(0, 10));
+        }
+        setText("expiry", expiryText);
+        show("expiry", expiryText !== "");
+
+        setText("l-logout", t("logout"));
+        setText("s-logout", t("logoutSub"));
+        setText("b-logout", t("logoutBtn"));
+        setActive($("b-logout"), !s.job_running && s.state !== "NeedsLogin" && s.binaries);
+
         setText("l-host", t("hostname"));
         setText("s-host", t("hostnameSub"));
         setText("b-host", s.hostname);
+        setActive($("b-host"), !s.job_running);
 
         setText("l-update", t("update"));
         setText("s-update", (s.ts_version || t("missing")) +
@@ -343,6 +363,33 @@
         el.innerHTML = iconImg(name);
     }
 
+    // ---------------------------------------------------------- sign out
+
+    // Signing out cannot be undone from the Kindle: a new login is needed,
+    // and ACL tags are gone. So the user confirms in a dialog that names
+    // the consequences, and the confirm button is not where the first tap was.
+    function openLogoutDialog() {
+        var ov = $("overlay");
+        ov.setAttribute("data-v", "");
+        ov.innerHTML = '<div class="dialog"><div class="dtitle">' + t("logoutTitle") + "</div>" +
+            '<div class="dhint">' + t("logoutText1") + "</div>" +
+            '<div class="dhint">' + t("logoutText2") + "</div>" +
+            '<div class="dhint">' + t("logoutText3") + "</div>" +
+            '<table class="dbuttons"><tr><td><button type="button" class="lrow ok" data-a="cancel">' +
+            t("cancel") + '</button></td><td><button type="button" class="lrow danger" data-a="logout">' +
+            t("logoutConfirm") + "</button></td></tr></table></div>";
+        show("overlay", true);
+        var b = ov.getElementsByTagName("button"), i;
+        for (i = 0; i < b.length; i++) {
+            bindPress(b[i], (function (a) {
+                return function () {
+                    closeOverlay();
+                    if (a === "logout") { run("logout"); }
+                };
+            }(b[i].getAttribute("data-a"))));
+        }
+    }
+
     // ---------------------------------------------------------- device name
 
     function openHostDialog() {
@@ -497,11 +544,16 @@
             acts += obButton("pick-host", t("hostnameChange"));
             if (s.login_url && s.state !== "Running") {
                 html += '<div class="qr" id="obqr"></div><div class="url">' + s.login_url.replace(/</g, "") + "</div>";
-            } else if (s.job_running && s.job === "start") {
+            } else if (s.job_running && s.job === "start" && s.state === "NeedsLogin") {
                 html += '<div class="dline">' + t("qrMaking") + "</div>";
             }
             if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", t("connect"), "ok"); }
             done = s.state === "Running";
+            if (done && !s.tagged && s.key_expiry) {
+                html += '<div class="note">' + t("expiryHint").replace("{1}", s.key_expiry.substring(0, 10)) + "</div>";
+            } else if (done && !s.tagged) {
+                html += '<div class="dline">' + t("expiryOff") + "</div>";
+            }
         } else if (key === "koreader") {
             if (s.koreader === "missing") {
                 html += '<div class="dline">' + t("koreaderMissing") + "</div>";
@@ -678,6 +730,7 @@
         run("taildrop");
     });
     bindPress($("b-host"), openHostDialog);
+    bindPress($("b-logout"), openLogoutDialog);
     bindPress($("b-update"), openVersionsDialog);
     bindPress($("b-ob"), startOnboarding);
 

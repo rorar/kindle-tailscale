@@ -68,8 +68,11 @@ case "\$1" in
         [ -f "\$STUB/daemon" ] || exit 1
         tags=""
         [ -f "\$STUB/tagged" ] && tags=', "Tags": ["tag:kindle"]'
-        echo "{\"BackendState\": \"\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)\"\$tags}" ;;
+        exp=""
+        [ -f "\$STUB/expiry" ] && exp=', "Self": {"KeyExpiry": "2027-06-01T10:00:00Z"}'
+        echo "{\"BackendState\": \"\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)\"\$tags\$exp}" ;;
     ip) echo 100.64.0.1 ;;
+    logout) echo NeedsLogin >"\$STUB/state"; echo logout >>"\$STUB/calls" ;;
     up)
         shift
         echo "\$*" >"\$STUB/up_args"
@@ -332,6 +335,10 @@ touch "$STUB/tagged"
 sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
 check "taildrop explains that a tagged Kindle cannot receive" 'grep -q "ACL tag" "$R/out" && ! grep -q "file get" "$STUB/calls"'
 rm -f "$STUB/tagged"
+sh "$PKG_DIR/launch.sh" logout >"$R/out" 2>&1
+check "logout signs the Kindle out" 'grep -q "^logout" "$STUB/calls" && [ "$(cat "$STUB/state")" = NeedsLogin ] && grep -q "Signed out" "$R/out"'
+sh "$PKG_DIR/launch.sh" logout >"$R/out" 2>&1
+check "a second logout says it is already signed out" 'grep -q "already signed out" "$R/out"'
 for good in kindle kindle-MaxMustermann k1 "$(printf "a%.0s" $(seq 1 63))"; do
     check "device name '$good' is accepted" "lib valid_setting hostname '$good'"
 done
@@ -588,6 +595,13 @@ check "probe fetches through the local proxy" '[ "$(code "/api/probe?u=$(printf 
 check "done marks the assistant as finished" '[ "$(code "/api/done?t=$KTS_TOKEN")" = 200 ] && grep -q "^onboarding=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
 check "catalogs without KOReader is an empty list" 'req "/api/catalogs?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"catalogs\":\[\]"'
 check "set hostname via the app" '[ "$(code "/api/set?k=hostname&v=kindle-MaxMustermann&t=$KTS_TOKEN")" = 200 ] && grep -q "^hostname=kindle-MaxMustermann" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "logout runs as a job" '[ "$(code "/api/logout?t=$KTS_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = logout ]'
+n=0
+while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done
+echo Running >"$STUB/state"; touch "$STUB/expiry"
+check "status reports the key expiry" 'lib key_expiry | grep -qx "2027-06-01T10:00:00Z"'
+rm -f "$STUB/expiry"
+check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
 check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$KTS_TOKEN")" = 400 ]'
 echo Running >"$STUB/state"
 touch "$STUB/taildrop_slow" "$STUB/daemon"

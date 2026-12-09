@@ -46,15 +46,16 @@ Die Tests sind in Gruppen geordnet:
 | start | Start, Stop, Status, Anmelde-Link, Auth-Key, Moduswahl |
 | autostart | Autostart-Job und Notschalter |
 | uninstall | Deinstallation, Upgrade, Neustart von Tailscale nach dem Upgrade |
+| taildrop and device name | Taildrop wartet mit `--wait`, Ablehnung mit ACL-Tag, angenommene und abgelehnte Gerätenamen |
 | settings | `set_setting` und `json_str` |
 | updates | Update, Gesundheitsprüfung, automatische Rückkehr nach einer gescheiterten Version, Rollback ohne Download, Pause des automatischen Updates, 2 gespeicherte Versionen, automatisches Update einmal pro Woche und mit `auto_update=off` |
 | KOReader proxy | Ablehnung, solange KOReader läuft, Setzen und Zurückspielen des Proxys, andere Einstellungen bleiben, Sicherung mit Zeitstempel, 5 Sicherungen, beschädigte Einstellungsdatei, OPDS-Adressen ohne Passwörter, KOReader nicht installiert |
 | languages | `lang=auto` mit und ohne passende Sprachdatei, Platzhalter, Rückfall auf den Schlüssel, `write_i18n_js`, `tests/check-i18n.sh` |
 | quick actions | `quick-on`, `quick-off`, Listen wie `start,status`, abgelehnte Listen, Upgrade mit ausgeblendeten Quick Actions |
-| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs` |
+| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname`, `cancel` eines Taildrop-Jobs |
 | app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers, eine neuere Sitzung bleibt |
 
-Neu in 0.3.0 sind die Gruppen updates, KOReader proxy und languages. Die Suite hat 174 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
+Neu in 0.4.0 ist die Gruppe taildrop and device name. Die Suite hat 190 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
 
 - ohne `luajit`: die 15 Tests des KOReader-Proxys, die die Werkzeuge von KOReader brauchen
 - ohne `python3`: die JSON-Prüfung des App-Servers

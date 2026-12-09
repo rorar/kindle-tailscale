@@ -375,6 +375,13 @@ self_tagged() {
     ts status --json --peers=false 2>/dev/null | grep -q '"tag:'
 }
 
+# key_expiry prints the date when the node key of this Kindle expires, or
+# nothing if key expiry is off (always off for tagged devices).
+key_expiry() {
+    ts status --json --peers=false 2>/dev/null |
+        sed -n 's/.*"KeyExpiry"[[:space:]]*:[[:space:]]*"\([0-9T:.Z+-]*\)".*/\1/p' | head -n 1
+}
+
 # wait_backend SECONDS waits until tailscaled answers on its socket.
 wait_backend() {
     _n=0

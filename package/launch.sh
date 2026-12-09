@@ -230,6 +230,30 @@ do_stop() {
     msg tailscale_stopped
 }
 
+# do_logout signs this Kindle out of the tailnet. The node key expires, so
+# the next connect needs a new login. Whoever logs in then owns the device,
+# and ACL tags are gone.
+do_logout() {
+    if ! daemon_pid >/dev/null; then
+        start_daemon >/dev/null 2>&1 || { msg tailscaled_did_not_start_log; return 1; }
+        wait_backend 15
+    fi
+    if [ "$(backend_state)" = NeedsLogin ]; then
+        msg logout_already
+        return 0
+    fi
+    msg logout_running
+    run_limited 30 ts logout </dev/null >/dev/null 2>&1
+    rm -f "$STATE_KEY_FILE" "$LOGIN_URL_FILE"
+    if [ "$(backend_state)" = NeedsLogin ]; then
+        log "logged out"
+        msg logout_done
+        return 0
+    fi
+    msg logout_failed
+    return 1
+}
+
 do_status() {
     if ! daemon_pid >/dev/null; then
         msg tailscale_stopped_2
@@ -507,10 +531,10 @@ do_app() {
     _port=$((40000 + 0x$(random_hex 2) % 10000))
     _autotest=""
     case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update|b-lang|b-quick|b-ob|b-host) _autotest=$KTS_AUTOTEST ;;
+        main|b-taildrop|b-update|b-lang|b-quick|b-ob|b-host|b-logout) _autotest=$KTS_AUTOTEST ;;
     esac
-    printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s"};\n' \
-        "$_port" "$_token" "$_autotest" >"$APP_SESSION"
+    printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s", "lang": "%s"};\n' \
+        "$_port" "$_token" "$_autotest" "$(lang)" >"$APP_SESSION"
     chmod 644 "$APP_SESSION"
 
     (
@@ -631,6 +655,7 @@ case "${1:-}" in
     taildrop) do_taildrop ;;
     update) do_update "${2:-}" ;;
     rollback) do_rollback "${2:-}" ;;
+    logout) do_logout ;;
     auto-update) KTS_NO_AUTO_UPDATE=1 do_auto_update ;;
     autostart-on) do_autostart_on ;;
     autostart-off) do_autostart_off ;;

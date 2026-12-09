@@ -47,6 +47,33 @@ Tippen auf "Tailscale Start" (documents/kts-start.sh)
 
 Ein Knopf in der App führt dieselbe Funktion aus. Der App-Server startet dafür `launch.sh <aktion>` als Hintergrund-Job.
 
+## Ablauf von Taildrop mit Abbrechen
+
+```text
+Tippen auf "Abholen" in der App
+  → app.js ruft /api/taildrop auf, server.sh startet launch.sh taildrop als Job
+  → do_taildrop:
+      BackendState ist nicht "Running": "Tailscale ist nicht verbunden", Ende
+      self_tagged (tailscale status --json --peers=false enthält "tag:"):
+        "Taildrop geht nicht auf einem Kindle mit ACL-Tag.", Ende
+      taildrop.cancel löschen
+      tailscale file get --wait --conflict=rename <taildrop_dir> im Hintergrund,
+        seine PID in /tmp/kindle-tailscale/taildrop.pid
+      ein Zeitgeber beendet diese PID nach 300 s (KTS_TAILDROP_WAIT)
+      auf die PID warten, dann Zeitgeber stoppen und taildrop.pid löschen
+      taildrop.cancel existiert: löschen, "Das Warten auf Dateien wurde abgebrochen."
+      Exit-Code 0: Bibliothek neu einlesen, "Dateien empfangen."
+      sonst (Zeitgeber oder Fehler): "Keine Dateien vorhanden."
+  → solange der Job läuft, zeigt die App "Abbrechen" auf dem Knopf
+Tippen auf "Abbrechen"
+  → app.js ruft /api/cancel auf
+  → server.sh: nur wenn ein Job läuft und job.name "taildrop" ist:
+      touch taildrop.cancel, PID aus taildrop.pid beenden, 1 s warten
+  → Antwort: der Zustand als JSON
+```
+
+Das Status-Feld `tagged` ist `true`, wenn tailscaled läuft und `self_tagged` gelingt. Die App zeigt dann den Text `app.taildropTagged` und aktiviert **Abholen** nicht.
+
 ## Regeln des App-Servers
 
 `tcpsvd` startet `app/server.sh` einmal pro Verbindung, mit höchstens 4 Verbindungen gleichzeitig. Das Skript liest die Anfrage von stdin und schreibt die Antwort nach stdout. Es prüft in dieser Reihenfolge:
@@ -66,13 +93,14 @@ Die Funktion `param` liest einen Parameterwert nur bis zum ersten Zeichen, das n
 | --- | --- | --- | --- |
 | `status` | keine | 200 mit JSON | Zustand, Adresse, Einstellungen, Sprache, KOReader-Zustand, Anmelde-Link, laufender Job und dessen letzte 4 Zeilen |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off` | keine | 202, oder 409 wenn ein Job läuft | `launch.sh <aktion>` als Hintergrund-Job. PID, Name und Ausgabe in `/tmp/kindle-tailscale/job.*` |
+| `cancel` | keine | 200 mit JSON | Nur wenn der laufende Job `taildrop` ist: `touch taildrop.cancel`, PID aus `taildrop.pid` beenden. Andere Jobs laufen weiter. |
 | `rollback` | v: Version | 202, 409, oder 400 wenn v nicht aus Ziffern und Punkten besteht | `launch.sh rollback <version>` als Hintergrund-Job |
 | `versions` | keine | 200 mit JSON | `current`, `latest`, `kept`, `remote`, `auto_update` und die letzten 5 Zeilen von `update.log`. `remote_versions` läuft mit einer Grenze von 20 s. |
 | `catalogs` | keine | 200 mit JSON | OPDS-Adressen aus KOReader (`koreader-proxy.lua catalogs`), jede mit `valid_probe_url` geprüft |
 | `probe` | u: Adresse, hex-kodiert | 200 mit JSON, 400 bei ungültiger Adresse | `hex_decode`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, nur der Statuscode |
 | `done` | keine | 200 mit JSON | `set_setting onboarding done` |
 | `quick` | v: `on`, `off` oder eine Liste | 200 mit JSON, 400 bei ungültigem Wert | `set_setting quick_actions`, `install_scriptlets`, Bibliothek neu einlesen |
-| `set` | k: `lang`, `ssh` oder `auto_update`, v: Wert | 200 mit JSON, 400 bei anderem Namen oder ungültigem Wert | `set_setting` |
+| `set` | k: `lang`, `ssh`, `auto_update` oder `hostname`, v: Wert | 200 mit JSON, 400 bei anderem Namen oder ungültigem Wert | `set_setting`. Für `hostname` erlaubt `valid_setting` nur `A-Za-z0-9-`, kein `-` am Anfang oder Ende, höchstens 63 Zeichen. |
 
 Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe stehen in [security.md](security.md).
 
@@ -92,7 +120,7 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | `scriptlets/kts-*.sh` | die 7 Quick Actions, je eine pro Aktion |
 | `app/server.sh` | App-Server: beantwortet eine HTTP-Anfrage der App |
 | `app/koreader-proxy.lua` | Liest und ändert den Proxy in den KOReader-Einstellungen. Läuft mit dem luajit von KOReader. |
-| `app/waf/` | App-Seite: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT) und der Ordner `flags/` mit einer SVG-Flagge pro Sprache und `none.svg` |
+| `app/waf/` | App-Seite: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), der Ordner `flags/` mit einer SVG-Flagge pro Sprache und `none.svg` und der Ordner `icons/` mit den 4 Status-Symbolen `state-ok.svg`, `state-off.svg`, `state-wait.svg`, `state-login.svg` |
 
 ## Ablage auf dem Kindle
 
@@ -107,8 +135,23 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | Update-Log und Zeit der letzten Prüfung | `/var/local/tailscale/update.log`, `update.checked` | übersteht Neustarts, damit der Wochenrhythmus stimmt |
 | App-Seite, `i18n.js` und `session.js` | `/var/local/mesquite/kindle-tailscale/` | mesquite lädt die Seite von dort. Liegt nicht im Systembereich. |
 | App-Registrierung | `/var/local/appreg.db` | Register des Kindle-Anwendungsmanagers. Liegt nicht im Systembereich. |
-| Logs, PID, Modus, App-Server-PID, Job-Dateien, Update-Sperre, Liste der Versionen | `/tmp/kindle-tailscale/` | tmpfs, damit `/var/local` nicht vollläuft |
+| Logs, PID, Modus, App-Server-PID, Job-Dateien, Taildrop-PID und Abbruch-Markierung, Update-Sperre, Liste der Versionen | `/tmp/kindle-tailscale/` | tmpfs, damit `/var/local` nicht vollläuft |
 | Autostart-Job | `/etc/upstart/kindle-tailscale.conf` | nur nach Autostart **An** |
+
+## Status-Symbole
+
+Der Ordner `app/waf/icons/` hat 4 SVG-Dateien, 56 × 56 Pixel, schwarz-weiß für E-Ink. `stateIcon(s)` in `app.js` wählt einen Namen:
+
+| Name | Bedingung, in dieser Reihenfolge geprüft | Bild |
+| --- | --- | --- |
+| `ok` | `state` ist `Running` | schwarzer Kreis mit weißem Häkchen |
+| `wait` | ein Job läuft, oder `state` ist `Starting` oder `NoState` | Kreis mit 3 Punkten |
+| `login` | `state` ist `NeedsLogin` oder `NeedsMachineAuth` | Kreis mit Ausrufezeichen |
+| `off` | alle anderen Fälle, auch ohne Status | Kreis mit X |
+
+`iconImg(name)` liefert das Tag `<img class="sicon" src="icons/state-<name>.svg">`. Der Hauptbildschirm zeigt es neben dem Zustand, der Einrichtungs-Assistent in Schritt `login`. `setIcon` wechselt das Bild nur, wenn sich der Name ändert. So zeichnet der E-Ink-Bildschirm es nicht bei jedem Status neu.
+
+`register_waf` kopiert den Ordner mit dem Rest von `app/waf/`.
 
 ## Sprachen
 
@@ -211,7 +254,8 @@ Der Einrichtungs-Assistent ist der Abschnitt „onboarding“ in `app.js`. Er l�
 - `OB_STEPS` hat 8 Schritte: `lang`, `check`, `programs`, `login`, `koreader`, `test`, `quick`, `autostart`.
 - Der Assistent zeichnet sich in das Overlay. Er zeichnet sich bei jedem neuen Status neu, damit Anmeldung und Jobs sich aktualisieren, während er offen ist.
 - Er öffnet sich einmal pro Laden der Seite, wenn `status.onboarding` nicht `done` ist. **Schließen** in Schritt 1 und **Fertig** in Schritt 8 rufen `done` auf. Der Server setzt dann `onboarding` auf `done`.
-- Der Sprach-Dialog und der Quick-Actions-Dialog kehren beim Schließen zum Assistenten zurück.
+- Der Sprach-Dialog, der Gerätenamen-Dialog und der Quick-Actions-Dialog kehren beim Schließen zum Assistenten zurück.
+- Schritt `login` zeigt das Status-Symbol, den Gerätenamen mit dem Knopf **Gerätenamen ändern** und den Text `app.qrMaking`, solange der Job `start` ohne Anmelde-Link läuft.
 - Schritt `test` ruft einmal `catalogs` auf. Für jeden Test kodiert die Funktion `hex` die Adresse und ruft `probe?u=<hex>` auf. Bei einem Zeichen über Code 126 liefert `hex` nichts, und die App zeigt ohne Anfrage den Code 000. Ein Code außer 000, der nicht mit 5 beginnt, zählt als Erfolg.
 
 ## Lebenszyklus mit KPM
@@ -230,8 +274,8 @@ qingshan/tailscale zeigt ebenfalls eine Web-Oberfläche (WAF). Eine WAF kann kei
 
 Dieses Paket löst das anders:
 
-- **Nur solange die App offen ist:** Den App-Server startet das Scriptlet, das du antippst. Das Scriptlet läuft ohnehin als root. Es braucht keinen Job im Systembereich und keinen dauerhaften Dienst. Der Wächter stoppt den Server, wenn du die App verlässt, spätestens nach 30 Minuten.
-- **Feste Aktionen:** Der Server kennt 16 Aktionen. Werte prüft er wie die Werte aus `settings.txt`. Es gibt keinen allgemeinen Befehlskanal.
+- **Nur solange die App offen ist:** Den App-Server startet das Scriptlet, das du antippst. Das Scriptlet läuft ohnehin als root. Es braucht keinen Job im Systembereich und keinen dauerhaften Dienst. Der Wächter stoppt den App-Server, wenn du die App verlässt, spätestens nach 30 Minuten. Die Tailscale-Verbindung (tailscaled) läuft dabei weiter. Nur die Knöpfe der App brauchen den App-Server.
+- **Feste Aktionen:** Der Server kennt 17 Aktionen. Werte prüft er wie die Werte aus `settings.txt`. Es gibt keinen allgemeinen Befehlskanal.
 - **Token und Prüfungen:** Zufälliger Port, zufälliger Token, nur `127.0.0.1`, Prüfung von `Host` und `Origin`, keine CORS-Kopfzeile.
 
 Die verbleibende Grenze steht in [security.md](security.md): Ein Programm, das auf dem Kindle läuft, kann `session.js` lesen, solange die App offen ist.

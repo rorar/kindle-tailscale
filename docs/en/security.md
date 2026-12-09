@@ -68,12 +68,13 @@ The app is a web page. A web page cannot start programs. For this reason, the pa
 - Its answers have no CORS header. For this reason, a web page from the internet cannot read an answer.
 - The server reads a parameter value only up to the first character that is not a letter, a digit, or one of `. _ , -`.
 
-**What it does:** It knows only a fixed list of 16 actions. Each other request gets 404.
+**What it does:** It knows only a fixed list of 17 actions. Each other request gets 404.
 
 | Action | Effect |
 | --- | --- |
 | `status` | Returns the state as JSON. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off` | Starts the same action as the matching scriptlet, as a background job. Only one job runs at a time. A second one gets 409. |
+| `cancel` | Ends the wait for Taildrop files. It acts only when the running job is `taildrop`. Then it creates the marker `taildrop.cancel` and stops the waiting `tailscale file get` with the PID from `taildrop.pid`. Other jobs change files and must finish, so `cancel` does not touch them. It returns the state as JSON. |
 | `koreader-proxy-on`, `koreader-proxy-off` | Enters the proxy in KOReader or puts the old values back, as a background job. |
 | `rollback` with v=version | Installs this Tailscale version, as a background job. The version must contain only digits and dots. If not, the answer is 400. |
 | `versions` | Returns the installed version, the kept versions, the recent versions from GitHub, and the last 5 lines of the update log. |
@@ -81,9 +82,11 @@ The app is a web page. A web page cannot start programs. For this reason, the pa
 | `probe` with u=address | Requests one address through the proxy and returns the HTTP status code. See below. |
 | `done` | Sets `onboarding` to `done`. |
 | `quick` with v=on, v=off, or a list | Sets `quick_actions` and shows or hides the quick actions. |
-| `set` with k=lang, k=ssh, or k=auto_update | Sets `lang`, `ssh`, or `auto_update`. Each other name gets 400. |
+| `set` with k=lang, k=ssh, k=auto_update, or k=hostname | Sets `lang`, `ssh`, `auto_update`, or `hostname`. Each other name gets 400. |
 
 The values go through the same check as the values from `settings.txt`. The server never runs a value from a request as a command. Thus the server is not a general command channel.
+
+**The device name:** `set` with k=hostname accepts only letters, digits, and "-". The name cannot start or end with "-" and can have at most 63 characters. Each other value gets 400 and the server saves nothing. The app checks the same rules before it sends the name. The package passes the name to `tailscale up` only as the value of `--hostname`.
 
 **The action `probe`:** The setup assistant uses it for the test of a book server.
 
@@ -143,7 +146,7 @@ By default, tailscaled sends diagnostic logs to Tailscale. With `no_logs=on`, yo
 ## Known limits
 
 - A person who holds the Kindle and uses the jailbreak can get to `/var/local/tailscale`. Protect the Kindle like each other device in your tailnet. Remove a lost device immediately in the Tailscale admin console.
-- While the app is open, each program on the Kindle that runs as root or as a different local user, for example as the user `framework`, can read `session.js`. The file has the permissions 644. With the token, such a program can start the actions of the app server, for example turn on the autostart or Tailscale SSH. With `probe`, it can let the Kindle request addresses in the tailnet and learn the status code. With `catalogs`, it can read the addresses of your OPDS catalogs. It cannot run other commands through the server. For this reason, install only programs that you trust.
+- While the app is open, each program on the Kindle that runs as root or as a different local user, for example as the user `framework`, can read `session.js`. The file has the permissions 644. With the token, such a program can start the actions of the app server, for example turn on the autostart or Tailscale SSH, or change the device name. With `probe`, it can let the Kindle request addresses in the tailnet and learn the status code. With `catalogs`, it can read the addresses of your OPDS catalogs. It cannot run other commands through the server. For this reason, install only programs that you trust.
 - The KOReader proxy runs the program `luajit` from the KOReader folder as root. This folder is in the USB storage. A person with USB access can replace this program. KOReader itself also runs from this folder.
 - In the mode `userspace`, only programs with a proxy setting go through Tailscale. Other programs use the normal Wi-Fi.
 

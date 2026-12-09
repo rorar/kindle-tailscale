@@ -13,21 +13,22 @@ To close the app, tap the close button in the title bar or go to the home screen
 
 | Element | What it shows or does |
 | --- | --- |
-| State with dot | A filled dot with "Connected": The Kindle is in the tailnet. An empty dot with "Off", "Starting …", "Login needed", "Waiting for approval", or "Stopping …": The Kindle is not in the tailnet. |
+| State with icon | A black circle with a check mark and "Connected": The Kindle is in the tailnet. All other icons mean: The Kindle is not in the tailnet. 3 dots: Tailscale starts, or an action runs. An exclamation mark: "Login needed" or "Waiting for approval". An X: "Off", or the app has no connection. |
 | Details below the state | "Address": Tailscale address, for example `100.64.0.1`. "Device": the name from `hostname`. "Mode" and "Proxy for KOReader": only when Tailscale runs. Also a note if the kernel is too old or the Tailscale programs are missing. |
-| QR code and link | Appears only when a login is necessary. Scan the QR code with your phone. Below it is the same link as text. |
+| QR code and link | Appears when a login is necessary. Scan the QR code with your phone. Below it is the same link as text. While **Connect** runs and no link is there yet, the card shows "The QR code is being made. This takes about 10 seconds …". |
 | **Connect** / **Disconnect** | Starts Tailscale and connects the Kindle to the tailnet, or stops Tailscale. The login stays saved when you disconnect. During an action, the button shows "Please wait …". |
 | Message box | During an action: the name of the action and the last 4 lines of its messages. After it: the result, for example "Files received." |
-| Taildrop, button **Receive** | Gets the files that you sent to the Kindle with Taildrop. Works only when the app shows "Connected". |
+| Taildrop, button **Receive** / **Cancel** | **Receive** waits up to 5 minutes for files that you send to the Kindle with Taildrop. During the wait, the button shows **Cancel**. **Cancel** ends the wait. **Receive** works only when the app shows "Connected" and the Kindle has no ACL tag. See "Taildrop" below. |
 | Tailscale programs, button **Versions** | Shows the installed Tailscale version and the automatic update, for example "1.106.4 · automatic update weekly". The button opens the versions dialog. See "Versions and updates" below. |
 | Proxy in KOReader, **Off** / **On** | Enters the proxy of Tailscale in KOReader, or puts the old values back. See "KOReader proxy" below. Without KOReader, the row shows "KOReader is not installed" and has no buttons. |
 | Autostart, **Off** / **On** | Turns the start when the Kindle starts on or off. **On** needs a second tap within 10 seconds. See "Autostart" below. |
 | Quick actions, button | Shows **Off**, **All**, or a number, for example "3 of 7". The button opens a dialog with one checkbox for each quick action. See "Quick actions" below. |
+| Device name, button | The button shows the name of the Kindle in your tailnet, for example "kindle". It opens the dialog "Device name". See "Device name" below. |
 | Tailscale SSH, **Off** / **On** | Sets `ssh`. If Tailscale runs, the app connects again, so that the setting takes effect. |
 | Language, button | Shows the flag and the name of the language in use. With the automatic language, it also shows "Kindle language". The button opens the language dialog. See "Language" below. |
-| Footer | The button **Setup assistant** and the version of the package, for example "kindle-tailscale 0.3.0". |
+| Footer | The button **Setup assistant** and the version of the package, for example "kindle-tailscale 0.4.0". |
 
-A button with a dashed border does not react. This occurs when an action still runs, when Tailscale is not connected (**Receive**), when the programs are missing (**Connect**), or when the kernel is too old (**Versions**). Only one action runs at a time. If you tap a second action during this time, the app shows "Another action is still running."
+A button with a dashed border does not react. This occurs when an action still runs, when Tailscale is not connected (**Receive**), when the Kindle has an ACL tag (**Receive**), when the programs are missing (**Connect**), or when the kernel is too old (**Versions**). Only one action runs at a time. If you tap a second action during this time, the app shows "Another action is still running."
 
 ## Setup assistant
 
@@ -49,7 +50,7 @@ You can skip each step.
 | 1. Language | The language in use with its flag | **Choose a language** opens the language dialog. |
 | 2. Check this Kindle | 3 checkboxes: "Kernel is new enough", "Tailscale programs are present", "KOReader is installed" | Nothing. The step is complete when the kernel is new enough. |
 | 3. Tailscale programs | The installed version or "Not installed" | **Update** downloads and checks the newest version. The button appears only when the programs are missing. |
-| 4. Log in | The state. When a login is necessary: a QR code and the link. | **Connect** starts Tailscale. The step is complete at "Connected". |
+| 4. Log in | The state with its icon and the "Device name". While Tailscale starts: "The QR code is being made. This takes about 10 seconds …". When a login is necessary: a QR code and the link. | **Change device name** opens the dialog "Device name". **Connect** starts Tailscale. The step is complete at "Connected". |
 | 5. KOReader | The checkbox "Proxy in KOReader" | **Enter proxy in KOReader**. See "KOReader proxy" below. |
 | 6. Test a book server (optional) | One button for each OPDS catalog in KOReader, a text field for an address, and the result | "Test" with an address of a catalog, or **Test this address** for the text field |
 | 7. Quick actions | The selection, for example **Off** | **Quick actions** opens the quick actions dialog. |
@@ -169,7 +170,7 @@ By default, the quick actions are off. Then the library shows only the entry **T
 | **Tailscale Start** | `start` | Starts Tailscale and connects the Kindle to the tailnet. Without a login, it shows a login link. | **Connect** | "Tailscale: Running" |
 | **Tailscale Stop** | `stop` | Stops Tailscale. The login stays saved. | **Disconnect** | "Tailscale stopped." |
 | **Tailscale Status** | `status` | Shows the state, Tailscale address, mode, proxy, version, and autostart. | State and details | "Tailscale: Running / Address: 100.64.0.1" |
-| **Tailscale Taildrop** | `taildrop` | Gets the files that you sent to the Kindle with Taildrop. | **Receive** | "Files received." |
+| **Tailscale Taildrop** | `taildrop` | Waits up to 5 minutes for files that you send to the Kindle with Taildrop. You cannot cancel the wait. | **Receive** | "Files received." |
 | **Tailscale Update** | `update` | Installs the newest Tailscale version, with the same check as the versions dialog. | "Update to" in the versions dialog | "Installed: 1.x.y" |
 | **Tailscale Autostart on** | `autostart-on` | Turns on the start when the Kindle starts. Does not ask for confirmation. | Autostart **On** | "Autostart is on." |
 | **Tailscale Autostart off** | `autostart-off` | Turns the autostart off again. | Autostart **Off** | "Autostart is off." |
@@ -196,7 +197,7 @@ If the list contains an unknown name, an empty element, or a space, the package 
 
 ## Language
 
-The app and the messages on the screen use the same language. Version 0.3.0 has the languages Deutsch and English.
+The app and the messages on the screen use the same language. Version 0.4.0 has the languages Deutsch and English.
 
 **Choose the language:**
 
@@ -216,6 +217,31 @@ With `lang=auto`, the package finds the language like this:
 4. If this file does not exist either, it uses English.
 
 If a language file has no text for a message, the app and the scripts show the English text. For how to add a language, see [development.md](development.md).
+
+## Device name
+
+The device name is the name of the Kindle in your tailnet. The default is `kindle`. The Tailscale admin console shows the name under *Machines*. MagicDNS uses it as the name of the Kindle in the tailnet.
+
+Give the Kindle its own name, for example kindle-anna. This helps when several people use one tailnet: By default, each Kindle is called "kindle". With its own name, each person finds their own Kindle in the list.
+
+**Rules for the name:**
+
+- only letters, digits, and "-"
+- "-" not as the first or last character
+- up to 63 characters
+
+Tailscale shows the name in small letters. If the name breaks a rule, the dialog shows a note below the text field and saves nothing.
+
+**Change the device name:**
+
+1. Open the app **Tailscale**.
+2. In the row "Device name", tap the button with the name.
+3. In the dialog "Device name", type the new name, for example kindle-anna.
+4. Tap **Save**.
+
+The app saves the name as `hostname` in `settings.txt`. If Tailscale runs, the app connects again, so that the new name takes effect. **Cancel** closes the dialog without a change. In step 4 of the setup assistant, **Change device name** opens the same dialog.
+
+A new name also changes the MagicDNS name of the Kindle. The Tailscale address, for example `100.64.0.1`, stays the same. For the effect on tailnet rules, see [tailnet-admins.md](tailnet-admins.md).
 
 ## KOReader proxy
 
@@ -254,13 +280,38 @@ If KOReader uses a different proxy, the row shows "KOReader uses another proxy".
 
 Through the proxy, addresses with `http://` work. It depends on the KOReader version if `https://` works through the proxy. The proxy of the package was tested with KOReader v2026.07.1, see [compatibility.md](compatibility.md).
 
+## Sign out of the tailnet
+
+The row **Sign out of the tailnet** removes the login of this Kindle. After that, a new login is needed, for example with the QR code.
+
+> **Caution:** The next login decides the owner. The person who logs in becomes the owner of the device. ACL tags are removed and must be given again if you want them. The device entry in the Tailscale admin console stays until you remove it there.
+
+1. In the app, in the row "Sign out of the tailnet", tap **Sign out**.
+2. Read the dialog "Sign out this Kindle?".
+3. Tap **Sign out** to go on, or **Cancel**.
+4. After that, tap **Connect** to log in again.
+
+How to remove an ACL tag: Tailscale removes the last tag of a device only with a new login. Sign the Kindle out here, then log in again with your account.
+
+## Key expiry
+
+A Kindle without an ACL tag belongs to a user. Its login expires after a time (180 days by default in Tailscale). After that, a new login is needed. Devices with a tag have no key expiry.
+
+If the Kindle has no tag, the app shows a dashed note with the expiry date above the big button. The setup assistant shows it in step 4.
+
+1. Open the Tailscale admin console and go to *Machines*.
+2. Open the entry of your Kindle.
+3. Choose **Disable key expiry**.
+
+After that, the note in the app disappears.
+
 ## Settings
 
-The settings are in the file `kindle-tailscale/settings.txt` in the USB storage. The app sets 5 of them: `lang`, `ssh`, `quick_actions`, `auto_update`, and `onboarding`. Edit the others on a computer with a text editor. Each line has the form `name=value`. Lines that start with `#` are comments. Changes in the file take effect at the next connect.
+The settings are in the file `kindle-tailscale/settings.txt` in the USB storage. The app sets 6 of them: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, and `hostname`. Edit the others on a computer with a text editor. Each line has the form `name=value`. Lines that start with `#` are comments. Changes in the file take effect at the next connect.
 
 | Name | Meaning | Default | Permitted values |
 | --- | --- | --- | --- |
-| `hostname` | Name of the Kindle in the tailnet | `kindle` | Letters, digits, `-` |
+| `hostname` | Name of the Kindle in the tailnet. Dialog in the app, see "Device name" above. | `kindle` | Letters, digits, `-`. No `-` at the start or end. Up to 63 characters. |
 | `mode` | Network mode. `userspace` runs on each Kindle. `tun` needs TUN in the kernel. Without it, `tun` falls back to `userspace`. | `userspace` | `userspace`, `tun` |
 | `proxy` | Address of the local proxy. SOCKS5 and HTTP share the port. | `127.0.0.1:1055` | `127.0.0.1:<port>` |
 | `ssh` | Tailscale SSH: devices in the tailnet can open a root shell on the Kindle if your tailnet rules permit it. Switch in the app. | `off` | `on`, `off` |
@@ -278,14 +329,40 @@ The package does not use an invalid value. It uses the default and writes a line
 
 With Taildrop, you send files from other devices in the tailnet to the Kindle.
 
-1. On the phone or computer, send the file to the Kindle with Taildrop.
-2. On the Kindle, open the app **Tailscale**.
-3. In the row "Taildrop", tap **Receive**.
-4. The file is then in the folder from `taildrop_dir`. The library updates after a short time.
+> **Caution:** Taildrop does not work on a Kindle with an ACL tag. See "Taildrop and ACL tags" below.
 
-With quick actions, you can do this without the app: Tap **Tailscale Taildrop**.
+1. On the Kindle, open the app **Tailscale**.
+2. In the row "Taildrop", tap **Receive**. The row shows "Waiting for files. Send them now from your other device."
+3. On the phone or computer, send the file to the Kindle with Taildrop.
+4. Wait until the message box shows "Files received. The library updates in a moment."
 
-If a file with the same name already exists, the new file gets a changed name.
+The file is then in the folder from `taildrop_dir`. Files that you sent before you tapped **Receive** also arrive. If a file with the same name already exists, the new file gets a changed name.
+
+The app waits up to 5 minutes. If no file arrives in this time, the message box shows "No files waiting." To end the wait earlier, tap **Cancel** in the row "Taildrop". The message box then shows "Waiting for files was cancelled."
+
+With quick actions, you can do this without the app: Tap **Tailscale Taildrop**. It also waits up to 5 minutes, but you cannot cancel it.
+
+### Taildrop and ACL tags
+
+Tailscale sends files only between devices of the same user. A device with an ACL tag, for example `tag:kindle`, belongs to no user. For this reason, Taildrop does not work on a Kindle with a tag. On a Kindle Paperwhite 4 with the tag `tag:kindle`, `tailscale file cp` from a computer failed with "cannot send files: peer is owned by a different user".
+
+With a tag, the row "Taildrop" shows "Not possible: this Kindle has an ACL tag. Tailscale sends files only between devices of one user." The button **Receive** does not react. **Tailscale Taildrop** shows "Taildrop does not work on a Kindle with an ACL tag."
+
+You have to choose:
+
+- **With a tag:** The tailnet rules limit what the Kindle can reach, for example only your book server. Taildrop does not work. [tailnet-admins.md](tailnet-admins.md) recommends this.
+- **Without a tag:** Taildrop works. The Kindle belongs to your user and gets your rights in the tailnet. It can reach each device that you can reach.
+
+**Remove the tag:** Log in the Kindle again as your user. The Kindle then joins the tailnet as a new device without a tag.
+
+> **Caution:** Step 3 deletes the login and the update log of the Kindle. Do not save an auth key with a tag as `kindle-tailscale/auth.key` before step 4. If you do, the Kindle gets the tag again.
+
+1. In the app, tap **Disconnect**.
+2. In the Tailscale admin console, remove the Kindle under *Machines*.
+3. Over SSH, delete the folder `/var/local/tailscale`.
+4. In the app, tap **Connect**.
+5. Scan the QR code with your phone.
+6. Log in to Tailscale with your user.
 
 ## Autostart
 

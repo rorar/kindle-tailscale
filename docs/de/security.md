@@ -68,12 +68,13 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 - Seine Antworten haben keine CORS-Kopfzeile. Eine Web-Seite aus dem Internet kann eine Antwort deshalb nicht lesen.
 - Der Server liest einen Parameterwert nur bis zum ersten Zeichen, das kein Buchstabe, keine Ziffer und keines von `. _ , -` ist.
 
-**Was er tut:** Er kennt nur eine feste Liste von 16 Aktionen. Jede andere Anfrage bekommt 404.
+**Was er tut:** Er kennt nur eine feste Liste von 17 Aktionen. Jede andere Anfrage bekommt 404.
 
 | Aktion | Wirkung |
 | --- | --- |
 | `status` | Liefert den Zustand als JSON. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off` | Startet dieselbe Aktion wie das passende Scriptlet, als Hintergrund-Job. Es läuft immer nur ein Job. Ein zweiter bekommt 409. |
+| `cancel` | Beendet das Warten auf Taildrop-Dateien. Sie wirkt nur, wenn der laufende Job `taildrop` ist. Dann legt sie die Markierung `taildrop.cancel` an und beendet das wartende `tailscale file get` mit der PID aus `taildrop.pid`. Andere Jobs ändern Dateien und müssen fertig werden, darum lässt `cancel` sie in Ruhe. Sie liefert den Zustand als JSON. |
 | `koreader-proxy-on`, `koreader-proxy-off` | Trägt den Proxy in KOReader ein oder spielt die alten Werte zurück, als Hintergrund-Job. |
 | `rollback` mit v=Version | Installiert diese Tailscale-Version, als Hintergrund-Job. Die Version darf nur Ziffern und Punkte enthalten. Sonst lautet die Antwort 400. |
 | `versions` | Liefert die installierte Version, die gespeicherten Versionen, die neueren Versionen von GitHub und die letzten 5 Zeilen des Update-Logs. |
@@ -81,9 +82,11 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 | `probe` mit u=Adresse | Ruft eine Adresse über den Proxy auf und liefert den HTTP-Statuscode. Siehe unten. |
 | `done` | Setzt `onboarding` auf `done`. |
 | `quick` mit v=on, v=off oder einer Liste | Setzt `quick_actions` und blendet die Quick Actions ein oder aus. |
-| `set` mit k=lang, k=ssh oder k=auto_update | Setzt `lang`, `ssh` oder `auto_update`. Jeder andere Name bekommt 400. |
+| `set` mit k=lang, k=ssh, k=auto_update oder k=hostname | Setzt `lang`, `ssh`, `auto_update` oder `hostname`. Jeder andere Name bekommt 400. |
 
 Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein Wert aus einer Anfrage wird als Befehl ausgeführt. Der Server ist also kein allgemeiner Befehlskanal.
+
+**Der Gerätename:** `set` mit k=hostname nimmt nur Buchstaben, Ziffern und „-“ an. Der Name darf nicht mit „-“ beginnen oder enden und höchstens 63 Zeichen haben. Jeder andere Wert bekommt 400, und der Server speichert nichts. Die App prüft dieselben Regeln, bevor sie den Namen schickt. Das Paket gibt den Namen nur als Wert von `--hostname` an `tailscale up` weiter.
 
 **Die Aktion `probe`:** Der Einrichtungs-Assistent nutzt sie für den Test eines Bücher-Servers.
 
@@ -143,7 +146,7 @@ tailscaled schickt standardmäßig Diagnose-Logs an Tailscale. Mit `no_logs=on` 
 ## Bekannte Grenzen
 
 - Wer den Kindle in der Hand hat und den Jailbreak nutzt, kommt an `/var/local/tailscale`. Schütze den Kindle wie jedes andere Gerät in deinem Tailnet. Entferne ein verlorenes Gerät sofort in der Tailscale-Verwaltung.
-- Solange die App offen ist, kann jedes Programm auf dem Kindle `session.js` lesen, das als root oder als anderer lokaler Benutzer läuft, etwa als Benutzer `framework`. Die Datei hat die Rechte 644. Mit dem Token kann ein solches Programm die Aktionen des App-Servers auslösen, zum Beispiel den Autostart oder Tailscale-SSH einschalten. Mit `probe` kann es den Kindle Adressen im Tailnet aufrufen lassen und den Statuscode erfahren. Mit `catalogs` kann es die Adressen deiner OPDS-Kataloge lesen. Andere Befehle kann es darüber nicht ausführen. Installiere darum nur Programme, denen du vertraust.
+- Solange die App offen ist, kann jedes Programm auf dem Kindle `session.js` lesen, das als root oder als anderer lokaler Benutzer läuft, etwa als Benutzer `framework`. Die Datei hat die Rechte 644. Mit dem Token kann ein solches Programm die Aktionen des App-Servers auslösen, zum Beispiel den Autostart oder Tailscale-SSH einschalten oder den Gerätenamen ändern. Mit `probe` kann es den Kindle Adressen im Tailnet aufrufen lassen und den Statuscode erfahren. Mit `catalogs` kann es die Adressen deiner OPDS-Kataloge lesen. Andere Befehle kann es darüber nicht ausführen. Installiere darum nur Programme, denen du vertraust.
 - Der KOReader-Proxy führt das Programm `luajit` aus dem KOReader-Ordner als root aus. Dieser Ordner liegt im USB-Speicher. Wer USB-Zugang hat, kann dieses Programm ersetzen. KOReader selbst läuft ebenfalls aus diesem Ordner.
 - Im Modus `userspace` gehen nur Programme mit Proxy-Einstellung über Tailscale. Andere Programme nutzen das normale WLAN.
 

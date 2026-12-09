@@ -8,12 +8,13 @@ This project is not made by Tailscale Inc. or by Amazon. The package downloads t
 
 ## Features
 
-- **App "Tailscale":** one single entry in the library, the state at a glance, and one button to connect and disconnect
+- **App "Tailscale":** one single entry in the library, the state at a glance with a status icon, and one button to connect and disconnect
 - **Setup assistant:** 8 steps from the language to the autostart, with login, KOReader proxy, and a test of your book server through Tailscale
 - **Login with a QR code:** scan it with your phone, or use an auth key file
+- **Device name:** give the Kindle its own name in your tailnet, for example kindle-anna, in the app and in the setup assistant
 - **Quick actions** if you want them: up to 7 single entries in the library, each one selectable in the app
 - **Proxy for KOReader** on `127.0.0.1:1055`, SOCKS5 and HTTP. The app enters it in KOReader, with backup and undo.
-- **Taildrop:** send files from your phone to the Kindle
+- **Taildrop:** send files from your phone to the Kindle. The app waits up to 5 minutes, and you can cancel the wait. Not possible on a Kindle with an ACL tag.
 - **Update** of the Tailscale programs, with checksum, also offline
 - **Automatic update** once a week, with a check: if the new version does not work, the old one comes back. Go back to one of 2 kept versions, or download an older one.
 - **Languages:** German and English, automatically like the Kindle. A new language is one file and a flag image.
