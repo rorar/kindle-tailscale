@@ -14,7 +14,7 @@ DIR=$REPO/package/i18n
 FAIL=0
 fail() { echo "FAIL $1"; FAIL=$((FAIL + 1)); }
 
-keys() { sed -n 's/^\([A-Za-z0-9_.]*\)=.*/\1/p' "$1" | sort; }
+keys() { sed -n 's/^\([A-Za-z0-9_.-]*\)=.*/\1/p' "$1" | sort; }
 text() { sed -n "s/^$2=//p" "$1" | head -n 1; }
 holders() { printf '%s' "$1" | grep -o '{[0-9]}' | sort | tr -d '\n'; }
 

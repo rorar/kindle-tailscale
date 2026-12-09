@@ -30,8 +30,10 @@ no_logs=off
 # example en or de. Default: auto
 lang=auto
 
-# Quick actions: show the single Tailscale entries (Start, Stop, Status ...)
-# in the library next to the app "Tailscale". on or off. Default: off
+# Quick actions: single Tailscale entries in the library next to the app
+# "Tailscale". on (all), off (none), or a comma list of these names:
+# start, stop, status, taildrop, update, autostart-on, autostart-off.
+# Example: quick_actions=start,stop. Default: off
 quick_actions=off
 
 # Extra flags for "tailscale up", on one line. Example: --accept-routes

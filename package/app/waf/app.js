@@ -12,7 +12,6 @@
 
     // Texts come from the language files in package/i18n (see i18n.js).
     var I18N = window.KTS_I18N || { en: {} };
-    var langOverlayOpen = false;
 
     function $(id) { return document.getElementById(id); }
 
@@ -179,11 +178,7 @@
 
         setText("l-quick", t("quick"));
         setText("s-quick", t("quickSub"));
-        segmented("c-quick", s.quick_actions ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
-            note = t("quickNote");
-            noteUntil = new Date().getTime() + 120000;
-            api("quick?v=" + v, took);
-        });
+        renderQuickButton();
 
         setText("l-ssh", t("ssh"));
         setText("s-ssh", t("sshSub"));
@@ -225,6 +220,71 @@
         }
     }
 
+    // ---------------------------------------------------------- quick actions
+
+    var QUICK = ["start", "stop", "status", "taildrop", "update", "autostart-on", "autostart-off"];
+
+    function quickList() {
+        var v = status && status.quick_actions ? status.quick_actions : "";
+        return v ? v.split(",") : [];
+    }
+
+    function renderQuickButton() {
+        var n = quickList().length;
+        var label = n === 0 ? t("off") : (n === QUICK.length ? t("quickAll") : t("quickSome").replace("{1}", n));
+        var cell = $("c-quick");
+        if (cell.getAttribute("data-v") !== label) {
+            cell.setAttribute("data-v", label);
+            cell.innerHTML = '<button type="button" id="b-quick" class="small">' + label + "</button>";
+            bindPress($("b-quick"), openQuickDialog);
+        }
+    }
+
+    function openQuickDialog() {
+        var chosen = {}, list = quickList(), i;
+        for (i = 0; i < list.length; i++) { chosen[list[i]] = true; }
+        var ov = $("overlay");
+
+        function draw() {
+            var html = '<div class="dialog"><div class="dtitle">' + t("quickTitle") + "</div>" +
+                '<div class="dhint">' + t("quickSub") + "</div>";
+            for (var j = 0; j < QUICK.length; j++) {
+                html += '<button type="button" class="lrow check' + (chosen[QUICK[j]] ? " sel" : "") +
+                    '" data-v="' + QUICK[j] + '"><span class="box' + (chosen[QUICK[j]] ? " on" : "") + '"></span><span class="lname">' + t("qa." + QUICK[j]) + "</span></button>";
+            }
+            html += '<table class="dbuttons"><tr><td><button type="button" class="lrow cancel" data-v="#cancel">' +
+                t("cancel") + '</button></td><td><button type="button" class="lrow ok" data-v="#ok">' +
+                t("save") + "</button></td></tr></table></div>";
+            ov.innerHTML = html;
+            var rows = ov.getElementsByTagName("button");
+            for (var k = 0; k < rows.length; k++) {
+                bindPress(rows[k], (function (v) {
+                    return function () {
+                        if (v === "#cancel") { closeOverlay(); return; }
+                        if (v === "#ok") {
+                            var pick = [];
+                            for (var q = 0; q < QUICK.length; q++) { if (chosen[QUICK[q]]) { pick.push(QUICK[q]); } }
+                            closeOverlay();
+                            note = t("quickNote");
+                            noteUntil = new Date().getTime() + 120000;
+                            api("quick?v=" + (pick.length ? pick.join(",") : "off"), took);
+                            return;
+                        }
+                        chosen[v] = !chosen[v];
+                        draw();
+                    };
+                }(rows[k].getAttribute("data-v"))));
+            }
+        }
+        draw();
+        show("overlay", true);
+    }
+
+    function closeOverlay() {
+        show("overlay", false);
+        setTimeout(function () { $("overlay").innerHTML = ""; }, 300);
+    }
+
     function openLangDialog() {
         var codes = [], c, html, i;
         for (c in I18N) { if (I18N.hasOwnProperty(c)) { codes.push(c); } }
@@ -244,22 +304,15 @@
         var ov = $("overlay");
         ov.innerHTML = html;
         show("overlay", true);
-        langOverlayOpen = true;
         var rows = ov.getElementsByTagName("button");
         for (i = 0; i < rows.length; i++) {
             bindPress(rows[i], (function (v) {
                 return function () {
-                    closeLangDialog();
+                    closeOverlay();
                     if (v) { api("set?k=lang&v=" + v, took); }
                 };
             }(rows[i].getAttribute("data-v"))));
         }
-    }
-
-    function closeLangDialog() {
-        langOverlayOpen = false;
-        show("overlay", false);
-        setTimeout(function () { $("overlay").innerHTML = ""; }, 300);
     }
 
     function took(data) {

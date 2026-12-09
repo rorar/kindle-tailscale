@@ -52,7 +52,7 @@ QUERY=""
 case "$TARGET" in *\?*) QUERY=${TARGET#*\?} ;; esac
 
 param() {
-    printf '&%s' "$QUERY" | sed -n "s/.*&$1=\([A-Za-z0-9._-]*\).*/\1/p" | head -n 1
+    printf '&%s' "$QUERY" | sed -n "s/.*&$1=\([A-Za-z0-9._,-]*\).*/\1/p" | head -n 1
 }
 
 [ -n "${KTS_TOKEN:-}" ] && [ "$(param t)" = "$KTS_TOKEN" ] || fail "403 Forbidden" "token"
@@ -106,7 +106,7 @@ status_json() {
         "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
         "$(json_str "$(cat "$RUN_DIR/mode" 2>/dev/null)")" "$(json_str "$(get proxy)")" \
         "$(json_str "$_tsver")" "$_auto" \
-        "$([ "$(get quick_actions)" = on ] && echo true || echo false)" \
+        "$(json_str "$(quick_selected | tr '\n' ',' | sed 's/,$//')")" \
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \
         "$(json_str "$(lang)")" "$(json_str "$(get lang)")" "$(json_str "$(system_lang)")" "$(json_str "$_url")" \
         "$(json_str "$_job")" "$_job_running" "$(json_str "$_out")"

@@ -192,7 +192,18 @@ valid_setting() {
                 *) return 1 ;;
             esac ;;
         quick_actions)
-            case "$2" in on|off) ;; *) return 1 ;; esac ;;
+            # on, off, or a comma list of quick action names
+            case "$2" in
+                on|off) ;;
+                ""|,*|*,|*,,*|*[!a-z,-]*) return 1 ;;
+                *)
+                    _rest=$2,
+                    while [ -n "$_rest" ]; do
+                        _one=${_rest%%,*}
+                        _rest=${_rest#*,}
+                        is_quick_action "$_one" || return 1
+                    done ;;
+            esac ;;
         *) return 1 ;;
     esac
     return 0
@@ -618,22 +629,40 @@ rescan_library() {
     sys lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true
 }
 
+# The quick actions: one scriptlet each, package/scriptlets/kts-<name>.sh.
+QUICK_ACTIONS="start stop status taildrop update autostart-on autostart-off"
+
+is_quick_action() {
+    for _q in $QUICK_ACTIONS; do
+        [ "$_q" = "$1" ] && return 0
+    done
+    return 1
+}
+
+# quick_selected prints the quick actions that are switched on, one per line.
+quick_selected() {
+    _v=$(get quick_actions)
+    case "$_v" in
+        on) for _q in $QUICK_ACTIONS; do echo "$_q"; done ;;
+        off) ;;
+        *) echo "$_v" | tr ',' '\n' ;;
+    esac
+}
+
 # install_scriptlets puts the app entry "Tailscale" into documents/. The
 # single actions ("quick actions") follow the setting quick_actions.
 install_scriptlets() {
     mkdir -p "$DOCS_DIR"
     cp -f "$PKG_DIR/scriptlets/kts-app.sh" "$DOCS_DIR/" 2>/dev/null
-    _quick=$(get quick_actions)
-    for _s in "$PKG_DIR"/scriptlets/kts-*.sh; do
-        [ -f "$_s" ] || continue
-        _name=${_s##*/}
-        [ "$_name" = kts-app.sh ] && continue
-        if [ "$_quick" = on ]; then
-            cp -f "$_s" "$DOCS_DIR/" 2>/dev/null
-        else
-            rm -f "$DOCS_DIR/$_name"
-            rm -rf "$DOCS_DIR/$_name.sdr"
-        fi
+    _sel=" $(quick_selected | tr '\n' ' ') "
+    for _q in $QUICK_ACTIONS; do
+        _name=kts-$_q.sh
+        case "$_sel" in
+            *" $_q "*) cp -f "$PKG_DIR/scriptlets/$_name" "$DOCS_DIR/" 2>/dev/null ;;
+            *)
+                rm -f "$DOCS_DIR/$_name"
+                rm -rf "$DOCS_DIR/$_name.sdr" ;;
+        esac
     done
 }
 

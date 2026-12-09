@@ -360,6 +360,13 @@ check "quick-on adds the 7 single entries" '[ "$(ls "$R/mnt/us/documents" | grep
 check "quick-on is stored in the settings" 'grep -q "^quick_actions=on" "$R/mnt/us/kindle-tailscale/settings.txt"'
 mkdir -p "$R/mnt/us/documents/kts-start.sh.sdr"
 sh "$PKG_DIR/launch.sh" quick-off >"$R/out" 2>&1
+sh "$PKG_DIR/launch.sh" quick start,status >/dev/null 2>&1
+check "quick with a list adds only those entries" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-.*\.sh$" | tr "\n" " ")" = "kts-app.sh kts-start.sh kts-status.sh " ]'
+check "quick list is stored in the settings" 'grep -q "^quick_actions=start,status" "$R/mnt/us/kindle-tailscale/settings.txt"'
+for bad in "start,,stop" ",start" "start;reboot" "reboot" ""; do
+    check "quick list '$bad' is rejected" "! lib valid_setting quick_actions '$bad'"
+done
+sh "$PKG_DIR/launch.sh" quick-off >"$R/out" 2>&1
 check "quick-off keeps only the app entry" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-")" = kts-app.sh ]'
 sh "$PKG_DIR/install.sh" upgrade >/dev/null 2>&1
 check "an upgrade keeps quick actions hidden" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-")" = kts-app.sh ]'
@@ -379,7 +386,7 @@ req() {
 code() { req "$@" | head -n 1 | cut -d" " -f2; }
 check "status with token answers 200" '[ "$(code "/api/status?t=$KTS_TOKEN")" = 200 ]'
 req "/api/status?t=$KTS_TOKEN" | tail -n 1 >"$R/status.json"
-check "status is JSON with the fields of the app" 'grep -q "^{\"ok\":true,\"package\":" "$R/status.json" && grep -q "\"quick_actions\":false" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
+check "status is JSON with the fields of the app" 'grep -q "^{\"ok\":true,\"package\":" "$R/status.json" && grep -q "\"quick_actions\":\"\"" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
 if command -v python3 >/dev/null 2>&1; then
     check "status parses as JSON" 'python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$R/status.json"'
 fi
@@ -396,6 +403,8 @@ check "set lang=de works" '[ "$(code "/api/set?k=lang&v=de&t=$KTS_TOKEN")" = 200
 check "set of another key is refused" '[ "$(code "/api/set?k=hostname&v=x&t=$KTS_TOKEN")" = 400 ]'
 check "set of an invalid value is refused" '[ "$(code "/api/set?k=ssh&v=maybe&t=$KTS_TOKEN")" = 400 ]'
 check "quick on via the app adds the entries" '[ "$(code "/api/quick?v=on&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-start.sh" ]'
+check "quick list via the app" '[ "$(code "/api/quick?v=stop,update&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-stop.sh" ] && [ ! -e "$R/mnt/us/documents/kts-start.sh" ]'
+check "quick with a bad list is refused" '[ "$(code "/api/quick?v=stop,reboot&t=$KTS_TOKEN")" = 400 ]'
 sleep 30 &
 echo $! >"$R/tmp/kindle-tailscale/job.pid"
 check "a second action while one runs answers 409" '[ "$(code "/api/stop?t=$KTS_TOKEN")" = 409 ]'
@@ -414,10 +423,19 @@ SESSION=$R/var/local/mesquite/kindle-tailscale/session.js
 check "app writes a session with port and 32-digit token" 'grep -Eq "\"port\": 4[0-9]{4}, \"token\": \"[0-9a-f]{32}\"" "$SESSION"'
 check "app server listens on 127.0.0.1 only" 'grep -q "tcpsvd -c 4 -E 127.0.0.1 " "$STUB/calls"'
 check "app asks the Kindle to open the app" 'grep -q "lipc-set-prop com.lab126.appmgrd start app://io.github.rorar.kindletailscale" "$STUB/calls"'
+OLD_PID=$(cat "$R/tmp/kindle-tailscale/app-server.pid")
+OLD_PORT=$(sed -n 's/.*"port": \([0-9]*\).*/\1/p' "$SESSION")
 echo com.lab126.booklet.home >"$STUB/active_app"
-KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch >/dev/null 2>&1
+KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
 check "leaving the app removes the session" '[ ! -e "$SESSION" ]'
-check "leaving the app stops the server" '! kill -0 "$(cat "$R/tmp/kindle-tailscale/app-server.pid" 2>/dev/null || echo 999999)" 2>/dev/null'
+check "leaving the app stops the server" '! kill -0 "$OLD_PID" 2>/dev/null'
+echo io.github.rorar.kindletailscale >"$STUB/active_app"
+sh "$PKG_DIR/launch.sh" app >/dev/null 2>&1
+NEW_PID=$(cat "$R/tmp/kindle-tailscale/app-server.pid")
+echo com.lab126.booklet.home >"$STUB/active_app"
+KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
+check "an old watcher leaves a newer session alone" '[ -f "$SESSION" ] && kill -0 "$NEW_PID" 2>/dev/null'
+kill "$NEW_PID" 2>/dev/null
 
 # ---------------------------------------------------------------- end
 

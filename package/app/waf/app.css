@@ -47,3 +47,11 @@ button.lrow { display: block; width: 100%; height: 110px; margin: 0 0 12px 0; te
               padding: 0 24px; font-size: 36px; }
 button.lrow.sel { border-width: 8px; font-weight: bold; }
 button.lrow.cancel { text-align: center; }
+.dhint { font-size: 26px; margin-bottom: 14px; }
+button.lrow.check { height: 96px; margin-bottom: 8px; }
+.box { display: inline-block; width: 52px; height: 52px; border: 4px solid #000; margin-right: 22px;
+       vertical-align: middle; }
+.box.on { background: #000; box-shadow: inset 0 0 0 8px #fff; }
+table.dbuttons { width: 100%; border-collapse: separate; border-spacing: 12px 0; margin-top: 8px; }
+table.dbuttons td { width: 50%; }
+button.lrow.ok { background: #000; color: #fff; font-weight: bold; text-align: center; }

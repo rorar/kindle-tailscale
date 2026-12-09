@@ -413,7 +413,7 @@ do_app() {
     _port=$((40000 + 0x$(random_hex 2) % 10000))
     _autotest=""
     case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update|b-lang) _autotest=$KTS_AUTOTEST ;;
+        main|b-taildrop|b-update|b-lang|b-quick) _autotest=$KTS_AUTOTEST ;;
     esac
     printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s"};\n' \
         "$_port" "$_token" "$_autotest" >"$APP_SESSION"
@@ -435,7 +435,7 @@ do_app() {
     sys lipc-set-prop com.lab126.appmgrd start "app://$WAF_ID" >/dev/null 2>&1
     log "app: open on port $_port"
 
-    sys setsid sh "$PKG_DIR/launch.sh" app-watch </dev/null >/dev/null 2>&1 &
+    sys setsid sh "$PKG_DIR/launch.sh" app-watch "$(cat "$APP_SERVER_PID")" "$_port" </dev/null >/dev/null 2>&1 &
 
     # Stay until the app is in front. The scriptlet launcher returns to the
     # home screen as soon as this script ends.
@@ -447,9 +447,13 @@ do_app() {
     return 0
 }
 
-# do_app_watch stops the app server when the app leaves the screen, and
-# after APP_MAX_SECONDS at the latest.
+# do_app_watch SERVER_PID PORT stops the app server of one session when the
+# app leaves the screen, and after APP_MAX_SECONDS at the latest. It touches
+# only its own session, so a new session that starts in the same second
+# stays alive.
 do_app_watch() {
+    _srv=${1:-}
+    _port=${2:-}
     _n=0
     while [ "$_n" -lt "${KTS_WATCH_WAIT:-20}" ] && [ "$(active_app)" != "$WAF_ID" ]; do
         sleep 1
@@ -459,16 +463,22 @@ do_app_watch() {
     while [ "$_t" -lt "$APP_MAX_SECONDS" ] && [ "$(active_app)" = "$WAF_ID" ]; do
         sleep 2
         _t=$((_t + 2))
+        # A newer session replaced this one: leave it alone.
+        grep -q "\"port\": $_port," "$APP_SESSION" 2>/dev/null || break
     done
-    stop_app_server
-    log "app: closed after ${_t}s"
+    [ -n "$_srv" ] && kill "$_srv" 2>/dev/null
+    if grep -q "\"port\": $_port," "$APP_SESSION" 2>/dev/null; then
+        rm -f "$APP_SESSION"
+        [ "$(cat "$APP_SERVER_PID" 2>/dev/null)" = "$_srv" ] && rm -f "$APP_SERVER_PID"
+    fi
+    log "app: session on port $_port closed after ${_t}s"
 }
 
 do_quick() {
     set_setting quick_actions "$1" || return 1
     install_scriptlets
     rescan_library
-    if [ "$1" = on ]; then
+    if [ -n "$(quick_selected)" ]; then
         msg quick_actions_are_in_the
     else
         msg quick_actions_are_hidden
@@ -477,9 +487,10 @@ do_quick() {
 
 case "${1:-}" in
     app) do_app ;;
-    app-watch) do_app_watch ;;
+    app-watch) do_app_watch "${2:-}" "${3:-}" ;;
     quick-on) do_quick on ;;
     quick-off) do_quick off ;;
+    quick) do_quick "${2:-}" ;;
     start) do_start ;;
     stop) do_stop ;;
     status) do_status ;;
@@ -489,6 +500,6 @@ case "${1:-}" in
     autostart-off) do_autostart_off ;;
     autostart-run) do_autostart_run ;;
     *)
-        echo "usage: launch.sh app|start|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off"
+        echo "usage: launch.sh app|start|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST"
         exit 2 ;;
 esac
