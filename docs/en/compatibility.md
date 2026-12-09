@@ -50,7 +50,7 @@ Output of uname -r:
 Output of ls -l /dev/net/tun:
 Package version:
 Tailscale version:
-Mode (Tailscale Status):
+Mode (app Tailscale, row Mode):
 Works: yes / no
 If no, message on the screen:
 ```

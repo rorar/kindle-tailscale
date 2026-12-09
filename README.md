@@ -2,19 +2,20 @@
 
 [English](README.en.md)
 
-kindle-tailscale verbindet einen Kindle mit Jailbreak mit deinem [Tailscale](https://tailscale.com)-Netz. Danach erreicht KOReader deine Bücher-Server über eine feste, verschlüsselte Verbindung, zu Hause und unterwegs. Das Paket installierst du mit KPM, dem Paketmanager moderner Kindle-Jailbreaks. Du bedienst es über Einträge in der Bibliothek.
+kindle-tailscale verbindet einen Kindle mit Jailbreak mit deinem [Tailscale](https://tailscale.com)-Netz. Danach erreicht KOReader deine Bücher-Server über eine feste, verschlüsselte Verbindung, zu Hause und unterwegs. Das Paket installierst du mit KPM, dem Paketmanager moderner Kindle-Jailbreaks. Du bedienst es über die App „Tailscale“ in der Bibliothek.
 
 Dieses Projekt stammt nicht von Tailscale Inc. und nicht von Amazon. Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie.
 
 ## Funktionen
 
-- **Start, Stop, Status** als Einträge in der Bibliothek
-- **Anmeldung** per Link am Bildschirm oder per Auth-Key-Datei
+- **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick und ein Knopf zum Verbinden und Trennen
+- **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
+- **Quick Actions** auf Wunsch: 7 einzelne Einträge in der Bibliothek, mit einem Schalter in der App
 - **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP
 - **Taildrop:** Dateien vom Handy an den Kindle schicken
 - **Update** der Tailscale-Programme, mit Prüfsumme, auch offline
-- **Autostart** auf Wunsch, mit Notschalter
-- **Kein Hintergrund-Dienst** mit root-Rechten, keine Änderung am Systembereich ohne deine Zustimmung
+- **Autostart** auf Wunsch, mit Bestätigung und Notschalter
+- **Kein dauerhafter Dienst** mit root-Rechten: Der App-Server läuft nur, solange die App offen ist. Keine Änderung am Systembereich ohne deine Zustimmung
 - Geräteschlüssel **außerhalb des USB-Speichers**
 
 ## Kompatibilität in Kürze
@@ -36,4 +37,4 @@ Getestet auf dem Kindle Paperwhite 4. Erwartet auf allen Kindles der Plattform `
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE). Teile der Startlogik stammen aus [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT).
+MIT, siehe [LICENSE](LICENSE). Teile der Startlogik stammen aus [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT). Der QR-Code-Generator `package/app/waf/qrcode.js` stammt von Kazuhiko Arase (MIT).

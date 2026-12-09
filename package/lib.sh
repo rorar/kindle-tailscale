@@ -132,6 +132,10 @@ valid_setting() {
             case "$2" in *[!A-Za-z0-9._/-]*|*..*) return 1 ;; esac ;;
         extra_up_args)
             case "$2" in *[!A-Za-z0-9=._,:/\ -]*) return 1 ;; esac ;;
+        lang)
+            case "$2" in en|de) ;; *) return 1 ;; esac ;;
+        quick_actions)
+            case "$2" in on|off) ;; *) return 1 ;; esac ;;
         *) return 1 ;;
     esac
     return 0
@@ -139,7 +143,7 @@ valid_setting() {
 
 # Defaults of all settings. settings.default in the package uses the same
 # values.
-DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off extra_up_args="
+DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=en quick_actions=off extra_up_args="
 
 default_of() {
     for _pair in $DEFAULTS; do
@@ -172,6 +176,33 @@ check_settings() {
             say "Setting $_name is invalid. Using default: $(default_of "$_name")" \
                 "Einstellung $_name ist ungültig. Nutze Standard: $(default_of "$_name")"
     done
+}
+
+# set_setting NAME VALUE writes one validated setting to settings.txt.
+# Other lines and comments stay as they are.
+set_setting() {
+    valid_setting "$1" "$2" || return 1
+    mkdir -p "$DATA_DIR" || return 1
+    if [ ! -f "$SETTINGS_FILE" ]; then
+        cp "$PKG_DIR/settings.default" "$SETTINGS_FILE" 2>/dev/null || : >"$SETTINGS_FILE"
+    fi
+    _tmp=$SETTINGS_FILE.tmp
+    if clean_text "$SETTINGS_FILE" | grep -q "^[[:space:]]*$1[[:space:]]*="; then
+        clean_text "$SETTINGS_FILE" | sed "s|^[[:space:]]*$1[[:space:]]*=.*|$1=$2|" >"$_tmp"
+    else
+        { clean_text "$SETTINGS_FILE"; echo "$1=$2"; } >"$_tmp"
+    fi
+    mv -f "$_tmp" "$SETTINGS_FILE"
+    log "setting $1=$2"
+}
+
+# json_str TEXT prints TEXT as a JSON string, quotes included.
+json_str() {
+    printf '%s' "$1" | tr -d '\000-\010\013-\037' | awk '
+        BEGIN { ORS = ""; print "\"" }
+        { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, " ")
+          if (NR > 1) print "\\n"; print }
+        END { print "\"" }'
 }
 
 # roll_log FILE empties FILE if it is larger than LOG_MAX_BYTES.
@@ -227,8 +258,8 @@ require_runtime() {
         return 1
     fi
     if ! binaries_ok; then
-        say "Tailscale programs are missing. Tap: Tailscale Update" \
-            "Tailscale-Programme fehlen. Tippe: Tailscale Update"
+        say "Tailscale programs are missing. Open the app Tailscale and tap Update." \
+            "Tailscale-Programme fehlen. Öffne die App Tailscale und tippe auf Aktualisieren."
         return 1
     fi
     return 0
@@ -466,6 +497,45 @@ remove_upstart_job() {
     return 0
 }
 
+# ---------------------------------------------------------------- app
+
+WAF_ID=io.github.rorar.kindletailscale
+WAF_DIR=$KT_ROOT/var/local/mesquite/kindle-tailscale
+WAF_DATA_DIR=$KT_ROOT/var/local/mesquite/$WAF_ID
+APPREG=$KT_ROOT/var/local/appreg.db
+
+# appreg SQL runs SQL on the Kindle application registry. The framework can
+# hold a lock for a moment, so the call waits and tries again.
+appreg() {
+    _try=0
+    while [ "$_try" -lt 5 ]; do
+        sys sqlite3 "$APPREG" "PRAGMA busy_timeout=3000; $1" >/dev/null 2>&1 && return 0
+        _try=$((_try + 1))
+        sleep 1
+    done
+    log "appreg failed: $1"
+    return 1
+}
+
+# register_waf installs the app page and registers it with the Kindle
+# application manager. Both live in /var/local, not in the root file system.
+register_waf() {
+    mkdir -p "$WAF_DIR" || return 1
+    cp -f "$PKG_DIR"/app/waf/* "$WAF_DIR/" 2>/dev/null || return 1
+    chmod 755 "$WAF_DIR"
+    chmod 644 "$WAF_DIR"/* 2>/dev/null
+    appreg "INSERT OR IGNORE INTO interfaces(interface) VALUES('application');
+INSERT OR IGNORE INTO handlerIds(handlerId) VALUES('$WAF_ID');
+INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','lipcId','$WAF_ID');
+INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','command','/usr/bin/mesquite -l $WAF_ID -c file:///var/local/mesquite/kindle-tailscale/');
+INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','supportedOrientation','U');"
+}
+
+unregister_waf() {
+    appreg "DELETE FROM properties WHERE handlerId='$WAF_ID'; DELETE FROM handlerIds WHERE handlerId='$WAF_ID';"
+    rm -rf "$WAF_DIR" "$WAF_DATA_DIR"
+}
+
 # ---------------------------------------------------------------- library
 
 # rescan_library makes the Kindle index new files in documents/.
@@ -473,12 +543,22 @@ rescan_library() {
     sys lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true
 }
 
-# install_scriptlets copies the scriptlets of this package to documents/.
+# install_scriptlets puts the app entry "Tailscale" into documents/. The
+# single actions ("quick actions") follow the setting quick_actions.
 install_scriptlets() {
     mkdir -p "$DOCS_DIR"
+    cp -f "$PKG_DIR/scriptlets/kts-app.sh" "$DOCS_DIR/" 2>/dev/null
+    _quick=$(get quick_actions)
     for _s in "$PKG_DIR"/scriptlets/kts-*.sh; do
         [ -f "$_s" ] || continue
-        cp -f "$_s" "$DOCS_DIR/" 2>/dev/null
+        _name=${_s##*/}
+        [ "$_name" = kts-app.sh ] && continue
+        if [ "$_quick" = on ]; then
+            cp -f "$_s" "$DOCS_DIR/" 2>/dev/null
+        else
+            rm -f "$DOCS_DIR/$_name"
+            rm -rf "$DOCS_DIR/$_name.sdr"
+        fi
     done
 }
 

@@ -5,7 +5,7 @@
 
 ## Why only one solution can run
 
-All these solutions start their own tailscaled. Most of them use the same proxy port 1055 and stop other tailscaled processes when they start. **Tailscale Start** of this package also stops each running tailscaled. For this reason, keep only one solution installed.
+All these solutions start their own tailscaled. Most of them use the same proxy port 1055 and stop other tailscaled processes when they start. **Connect** in the app of this package also stops each running tailscaled. For this reason, keep only one solution installed.
 
 ## What the package takes over
 
@@ -38,5 +38,5 @@ All these solutions start their own tailscaled. Most of them use the same proxy 
 
 ## Check
 
-1. Tap **Tailscale Status**. It must show "Running".
+1. Open the app **Tailscale**. It must show "Connected".
 2. In the Tailscale admin console, make sure that the Kindle is only one time in the list under *Machines*. Remove duplicate entries.

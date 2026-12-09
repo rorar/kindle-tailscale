@@ -25,8 +25,12 @@ taildrop_dir=/mnt/us/documents
 # help with problems. on or off. Default: off
 no_logs=off
 
-# Language of screen messages: en or de. Default: en
+# Language of screen messages and of the app: en or de. Default: en
 lang=en
+
+# Quick actions: show the single Tailscale entries (Start, Stop, Status ...)
+# in the library next to the app "Tailscale". on or off. Default: off
+quick_actions=off
 
 # Extra flags for "tailscale up", on one line. Example: --accept-routes
 # Default: empty

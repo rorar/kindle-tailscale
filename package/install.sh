@@ -18,6 +18,7 @@ if [ ! -f "$SETTINGS_FILE" ]; then
 fi
 
 install_scriptlets
+register_waf || say "Note: the app page could not be registered." "Hinweis: Die App-Seite ließ sich nicht registrieren."
 
 if ! kernel_ok; then
     say "Note: kernel $(sys uname -r) is older than 3.2. Tailscale will not run on this Kindle." \
@@ -32,10 +33,17 @@ if ! mntus_exec_ok; then
 fi
 
 if install_pinned; then
-    say "Tailscale $(pinned_version) is ready. Tap: Tailscale Start" \
-        "Tailscale $(pinned_version) ist bereit. Tippe: Tailscale Start"
+    if [ -f "$RUN_DIR/restart-after-upgrade" ]; then
+        rm -f "$RUN_DIR/restart-after-upgrade"
+        sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+        say "Tailscale was running before the upgrade and runs again." \
+            "Tailscale lief vor dem Upgrade und läuft wieder."
+        exit 0
+    fi
+    say "Tailscale $(pinned_version) is ready. Open the app: Tailscale" \
+        "Tailscale $(pinned_version) ist bereit. Öffne die App: Tailscale"
 else
-    say "Tailscale programs are not installed yet. Tap: Tailscale Update" \
-        "Tailscale-Programme fehlen noch. Tippe: Tailscale Update"
+    say "Tailscale programs are not installed yet. Open the app Tailscale and tap Update." \
+        "Tailscale-Programme fehlen noch. Öffne die App Tailscale und tippe auf Aktualisieren."
 fi
 exit 0

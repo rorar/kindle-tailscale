@@ -171,7 +171,7 @@ show_login_url() {
     echo "$_url"
     say "The link is also in kindle-tailscale/login-url.txt" \
         "Der Link steht auch in kindle-tailscale/login-url.txt"
-    say "Then tap Tailscale Status." "Danach: Tailscale Status antippen."
+    say "The app Tailscale updates by itself after the login." "Die App Tailscale aktualisiert sich nach der Anmeldung von selbst."
     return 0
 }
 
@@ -217,8 +217,8 @@ do_start() {
         show_login_url
         return $?
     fi
-    say "Not connected yet. Check Wi-Fi, then tap Tailscale Status." \
-        "Noch nicht verbunden. WLAN prüfen, dann Tailscale Status antippen."
+    say "Not connected yet. Check Wi-Fi, then look at the status in the app." \
+        "Noch nicht verbunden. WLAN prüfen, dann den Status in der App ansehen."
     return 1
 }
 
@@ -262,8 +262,8 @@ do_status() {
 do_taildrop() {
     require_runtime || return 1
     if [ "$(backend_state)" != Running ]; then
-        say "Tailscale is not running. Tap Tailscale Start first." \
-            "Tailscale läuft nicht. Erst Tailscale Start antippen."
+        say "Tailscale is not connected. Connect first." \
+            "Tailscale ist nicht verbunden. Erst verbinden."
         return 1
     fi
     _dir=$KT_ROOT$(get taildrop_dir)
@@ -389,7 +389,110 @@ do_autostart_run() {
     start_daemon >/dev/null 2>&1
 }
 
+# ---------------------------------------------------------------- app
+
+APP_SERVER_PID=$RUN_DIR/app-server.pid
+APP_SESSION=$WAF_DIR/session.js
+APP_MAX_SECONDS=1800
+
+random_hex() {
+    od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
+}
+
+stop_app_server() {
+    _p=$(cat "$APP_SERVER_PID" 2>/dev/null)
+    [ -n "$_p" ] && kill "$_p" 2>/dev/null
+    rm -f "$APP_SERVER_PID" "$APP_SESSION"
+}
+
+active_app() {
+    sys lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null
+}
+
+# do_app opens the Tailscale app. It starts a small HTTP server on
+# 127.0.0.1 with a random port and token, and a watcher that stops the
+# server when the app is no longer in front.
+do_app() {
+    if ! register_waf; then
+        say "Could not install the app page." "App-Seite ließ sich nicht installieren."
+        return 1
+    fi
+    stop_app_server
+    # Results of actions from an earlier session would confuse the new one.
+    if [ -z "$(cat "$RUN_DIR/job.pid" 2>/dev/null)" ] || ! kill -0 "$(cat "$RUN_DIR/job.pid")" 2>/dev/null; then
+        rm -f "$RUN_DIR/job.pid" "$RUN_DIR/job.name" "$RUN_DIR/job.out"
+    fi
+    _token=$(random_hex 16)
+    _port=$((40000 + 0x$(random_hex 2) % 10000))
+    _autotest=""
+    case "${KTS_AUTOTEST:-}" in
+        main|b-taildrop|b-update) _autotest=$KTS_AUTOTEST ;;
+    esac
+    printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s"};\n' \
+        "$_port" "$_token" "$_autotest" >"$APP_SESSION"
+    chmod 644 "$APP_SESSION"
+
+    (
+        KTS_TOKEN=$_token
+        KTS_PORT=$_port
+        export KTS_TOKEN KTS_PORT PKG_DIR KT_ROOT
+        if [ -n "${KT_STUBS:-}" ]; then
+            exec "$KT_STUBS/tcpsvd" -c 4 -E 127.0.0.1 "$_port" sh "$PKG_DIR/app/server.sh"
+        fi
+        exec setsid tcpsvd -c 4 -E 127.0.0.1 "$_port" sh "$PKG_DIR/app/server.sh"
+    ) </dev/null >/dev/null 2>&1 &
+    echo $! >"$APP_SERVER_PID"
+
+    sys lipc-set-prop com.lab126.appmgrd stop "app://$WAF_ID" >/dev/null 2>&1
+    sleep 1
+    sys lipc-set-prop com.lab126.appmgrd start "app://$WAF_ID" >/dev/null 2>&1
+    log "app: open on port $_port"
+
+    sys setsid sh "$PKG_DIR/launch.sh" app-watch </dev/null >/dev/null 2>&1 &
+
+    # Stay until the app is in front. The scriptlet launcher returns to the
+    # home screen as soon as this script ends.
+    _n=0
+    while [ "$_n" -lt 15 ] && [ "$(active_app)" != "$WAF_ID" ]; do
+        sleep 1
+        _n=$((_n + 1))
+    done
+    return 0
+}
+
+# do_app_watch stops the app server when the app leaves the screen, and
+# after APP_MAX_SECONDS at the latest.
+do_app_watch() {
+    _n=0
+    while [ "$_n" -lt "${KTS_WATCH_WAIT:-20}" ] && [ "$(active_app)" != "$WAF_ID" ]; do
+        sleep 1
+        _n=$((_n + 1))
+    done
+    _t=0
+    while [ "$_t" -lt "$APP_MAX_SECONDS" ] && [ "$(active_app)" = "$WAF_ID" ]; do
+        sleep 2
+        _t=$((_t + 2))
+    done
+    stop_app_server
+    log "app: closed after ${_t}s"
+}
+
+do_quick() {
+    set_setting quick_actions "$1" || return 1
+    install_scriptlets
+    rescan_library
+    if [ "$1" = on ]; then
+        say "Quick actions are in the library." "Quick Actions sind in der Bibliothek."
+    else
+        say "Quick actions are hidden." "Quick Actions sind ausgeblendet."
+    fi
+}
+
 case "${1:-}" in
+    app) do_app ;;
+    app-watch) do_app_watch ;;
+    quick-on) do_quick on ;;
+    quick-off) do_quick off ;;
     start) do_start ;;
     stop) do_stop ;;
     status) do_status ;;
@@ -399,6 +502,6 @@ case "${1:-}" in
     autostart-off) do_autostart_off ;;
     autostart-run) do_autostart_run ;;
     *)
-        echo "usage: launch.sh start|stop|status|taildrop|update|autostart-on|autostart-off"
+        echo "usage: launch.sh app|start|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off"
         exit 2 ;;
 esac

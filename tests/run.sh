@@ -29,11 +29,15 @@ setup() {
     export PATH
 
     # Kindle tools: record calls, change nothing.
-    for t in modprobe mknod iptables pidof lipc-set-prop mntroot; do
+    for t in modprobe mknod iptables pidof lipc-set-prop mntroot sqlite3 tcpsvd; do
         printf '#!/bin/sh\necho "%s $*" >>"$STUB/calls"\nexit 1\n' "$t" >"$R/stubs/$t"
     done
     printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"
     printf '#!/bin/sh\necho "lipc-set-prop $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/lipc-set-prop"
+    printf '#!/bin/sh\necho "sqlite3 $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/sqlite3"
+    printf '#!/bin/sh\necho "tcpsvd $*" >>"$STUB/calls"\nexec sleep 30\n' >"$R/stubs/tcpsvd"
+    printf '#!/bin/sh\nshift 0; exec "$@"\n' >"$R/stubs/setsid"
+    printf '#!/bin/sh\ncat "$STUB/active_app" 2>/dev/null\n' >"$R/stubs/lipc-get-prop"
     printf '#!/bin/sh\n[ "$1" = -r ] && echo "$STUB_KERNEL" || echo Linux\n' >"$R/stubs/uname"
     printf '#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use%% Mounted"\necho "fsp 6000000 100 ${STUB_FREE_KB:-5000000} 1%% /mnt/us"\n' >"$R/stubs/df"
     # Network: fail unless a fixture exists.
@@ -155,8 +159,9 @@ setup install_offline_fail
 sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
 check "install ends with 0 when the download fails" '[ $? -eq 0 ]'
 check "install seeds settings.txt" '[ -f "$R/mnt/us/kindle-tailscale/settings.txt" ]'
-check "install copies all scriptlets" '[ "$(ls "$R/mnt/us/documents" | grep -c "^kts-.*\.sh$")" -eq 7 ]'
-check "install points to Tailscale Update" 'grep -q "Tailscale Update" "$R/out"'
+check "install adds only the app entry by default" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-.*\.sh$")" = kts-app.sh ]'
+check "install registers the app page" 'grep -q "INTO handlerIds(handlerId) VALUES(.io.github.rorar.kindletailscale.)" "$STUB/calls" && [ -f "$R/var/local/mesquite/kindle-tailscale/index.html" ]'
+check "install points to the update in the app" 'grep -q "Update" "$R/out"'
 
 setup install_old_kernel
 STUB_KERNEL=2.6.31; export STUB_KERNEL
@@ -248,7 +253,7 @@ sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
 setup start_no_binaries
 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
-check "start without programs points to Tailscale Update" 'grep -q "Tailscale Update" "$R/out"'
+check "start without programs points to the update in the app" 'grep -q "tap Update" "$R/out"'
 
 # ---------------------------------------------------------------- autostart
 
@@ -289,12 +294,106 @@ mkdir -p "$R/var/local/tailscale" "$R/mnt/us/documents/kts-start.sh.sdr"
 echo state >"$R/var/local/tailscale/tailscaled.state"
 sh "$PKG_DIR/uninstall.sh" >"$R/out" 2>&1
 check "uninstall ends with 0" '[ $? -eq 0 ]'
+check "uninstall unregisters the app page" 'grep -q "sqlite3 .*DELETE FROM properties WHERE handlerId=.io.github.rorar.kindletailscale" "$STUB/calls" && [ ! -e "$R/var/local/mesquite/kindle-tailscale" ]'
 check "uninstall removes the scriptlets and their .sdr folders" '[ -z "$(ls "$R/mnt/us/documents" | grep "^kts-")" ]'
 check "uninstall removes the programs" '[ ! -e "$R/mnt/us/kindle-tailscale/bin" ]'
 check "uninstall removes the autostart job" '[ ! -e "$R/etc/upstart/kindle-tailscale.conf" ]'
 check "uninstall keeps the settings" '[ -f "$R/mnt/us/kindle-tailscale/settings.txt" ]'
 check "uninstall keeps the login state" '[ -f "$R/var/local/tailscale/tailscaled.state" ]'
 check "uninstall asks the Kindle to rescan the library" 'grep -q doFullScan "$STUB/calls"'
+
+setup upgrade_running
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+echo Running >"$STUB/state"
+sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+sh "$PKG_DIR/uninstall.sh" upgrade >/dev/null 2>&1
+check "an upgrade stops a running Tailscale" '[ ! -e "$STUB/daemon" ]'
+sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
+check "the upgrade starts Tailscale again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+# ---------------------------------------------------------------- settings
+
+setup settings_write
+mkdir -p "$R/mnt/us/kindle-tailscale"
+cp "$PKG_DIR/settings.default" "$R/mnt/us/kindle-tailscale/settings.txt"
+lib set_setting lang de
+check "set_setting changes a value" '[ "$(lib get lang)" = de ]'
+check "set_setting keeps the comments" 'grep -q "^# Device name" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "set_setting keeps one line per setting" '[ "$(grep -c "^lang=" "$R/mnt/us/kindle-tailscale/settings.txt")" -eq 1 ]'
+check "set_setting rejects an invalid value" '! lib set_setting lang xx && [ "$(lib get lang)" = de ]'
+check "set_setting rejects an unknown name" '! lib set_setting evil 1'
+check "json_str escapes quotes, backslashes and new lines" '[ "$(lib json_str "a\"b\\c
+d")" = "\"a\\\"b\\\\c\\nd\"" ]'
+
+# ---------------------------------------------------------------- quick actions
+
+setup quick
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+sh "$PKG_DIR/install.sh" >/dev/null 2>&1
+sh "$PKG_DIR/launch.sh" quick-on >"$R/out" 2>&1
+check "quick-on adds the 7 single entries" '[ "$(ls "$R/mnt/us/documents" | grep -c "^kts-.*\.sh$")" -eq 8 ]'
+check "quick-on is stored in the settings" 'grep -q "^quick_actions=on" "$R/mnt/us/kindle-tailscale/settings.txt"'
+mkdir -p "$R/mnt/us/documents/kts-start.sh.sdr"
+sh "$PKG_DIR/launch.sh" quick-off >"$R/out" 2>&1
+check "quick-off keeps only the app entry" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-")" = kts-app.sh ]'
+sh "$PKG_DIR/install.sh" upgrade >/dev/null 2>&1
+check "an upgrade keeps quick actions hidden" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-")" = kts-app.sh ]'
+
+# ---------------------------------------------------------------- app server
+
+setup server
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+cp "$PKG_DIR/settings.default" "$R/mnt/us/kindle-tailscale/settings.txt"
+export KTS_TOKEN=0123456789abcdef KTS_PORT=45000
+req() {
+    # req TARGET [EXTRA HEADER] prints the response of server.sh
+    { printf 'GET %s HTTP/1.1\r\nHost: %s\r\n' "$1" "${HOST_HDR:-127.0.0.1:45000}"
+      [ -n "${2:-}" ] && printf '%s\r\n' "$2"
+      printf '\r\n'; } | sh "$PKG_DIR/app/server.sh"
+}
+code() { req "$@" | head -n 1 | cut -d" " -f2; }
+check "status with token answers 200" '[ "$(code "/api/status?t=$KTS_TOKEN")" = 200 ]'
+req "/api/status?t=$KTS_TOKEN" | tail -n 1 >"$R/status.json"
+check "status is JSON with the fields of the app" 'grep -q "^{\"ok\":true,\"package\":" "$R/status.json" && grep -q "\"quick_actions\":false" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
+if command -v python3 >/dev/null 2>&1; then
+    check "status parses as JSON" 'python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$R/status.json"'
+fi
+check "a wrong token is refused" '[ "$(code "/api/status?t=ffff")" = 403 ]'
+check "a missing token is refused" '[ "$(code "/api/status")" = 403 ]'
+check "a request with an Origin header is refused" '[ "$(code "/api/status?t=$KTS_TOKEN" "Origin: http://evil.example")" = 403 ]'
+HOST_HDR=evil.example:45000
+check "a foreign Host header is refused" '[ "$(code "/api/status?t=$KTS_TOKEN")" = 403 ]'
+HOST_HDR=""
+check "POST is refused" '[ "$(printf "POST /api/start?t=%s HTTP/1.1\r\nHost: 127.0.0.1:45000\r\n\r\n" "$KTS_TOKEN" | sh "$PKG_DIR/app/server.sh" | head -n 1 | cut -d" " -f2)" = 405 ]'
+check "an unknown action is refused" '[ "$(code "/api/reboot?t=$KTS_TOKEN")" = 404 ]'
+check "a path outside /api is refused" '[ "$(code "/etc/passwd?t=$KTS_TOKEN")" = 404 ]'
+check "set lang=de works" '[ "$(code "/api/set?k=lang&v=de&t=$KTS_TOKEN")" = 200 ] && grep -q "^lang=de" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "set of another key is refused" '[ "$(code "/api/set?k=hostname&v=x&t=$KTS_TOKEN")" = 400 ]'
+check "set of an invalid value is refused" '[ "$(code "/api/set?k=ssh&v=maybe&t=$KTS_TOKEN")" = 400 ]'
+check "quick on via the app adds the entries" '[ "$(code "/api/quick?v=on&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-start.sh" ]'
+sleep 30 &
+echo $! >"$R/tmp/kindle-tailscale/job.pid"
+check "a second action while one runs answers 409" '[ "$(code "/api/stop?t=$KTS_TOKEN")" = 409 ]'
+kill "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null
+wait 2>/dev/null
+check "an action starts as a job" '[ "$(code "/api/taildrop?t=$KTS_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = taildrop ]'
+unset KTS_TOKEN KTS_PORT
+
+# ---------------------------------------------------------------- app launch
+
+setup app
+echo io.github.rorar.kindletailscale >"$STUB/active_app"
+sh "$PKG_DIR/launch.sh" app >"$R/out" 2>&1
+# shellcheck disable=SC2034 # used inside check strings
+SESSION=$R/var/local/mesquite/kindle-tailscale/session.js
+check "app writes a session with port and 32-digit token" 'grep -Eq "\"port\": 4[0-9]{4}, \"token\": \"[0-9a-f]{32}\"" "$SESSION"'
+check "app server listens on 127.0.0.1 only" 'grep -q "tcpsvd -c 4 -E 127.0.0.1 " "$STUB/calls"'
+check "app asks the Kindle to open the app" 'grep -q "lipc-set-prop com.lab126.appmgrd start app://io.github.rorar.kindletailscale" "$STUB/calls"'
+echo com.lab126.booklet.home >"$STUB/active_app"
+KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch >/dev/null 2>&1
+check "leaving the app removes the session" '[ ! -e "$SESSION" ]'
+check "leaving the app stops the server" '! kill -0 "$(cat "$R/tmp/kindle-tailscale/app-server.pid" 2>/dev/null || echo 999999)" 2>/dev/null'
 
 # ---------------------------------------------------------------- end
 

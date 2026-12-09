@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Tailscale</title>
+<link rel="stylesheet" type="text/css" href="app.css">
+</head>
+<body>
+<div id="state-card" class="card">
+  <div class="state-line"><span id="dot" class="dot"></span><span id="state-text">…</span></div>
+  <div id="details" class="details"></div>
+</div>
+
+<div id="login-card" class="card hidden">
+  <div id="qr" class="qr"></div>
+  <p id="login-hint" class="hint"></p>
+  <p id="login-url" class="url"></p>
+</div>
+
+<button id="main" class="primary" type="button">…</button>
+<div id="job" class="job hidden"></div>
+
+<table class="rows">
+  <tr><td><div id="l-taildrop" class="label"></div><div id="s-taildrop" class="sub"></div></td>
+      <td class="ctl"><button id="b-taildrop" class="small" type="button"></button></td></tr>
+  <tr><td><div id="l-update" class="label"></div><div id="s-update" class="sub"></div></td>
+      <td class="ctl"><button id="b-update" class="small" type="button"></button></td></tr>
+  <tr><td><div id="l-autostart" class="label"></div><div id="s-autostart" class="sub"></div></td>
+      <td class="ctl" id="c-autostart"></td></tr>
+  <tr><td><div id="l-quick" class="label"></div><div id="s-quick" class="sub"></div></td>
+      <td class="ctl" id="c-quick"></td></tr>
+  <tr><td><div id="l-ssh" class="label"></div><div id="s-ssh" class="sub"></div></td>
+      <td class="ctl" id="c-ssh"></td></tr>
+  <tr><td><div id="l-lang" class="label"></div></td>
+      <td class="ctl" id="c-lang"></td></tr>
+</table>
+
+<div id="foot" class="foot"></div>
+
+<script type="text/javascript" src="session.js"></script>
+<script type="text/javascript" src="qrcode.js"></script>
+<script type="text/javascript" src="app.js"></script>
+</body>
+</html>

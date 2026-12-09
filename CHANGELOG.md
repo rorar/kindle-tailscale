@@ -4,6 +4,45 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - 2026-12-09
+
+### Fixed
+
+- The app crashed with "Softwarefehler" / "Application Error" after a tap on Disconnect. Kindle WebKit 534 crashed (SIGSEGV) when the page disabled a focused button. Buttons now react on mousedown without focus and are never disabled; inactive buttons are dashed and ignore taps.
+
+### Added
+
+- `tools/kindle-tap.sh`: development tool for on-device tests.
+- Test hook `KTS_AUTOTEST` for `launch.sh app`: presses one control after 4 seconds.
+
+## [0.2.2] - 2026-12-09
+
+Versions 0.2.0 and 0.2.1 were test builds. Tested on a Kindle Paperwhite 4 with firmware 5.18.1: the app opens in approximately 4 seconds; a request without a token or with an `Origin` header gets 403; `zbarimg` decodes the QR code on the e-ink screen to the login link; the app server does not run after the app was left.
+
+### Added
+
+- App "Tailscale": one library entry (`kts-app.sh`, with an icon) opens a Kindle web app (WAF) from `package/app/waf/`. The app shows the state, address, device, mode, and proxy, and has a Connect/Disconnect button, Taildrop "Receive", Tailscale programs "Update", and switches for autostart, quick actions, Tailscale SSH, and language.
+- Login with a QR code: when a login is necessary, the app shows a QR code of the login link and the link as text. The QR code is made on the Kindle with `qrcode.js` by Kazuhiko Arase (MIT).
+- App server `app/server.sh`: busybox `tcpsvd` on `127.0.0.1` with a random port (40000-49999) and a random token of 32 hex digits in `session.js`. It accepts only `GET`, the right `Host`, no `Origin` header, the token, and a fixed list of 9 actions. Answers have no CORS header. Long actions run as background jobs, one at a time (409 otherwise).
+- A watcher stops the app server and deletes `session.js` when the app leaves the screen, after 30 minutes at the latest.
+- The app page is registered in `/var/local/appreg.db` and copied to `/var/local/mesquite/kindle-tailscale/`. Neither is in the root file system.
+- Autostart in the app needs a second tap on On within 10 seconds.
+- Setting `quick_actions` (default `off`), the app switch, and `launch.sh quick-on` / `quick-off`.
+- Tests for settings, quick actions, the app server, and the app launch. 111 tests in total.
+
+### Changed
+
+- By default, the library shows only the entry "Tailscale". The 7 single scriptlets (Start, Stop, Status, Taildrop, Update, Autostart on, Autostart off) are now "quick actions" and are hidden by default. The library needs 1 to 2 minutes to show a change.
+- The setting `lang` also sets the language of the app.
+- Screen messages point to the app, for example "Open the app Tailscale and tap Update".
+- Uninstall also removes the app page and its registration.
+- The documentation describes the app as the main way and the quick actions as the alternative.
+
+### Fixed
+
+- After the app opens again, it does not show the output of an old job anymore.
+- An upgrade now starts Tailscale again if it was running before the upgrade.
+
 ## [0.1.2] - 2026-12-09
 
 First release. Versions 0.1.0 and 0.1.1 were test builds on a Kindle Paperwhite 4.

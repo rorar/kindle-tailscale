@@ -20,17 +20,35 @@
 - Alle absoluten Pfade beginnen mit `$KT_ROOT`. Die Tests setzen diese Variable auf einen Testordner.
 - `settings.txt` wird nie mit `.` eingelesen, nur über `setting` und `get`.
 - `install.sh` und `uninstall.sh` enden immer mit 0.
+- Die App-Seite in `package/app/waf/` nutzt nur ES5. Der Kindle zeigt sie mit WebKit 534. Ihre Texte stehen in `app.js` in den Tabellen `en` und `de`.
+- Der App-Server `app/server.sh` nimmt nur Aktionen von seiner festen Liste an. Eine neue Aktion braucht einen Eintrag dort und einen Test.
 
 ## Prüfen und testen
 
 ```sh
-shellcheck -s sh -x package/*.sh package/scriptlets/*.sh tools/build.sh
+shellcheck -s sh -x package/*.sh package/app/server.sh package/scriptlets/*.sh tools/build.sh
 sh tests/run.sh
 ```
 
-`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `mntroot`, `iptables` und `lipc-set-prop`. Kein Test verändert das echte System.
+`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd` und `setsid`. Kein Test verändert das echte System.
 
-`tests/check-docs.sh` prüft, dass alle in der Doku genannten Scriptlet-Namen und Paketdateien existieren.
+Die Tests sind in Gruppen geordnet:
+
+| Gruppe | Prüft |
+| --- | --- |
+| lib | Einstellungen lesen, Prüfungen, Kernel-Check |
+| install | Installation, App-Eintrag, Registrierung der App-Seite, Download und Prüfsumme |
+| start | Start, Stop, Status, Anmelde-Link, Auth-Key, Moduswahl |
+| autostart | Autostart-Job und Notschalter |
+| uninstall | Deinstallation, Upgrade, Neustart von Tailscale nach dem Upgrade |
+| settings | `set_setting` und `json_str` |
+| quick actions | `quick-on`, `quick-off` und Upgrade mit ausgeblendeten Quick Actions |
+| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409 |
+| app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers |
+
+Neu in 0.2.2 sind die Gruppen settings, quick actions, app server und app launch. Die Suite hat 111 Tests. Ein Test prüft das JSON des App-Servers mit `python3` und fällt ohne `python3` weg. Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `app/server.sh`. Sie brauchen kein Netz.
+
+`tests/check-docs.sh` prüft, dass alle in der Doku genannten Scriptlet-Namen, Einstellungen und Paketdateien existieren.
 
 Die Tests laufen auch auf dem Kindle:
 

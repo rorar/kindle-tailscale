@@ -2,19 +2,20 @@
 
 [Deutsch](README.md)
 
-kindle-tailscale connects a jailbroken Kindle to your [Tailscale](https://tailscale.com) network. KOReader can then reach your book servers over a fixed, encrypted connection, at home and on the road. You install the package with KPM, the package manager of modern Kindle jailbreaks. You operate it through entries in the library.
+kindle-tailscale connects a jailbroken Kindle to your [Tailscale](https://tailscale.com) network. KOReader can then reach your book servers over a fixed, encrypted connection, at home and on the road. You install the package with KPM, the package manager of modern Kindle jailbreaks. You operate it through the app "Tailscale" in the library.
 
 This project is not made by Tailscale Inc. or by Amazon. The package downloads the Tailscale programs from pkgs.tailscale.com and checks them.
 
 ## Features
 
-- **Start, Stop, Status** as entries in the library
-- **Login** with a link on screen or with an auth key file
+- **App "Tailscale":** one single entry in the library, the state at a glance, and one button to connect and disconnect
+- **Login with a QR code:** scan it with your phone, or use an auth key file
+- **Quick actions** if you want them: 7 single entries in the library, with a switch in the app
 - **Proxy for KOReader** on `127.0.0.1:1055`, SOCKS5 and HTTP
 - **Taildrop:** send files from your phone to the Kindle
 - **Update** of the Tailscale programs, with checksum, also offline
-- **Autostart** if you want it, with a kill switch
-- **No background service** with root rights, no change to the root file system without your consent
+- **Autostart** if you want it, with confirmation and a kill switch
+- **No continuous service** with root rights: the app server runs only while the app is open. No change to the root file system without your consent
 - Node key **outside USB storage**
 
 ## Compatibility in short
@@ -36,4 +37,4 @@ Tested on the Kindle Paperwhite 4. Expected to work on all Kindles of the `kindl
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Parts of the start logic come from [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT).
+MIT, see [LICENSE](LICENSE). Parts of the start logic come from [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT). The QR code generator `package/app/waf/qrcode.js` is by Kazuhiko Arase (MIT).
