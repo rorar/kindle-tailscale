@@ -36,6 +36,11 @@ lang=auto
 # Example: quick_actions=start,stop. Default: off
 quick_actions=off
 
+# Automatic update of the Tailscale programs: weekly or off. weekly checks
+# at most once a week, after a connect, and goes back to the old version
+# if the new one does not work. Default: weekly
+auto_update=weekly
+
 # Extra flags for "tailscale up", on one line. Example: --accept-routes
 # Default: empty
 extra_up_args=

@@ -34,7 +34,7 @@ ts() {
     "$TS" --socket="$SOCKET" "$@"
 }
 
-PKGS_URL=https://pkgs.tailscale.com/stable
+PKGS_URL=${KTS_PKGS_URL:-https://pkgs.tailscale.com/stable}
 MIN_KERNEL_MAJOR=3
 MIN_KERNEL_MINOR=2
 MIN_FREE_KB=174080 # 170 MB for archive, staging copy and .bak files
@@ -191,6 +191,8 @@ valid_setting() {
                 [a-z][a-z]|[a-z][a-z]_[A-Z][A-Z]) [ -f "$I18N_DIR/$2.txt" ] || return 1 ;;
                 *) return 1 ;;
             esac ;;
+        auto_update)
+            case "$2" in off|weekly) ;; *) return 1 ;; esac ;;
         quick_actions)
             # on, off, or a comma list of quick action names
             case "$2" in
@@ -211,7 +213,7 @@ valid_setting() {
 
 # Defaults of all settings. settings.default in the package uses the same
 # values.
-DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off extra_up_args="
+DEFAULTS="hostname=kindle mode=userspace proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly extra_up_args="
 
 default_of() {
     for _pair in $DEFAULTS; do
@@ -436,20 +438,124 @@ install_from_tgz() {
     return $_rc
 }
 
-# install_pair TS TSD copies two programs into BIN_DIR and keeps .bak files.
+# ---------------------------------------------------------------- versions
+#
+# The programs in use are in BIN_DIR. Older versions are kept in
+# VERSIONS_DIR/<version>/ for a rollback; KEEP_VERSIONS of them stay.
+
+VERSIONS_DIR=$DATA_DIR/versions
+KEEP_VERSIONS=2
+UPDATE_LOG=$STATE_DIR/update.log
+UPDATE_STAMP=$STATE_DIR/update.checked
+
+# version_of TS prints the version of a tailscale program, or nothing.
+version_of() {
+    "$1" version 2>/dev/null | head -n 1 | sed -n 's/^\([0-9][0-9.]*\).*/\1/p'
+}
+
+current_version() {
+    version_of "$TS"
+}
+
+# version_gt A B returns 0 if version A is newer than B (numeric parts).
+version_gt() {
+    _a=$1.
+    _b=$2.
+    while [ -n "$_a" ] || [ -n "$_b" ]; do
+        _x=${_a%%.*}
+        _y=${_b%%.*}
+        _a=${_a#*.}
+        _b=${_b#*.}
+        [ "${_x:-0}" -gt "${_y:-0}" ] && return 0
+        [ "${_x:-0}" -lt "${_y:-0}" ] && return 1
+        [ "$_a" = "$_x" ] && _a=""
+        [ "$_b" = "$_y" ] && _b=""
+    done
+    return 1
+}
+
+# valid_version V returns 0 for a plain version like 1.106.4.
+valid_version() {
+    case "$1" in
+        ""|.*|*.|*..*|*[!0-9.]*) return 1 ;;
+    esac
+    return 0
+}
+
+# kept_versions prints the versions in VERSIONS_DIR, newest first.
+kept_versions() {
+    for _d in "$VERSIONS_DIR"/*; do
+        [ -f "$_d/tailscale" ] && [ -f "$_d/tailscaled" ] && echo "${_d##*/}"
+    done | sort -t. -k1,1nr -k2,2nr -k3,3nr
+}
+
+update_log() {
+    mkdir -p "$STATE_DIR"
+    roll_log "$UPDATE_LOG"
+    echo "$(date '+%Y-%m-%d %H:%M') $1" >>"$UPDATE_LOG"
+    log "update: $1"
+}
+
+# archive_current moves the programs in use to VERSIONS_DIR/<version>.
+archive_current() {
+    [ -f "$TS" ] && [ -f "$TSD" ] || return 0
+    _cv=$(current_version)
+    [ -n "$_cv" ] || { rm -f "$TS" "$TSD"; return 0; }
+    mkdir -p "$VERSIONS_DIR/$_cv" || return 1
+    mv -f "$TS" "$VERSIONS_DIR/$_cv/tailscale" &&
+        mv -f "$TSD" "$VERSIONS_DIR/$_cv/tailscaled"
+}
+
+# prune_versions keeps the KEEP_VERSIONS newest versions and deletes the rest.
+prune_versions() {
+    _cv=$(current_version)
+    _k=0
+    for _v in $(kept_versions); do
+        if [ "$_v" = "$_cv" ]; then
+            rm -rf "${VERSIONS_DIR:?}/$_v"
+            continue
+        fi
+        _k=$((_k + 1))
+        [ "$_k" -gt "$KEEP_VERSIONS" ] && rm -rf "${VERSIONS_DIR:?}/$_v"
+    done
+    rm -f "$BIN_DIR"/*.bak
+}
+
+# install_pair TS TSD makes two new programs the programs in use. It checks
+# first that they run on this Kindle. The old ones go to VERSIONS_DIR.
 install_pair() {
     mkdir -p "$BIN_DIR" || return 1
+    rm -f "$BIN_DIR/tailscale.new" "$BIN_DIR/tailscaled.new"
     if ! cp "$1" "$BIN_DIR/tailscale.new" || ! cp "$2" "$BIN_DIR/tailscaled.new"; then
         rm -f "$BIN_DIR/tailscale.new" "$BIN_DIR/tailscaled.new"
         return 1
     fi
     chmod 755 "$BIN_DIR/tailscale.new" "$BIN_DIR/tailscaled.new" 2>/dev/null
-    for _f in tailscale tailscaled; do
-        [ -f "$BIN_DIR/$_f" ] && mv -f "$BIN_DIR/$_f" "$BIN_DIR/$_f.bak"
-        mv -f "$BIN_DIR/$_f.new" "$BIN_DIR/$_f"
-    done
-    log "installed $("$TS" version 2>/dev/null | head -n 1)"
+    if [ -z "$(version_of "$BIN_DIR/tailscale.new")" ]; then
+        rm -f "$BIN_DIR/tailscale.new" "$BIN_DIR/tailscaled.new"
+        log "new programs do not run"
+        return 1
+    fi
+    archive_current || return 1
+    mv -f "$BIN_DIR/tailscale.new" "$TS" && mv -f "$BIN_DIR/tailscaled.new" "$TSD" || return 1
+    log "installed $(current_version)"
     return 0
+}
+
+# restore_version V makes the kept version V the programs in use.
+restore_version() {
+    [ -f "$VERSIONS_DIR/$1/tailscale" ] && [ -f "$VERSIONS_DIR/$1/tailscaled" ] || return 1
+    _from=$VERSIONS_DIR/.restore.$$
+    rm -rf "$_from"
+    mv "$VERSIONS_DIR/$1" "$_from" || return 1
+    if archive_current; then
+        mv -f "$_from/tailscale" "$TS" && mv -f "$_from/tailscaled" "$TSD"
+        _rc=$?
+    else
+        _rc=1
+    fi
+    rm -rf "$_from"
+    return $_rc
 }
 
 # adopt_existing copies programs of the pinned version from older Tailscale
@@ -517,12 +623,39 @@ download_and_install() {
     return $_rc
 }
 
-# latest_version prints the newest stable version on pkgs.tailscale.com.
+# latest_version prints the newest stable version on pkgs.tailscale.com and
+# remembers it in RUN_DIR for latest_version_cached.
 latest_version() {
-    _json=$DATA_DIR/.versions.json
-    fetch "$PKGS_URL/?mode=json" "$_json" || return 1
-    sed -n 's/.*"TarballsVersion"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$_json" | head -n 1
+    _json=$RUN_DIR/.versions.json
+    mkdir -p "$RUN_DIR"
+    fetch "$PKGS_URL/?mode=json" "$_json" || { rm -f "$_json"; return 1; }
+    _lv=$(sed -n 's/.*"TarballsVersion"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p' "$_json" | head -n 1)
     rm -f "$_json"
+    valid_version "$_lv" || return 1
+    echo "$_lv" >"$RUN_DIR/latest-version"
+    echo "$_lv"
+}
+
+latest_version_cached() {
+    cat "$RUN_DIR/latest-version" 2>/dev/null || latest_version
+}
+
+# remote_versions prints recent stable Tailscale versions, newest first,
+# from the GitHub releases of tailscale/tailscale. Stable versions have an
+# even minor number. The list is cached for one hour.
+remote_versions() {
+    _cache=$RUN_DIR/remote-versions
+    if [ -f "$_cache" ] && [ -n "$(find "$_cache" -mmin -60 2>/dev/null)" ]; then
+        cat "$_cache"
+        return 0
+    fi
+    _json=$RUN_DIR/.releases.json
+    mkdir -p "$RUN_DIR"
+    fetch "https://api.github.com/repos/tailscale/tailscale/releases?per_page=12" "$_json" || { rm -f "$_json"; return 1; }
+    tr ',' '\n' <"$_json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9.]*\)".*/\1/p' |
+        awk -F. '$2 % 2 == 0' | head -n 8 >"$_cache"
+    rm -f "$_json"
+    cat "$_cache"
 }
 
 # ---------------------------------------------------------------- root fs

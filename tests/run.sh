@@ -86,9 +86,14 @@ case "\$1" in
     file) shift; echo "file \$*" >>"\$STUB/calls" ;;
 esac
 EOF
+    if [ "${3:-}" = broken ]; then
+        printf '#!/bin/sh\ncase "$1" in --version) echo "%s"; exit 0 ;; esac\nexit 1\n' "$2" >"$1/tailscaled"
+        chmod 755 "$1/tailscale" "$1/tailscaled"
+        return
+    fi
     cat >"$1/tailscaled" <<'EOF'
 #!/bin/sh
-case "$1" in -cleanup) exit 0 ;; esac
+case "$1" in -cleanup) exit 0 ;; --version) echo test; exit 0 ;; esac
 echo "$*" >"$STUB/daemon_args"
 touch "$STUB/daemon"
 trap 'rm -f "$STUB/daemon"; exit 0' TERM INT
@@ -97,11 +102,11 @@ EOF
     chmod 755 "$1/tailscale" "$1/tailscaled"
 }
 
-# make_tgz VERSION writes a Tailscale-like archive and prints its path.
+# make_tgz VERSION [broken] writes a Tailscale-like archive and prints its path.
 make_tgz() {
-    _d=$TMP_BASE/tgz-$1
+    _d=$TMP_BASE/tgz-$1${2:+-$2}
     rm -rf "$_d"
-    make_ts_stubs "$_d/tailscale_$1_arm" "$1"
+    make_ts_stubs "$_d/tailscale_$1_arm" "$1" "${2:-}"
     tar -czf "$_d.tgz" -C "$_d" "tailscale_$1_arm"
     echo "$_d.tgz"
 }
@@ -325,6 +330,67 @@ check "set_setting rejects an invalid value" '! lib set_setting lang xx && [ "$(
 check "set_setting rejects an unknown name" '! lib set_setting evil 1'
 check "json_str escapes quotes, backslashes and new lines" '[ "$(lib json_str "a\"b\\c
 d")" = "\"a\\\"b\\\\c\\nd\"" ]'
+
+# ---------------------------------------------------------------- updates
+
+check "version_gt orders versions by number" 'lib version_gt 1.106.10 1.106.9 && ! lib version_gt 1.104.2 1.106.4 && ! lib version_gt 1.106.4 1.106.4'
+check "valid_version rejects anything but digits and dots" '! lib valid_version "1.2;reboot" && ! lib valid_version "" && lib valid_version 1.106.4'
+
+# serve VERSION [broken]: put a release VERSION on the fake download server
+serve() {
+    mkdir -p "$STUB/net"
+    _tgz=$(make_tgz "$1" "${2:-}")
+    cp "$_tgz" "$STUB/net/tailscale_$1_arm.tgz"
+    sha "$_tgz" >"$STUB/net/tailscale_$1_arm.tgz.sha256"
+    printf '{"TarballsVersion": "%s"}' "$1" >"$STUB/net/?mode=json"
+}
+
+setup update_ok
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" 1.0.0
+echo Running >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+serve 1.2.0
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" update >"$R/out" 2>&1
+check "update installs the newest version" '[ "$(lib current_version)" = 1.2.0 ]'
+check "update keeps the old version for a rollback" '[ "$(lib kept_versions)" = 1.0.0 ]'
+check "update writes the update log" 'grep -q "1.0.0 -> 1.2.0 ok" "$R/var/local/tailscale/update.log"'
+check "a running Tailscale runs again after the update" '[ -e "$STUB/daemon" ]'
+
+serve 1.4.0 broken
+KTS_HEALTH_WAIT=4 sh "$PKG_DIR/launch.sh" update >"$R/out" 2>&1
+check "a broken update goes back to the version before" '[ "$(lib current_version)" = 1.2.0 ]'
+check "a broken update says so" 'grep -q "1.4.0 did not work. Back to 1.2.0" "$R/out"'
+check "after a broken update Tailscale runs again" '[ -e "$STUB/daemon" ]'
+check "the broken version is not kept" '! lib kept_versions | grep -qx 1.4.0'
+check "a broken update is in the log" 'grep -q "1.2.0 -> 1.4.0 failed, back to 1.2.0" "$R/var/local/tailscale/update.log"'
+
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" rollback 1.0.0 >"$R/out" 2>&1
+check "rollback restores a kept version without download" '[ "$(lib current_version)" = 1.0.0 ] && ! grep -q "tailscale_1.0.0_arm.tgz" "$STUB/calls"'
+check "rollback to an older version pauses the automatic update" 'grep -q "^auto_update=off" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "rollback keeps the version it replaced" 'lib kept_versions | grep -qx 1.2.0'
+
+serve 1.6.0
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" update >/dev/null 2>&1
+serve 1.8.0
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" update >/dev/null 2>&1
+check "only the 2 newest old versions are kept" '[ "$(lib kept_versions | tr "\n" " ")" = "1.6.0 1.2.0 " ]'
+check "the rollback refuses a bad version string" '! sh "$PKG_DIR/launch.sh" rollback "1.0;reboot" >/dev/null 2>&1'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+setup auto_update
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" 1.0.0
+mkdir -p "$R/mnt/us/kindle-tailscale"
+echo "auto_update=weekly" >"$R/mnt/us/kindle-tailscale/settings.txt"
+serve 1.2.0
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" auto-update >/dev/null 2>&1
+check "auto-update installs a newer version" '[ "$(lib current_version)" = 1.2.0 ]'
+serve 1.4.0
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" auto-update >/dev/null 2>&1
+check "auto-update waits a week before the next check" '[ "$(lib current_version)" = 1.2.0 ]'
+echo "auto_update=off" >"$R/mnt/us/kindle-tailscale/settings.txt"
+rm -f "$R/var/local/tailscale/update.checked"
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" auto-update >/dev/null 2>&1
+check "auto_update=off does nothing" '[ "$(lib current_version)" = 1.2.0 ]'
 
 # ---------------------------------------------------------------- languages
 

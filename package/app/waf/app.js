@@ -168,8 +168,9 @@
         setActive($("b-taildrop"), !s.job_running && s.state === "Running");
 
         setText("l-update", t("update"));
-        setText("s-update", s.ts_version || t("missing"));
-        setText("b-update", t("update_btn"));
+        setText("s-update", (s.ts_version || t("missing")) +
+            (s.auto_update === "weekly" ? " · " + t("autoUpdateOn") : " · " + t("autoUpdateOff")));
+        setText("b-update", t("versions"));
         setActive($("b-update"), !s.job_running && s.kernel_ok);
 
         setText("l-autostart", t("autostart"));
@@ -285,6 +286,64 @@
         setTimeout(function () { $("overlay").innerHTML = ""; }, 300);
     }
 
+    // ---------------------------------------------------------- versions
+
+    function openVersionsDialog() {
+        var ov = $("overlay");
+        ov.innerHTML = '<div class="dialog"><div class="dtitle">' + t("update") + "</div><p>" +
+            t("loading") + "</p></div>";
+        show("overlay", true);
+        api("versions", function (v) {
+            if (!v || !v.ok) { closeOverlay(); return; }
+            var html = '<div class="dialog"><div class="dtitle">' + t("update") + "</div>";
+            html += '<div class="dline">' + t("installedVersion") + ": <b>" + (v.current || t("missing")) + "</b></div>";
+            if (v.remote.length && v.remote[0] !== v.current) {
+                html += '<button type="button" class="lrow ok" data-a="update">' +
+                    t("updateTo").replace("{1}", v.remote[0]) + "</button>";
+            } else if (v.current) {
+                html += '<div class="dline">' + t("upToDate") + "</div>";
+            }
+            html += '<table class="dbuttons"><tr><td class="dlabel">' + t("autoUpdate") + "</td><td>" +
+                '<button type="button" class="seg first' + (v.auto_update === "off" ? " sel" : "") +
+                '" data-a="auto-off">' + t("off") + "</button>" +
+                '<button type="button" class="seg last wide' + (v.auto_update === "weekly" ? " sel" : "") +
+                '" data-a="auto-weekly">' + t("weekly") + "</button></td></tr></table>";
+            var older = [], seen = {}, i;
+            for (i = 0; i < v.kept.length; i++) { older.push([v.kept[i], true]); seen[v.kept[i]] = true; }
+            for (i = 0; i < v.remote.length; i++) {
+                if (!seen[v.remote[i]] && v.remote[i] !== v.current && older.length < 5) { older.push([v.remote[i], false]); }
+            }
+            if (older.length) {
+                html += '<div class="dsub">' + t("rollbackTitle") + "</div>";
+                for (i = 0; i < older.length; i++) {
+                    html += '<button type="button" class="lrow" data-a="rb:' + older[i][0] + '">' +
+                        t("rollbackTo").replace("{1}", older[i][0]) +
+                        '<span class="lauto">' + (older[i][1] ? t("kept") : t("download")) + "</span></button>";
+                }
+            }
+            if (v.log) { html += '<div class="dlog">' + v.log.replace(/</g, "&lt;").replace(/\n/g, "<br>") + "</div>"; }
+            html += '<button type="button" class="lrow cancel" data-a="close">' + t("close") + "</button></div>";
+            ov.innerHTML = html;
+            var b = ov.getElementsByTagName("button");
+            for (i = 0; i < b.length; i++) {
+                bindPress(b[i], (function (a) {
+                    return function () {
+                        if (a === "close") { closeOverlay(); return; }
+                        if (a === "update") { closeOverlay(); run("update"); return; }
+                        if (a === "auto-off" || a === "auto-weekly") {
+                            api("set?k=auto_update&v=" + (a === "auto-off" ? "off" : "weekly"), function (d) {
+                                took(d);
+                                openVersionsDialog();
+                            });
+                            return;
+                        }
+                        if (a.indexOf("rb:") === 0) { closeOverlay(); run("rollback?v=" + a.substring(3)); }
+                    };
+                }(b[i].getAttribute("data-a"))));
+            }
+        });
+    }
+
     function openLangDialog() {
         var codes = [], c, html, i;
         for (c in I18N) { if (I18N.hasOwnProperty(c)) { codes.push(c); } }
@@ -372,7 +431,7 @@
         run(status.running ? "stop" : "start");
     });
     bindPress($("b-taildrop"), function () { run("taildrop"); });
-    bindPress($("b-update"), function () { run("update"); });
+    bindPress($("b-update"), openVersionsDialog);
 
     // Test hook: launch.sh writes "autotest" into the session only when the
     // developer sets KTS_AUTOTEST. It presses one control like a finger.

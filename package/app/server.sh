@@ -101,27 +101,29 @@ status_json() {
     fi
     _out=$(tail -n 4 "$JOB_OUT_FILE" 2>/dev/null)
     _pkgver=$(sed -n 's/.*"version": *\[\([0-9]*\), *\([0-9]*\), *\([0-9]*\)\].*/\1.\2.\3/p' "$PKG_DIR/manifest.json")
-    printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
+    printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"auto_update":%s,"update_note":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
         "$(json_str "$_pkgver")" "$_kernel" "$_bin" "$_running" "$(json_str "$_state")" \
         "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
         "$(json_str "$(cat "$RUN_DIR/mode" 2>/dev/null)")" "$(json_str "$(get proxy)")" \
         "$(json_str "$_tsver")" "$_auto" \
         "$(json_str "$(quick_selected | tr '\n' ',' | sed 's/,$//')")" \
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \
-        "$(json_str "$(lang)")" "$(json_str "$(get lang)")" "$(json_str "$(system_lang)")" "$(json_str "$_url")" \
+        "$(json_str "$(lang)")" "$(json_str "$(get lang)")" "$(json_str "$(system_lang)")" "$(json_str "$(get auto_update)")" \
+        "$(json_str "$(tail -n 1 "$UPDATE_LOG" 2>/dev/null)")" "$(json_str "$_url")" \
         "$(json_str "$_job")" "$_job_running" "$(json_str "$_out")"
 }
 
 start_job() {
+    # start_job ACTION [ARG]; ARG is validated by the caller.
     if job_running; then
         fail "409 Conflict" "busy"
     fi
     echo "$1" >"$JOB_NAME_FILE"
     : >"$JOB_OUT_FILE"
     if command -v setsid >/dev/null 2>&1; then
-        setsid sh "$PKG_DIR/launch.sh" "$1" </dev/null >"$JOB_OUT_FILE" 2>&1 &
+        setsid sh "$PKG_DIR/launch.sh" "$1" ${2:+"$2"} </dev/null >"$JOB_OUT_FILE" 2>&1 &
     else
-        sh "$PKG_DIR/launch.sh" "$1" </dev/null >"$JOB_OUT_FILE" 2>&1 &
+        sh "$PKG_DIR/launch.sh" "$1" ${2:+"$2"} </dev/null >"$JOB_OUT_FILE" 2>&1 &
     fi
     echo $! >"$JOB_PID_FILE"
     log "app: job $1"
@@ -133,6 +135,15 @@ case "$ACTION" in
         reply "200 OK" "$(status_json)" ;;
     start|stop|taildrop|update|autostart-on|autostart-off)
         start_job "$ACTION" ;;
+    rollback)
+        _v=$(param v)
+        valid_version "$_v" || fail "400 Bad Request" "version"
+        start_job rollback "$_v" ;;
+    versions)
+        _kept=$(kept_versions | awk '{printf "%s\"%s\"", (NR > 1 ? "," : ""), $0}')
+        _remote=$(run_limited 20 remote_versions 2>/dev/null | awk '{printf "%s\"%s\"", (NR > 1 ? "," : ""), $0}')
+        _latest=$(cat "$RUN_DIR/latest-version" 2>/dev/null)
+        reply "200 OK" "{\"ok\":true,\"current\":$(json_str "$(current_version)"),\"latest\":$(json_str "$_latest"),\"kept\":[$_kept],\"remote\":[$_remote],\"auto_update\":$(json_str "$(get auto_update)"),\"log\":$(json_str "$(tail -n 5 "$UPDATE_LOG" 2>/dev/null)")}" ;;
     quick)
         _v=$(param v)
         set_setting quick_actions "$_v" || fail "400 Bad Request" "value"
@@ -142,7 +153,7 @@ case "$ACTION" in
     set)
         _k=$(param k)
         _v=$(param v)
-        case "$_k" in lang|ssh) ;; *) fail "400 Bad Request" "key" ;; esac
+        case "$_k" in lang|ssh|auto_update) ;; *) fail "400 Bad Request" "key" ;; esac
         set_setting "$_k" "$_v" || fail "400 Bad Request" "value"
         reply "200 OK" "$(status_json)" ;;
     *)

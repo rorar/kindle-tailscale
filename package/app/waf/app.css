@@ -55,3 +55,8 @@ button.lrow.check { height: 96px; margin-bottom: 8px; }
 table.dbuttons { width: 100%; border-collapse: separate; border-spacing: 12px 0; margin-top: 8px; }
 table.dbuttons td { width: 50%; }
 button.lrow.ok { background: #000; color: #fff; font-weight: bold; text-align: center; }
+.dline { font-size: 32px; margin: 6px 0 14px 0; }
+.dsub { font-size: 30px; font-weight: bold; margin: 18px 0 10px 0; }
+.dlabel { font-size: 32px; font-weight: bold; }
+button.seg.wide { width: 220px; }
+.dlog { font-size: 22px; line-height: 30px; border-left: 6px solid #000; padding-left: 14px; margin: 12px 0; }

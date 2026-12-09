@@ -205,6 +205,8 @@ do_start() {
     if [ "$(backend_state)" = Running ]; then
         rm -f "$STATE_KEY_FILE" "$LOGIN_URL_FILE"
         do_status
+        [ -z "${KTS_NO_AUTO_UPDATE:-}" ] &&
+            sys setsid sh "$PKG_DIR/launch.sh" auto-update </dev/null >/dev/null 2>&1 &
         return 0
     fi
     if [ "$(backend_state)" = NeedsLogin ]; then
@@ -270,7 +272,27 @@ do_taildrop() {
     fi
 }
 
+# health_check WAS_RUNNING returns 0 if the programs in use work. A
+# Tailscale that ran before must reach "Running" again within 45 seconds.
+health_check() {
+    [ -n "$(current_version)" ] || return 1
+    "$TSD" --version >/dev/null 2>&1 || return 1
+    [ "$1" = 1 ] || return 0
+    start_daemon >/dev/null 2>&1 || return 1
+    _n=0
+    while [ "$_n" -lt "${KTS_HEALTH_WAIT:-45}" ]; do
+        [ "$(backend_state)" = Running ] && return 0
+        sleep 2
+        _n=$((_n + 2))
+    done
+    return 1
+}
+
+# do_update [VERSION] installs VERSION, or the newest stable version, or an
+# archive on USB storage. Then it checks the new programs. If they fail, it
+# goes back to the version before, without asking.
 do_update() {
+    _want=${1:-}
     _lock=$RUN_DIR/update.lock
     if ! mkdir "$_lock" 2>/dev/null; then
         msg an_update_is_already_running
@@ -279,36 +301,86 @@ do_update() {
     trap 'rmdir "$_lock" 2>/dev/null' EXIT
     _was_running=0
     daemon_pid >/dev/null && _was_running=1
-
-    _current=""
-    binaries_ok && _current=$("$TS" version 2>/dev/null | head -n 1)
+    _before=$(current_version)
     _offline=$DATA_DIR/tailscale_$(pinned_version)_arm.tgz
 
-    if [ -f "$_offline" ]; then
+    if [ -z "$_want" ] && [ -f "$_offline" ]; then
         msg installing_from_usb_file
-        install_from_tgz "$_offline" "$(pinned_sha256)" && rm -f "$_offline"
+        install_from_tgz "$_offline" "$(pinned_sha256)" && rm -f "$_offline" || return 1
     else
-        _latest=$(latest_version)
-        if [ -z "$_latest" ]; then
-            msg no_connection_to_pkgs_tailscale
-            return 1
+        if [ -z "$_want" ]; then
+            _want=$(latest_version)
+            if [ -z "$_want" ]; then
+                msg no_connection_to_pkgs_tailscale
+                return 1
+            fi
         fi
-        if [ "$_latest" = "$_current" ]; then
-            msg tailscale_is_up_to_date "$_current"
+        valid_version "$_want" || return 1
+        if [ "$_want" = "$_before" ]; then
+            msg tailscale_is_up_to_date "$_before"
             return 0
         fi
-        if [ "$_latest" = "$(pinned_version)" ]; then
-            download_and_install "$_latest" "$(pinned_sha256)"
+        [ "$_was_running" = 1 ] && kill_daemon
+        if [ -d "$VERSIONS_DIR/$_want" ]; then
+            restore_version "$_want" || return 1
+        elif [ "$_want" = "$(pinned_version)" ]; then
+            download_and_install "$_want" "$(pinned_sha256)" || { [ "$_was_running" = 1 ] && start_daemon >/dev/null 2>&1; return 1; }
         else
-            download_and_install "$_latest" ""
+            download_and_install "$_want" "" || { [ "$_was_running" = 1 ] && start_daemon >/dev/null 2>&1; return 1; }
         fi
-    fi || return 1
+    fi
 
-    msg update_installed "$("$TS" version 2>/dev/null | head -n 1)"
-    if [ "$_was_running" = 1 ]; then
-        do_start
+    _after=$(current_version)
+    msg update_checking "$_after"
+    if health_check "$_was_running"; then
+        update_log "$_before -> $_after ok"
+        prune_versions
+        msg update_installed "$_after"
+        return 0
+    fi
+    update_log "$_before -> $_after failed, back to $_before"
+    kill_daemon
+    # The failed version is not kept, so nobody rolls back to it.
+    [ -n "$_before" ] && [ -d "$VERSIONS_DIR/$_before" ] && rm -f "$TS" "$TSD"
+    if [ -n "$_before" ] && restore_version "$_before"; then
+        [ "$_was_running" = 1 ] && start_daemon >/dev/null 2>&1
+        msg update_rolled_back "$_after" "$_before"
+    else
+        msg update_failed_no_rollback "$_after"
+    fi
+    return 1
+}
+
+# do_rollback VERSION installs an older version and pauses the automatic
+# update, so it does not undo the choice.
+do_rollback() {
+    valid_version "${1:-}" || return 1
+    do_update "$1" || return 1
+    if version_gt "$(latest_version_cached)" "$1"; then
+        set_setting auto_update off
+        msg auto_update_paused
     fi
 }
+
+# do_auto_update updates once a week if auto_update=weekly. It runs in the
+# background after a start.
+do_auto_update() {
+    [ "$(get auto_update)" = weekly ] || return 0
+    _now=$(date +%s)
+    _last=$(cat "$UPDATE_STAMP" 2>/dev/null)
+    case "$_last" in ""|*[!0-9]*) _last=0 ;; esac
+    [ $((_now - _last)) -ge 604800 ] || return 0
+    _latest=$(latest_version)
+    [ -n "$_latest" ] || return 0
+    mkdir -p "$STATE_DIR"
+    echo "$_now" >"$UPDATE_STAMP"
+    _cur=$(current_version)
+    if version_gt "$_latest" "$_cur"; then
+        update_log "auto: $_cur -> $_latest"
+        do_update "$_latest"
+    fi
+}
+
 
 autostart_job_text() {
     cat <<EOF
@@ -413,7 +485,7 @@ do_app() {
     _port=$((40000 + 0x$(random_hex 2) % 10000))
     _autotest=""
     case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update|b-lang|b-quick) _autotest=$KTS_AUTOTEST ;;
+        main|b-taildrop|b-update|b-lang|b-quick|b-ob) _autotest=$KTS_AUTOTEST ;;
     esac
     printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s"};\n' \
         "$_port" "$_token" "$_autotest" >"$APP_SESSION"
@@ -495,7 +567,9 @@ case "${1:-}" in
     stop) do_stop ;;
     status) do_status ;;
     taildrop) do_taildrop ;;
-    update) do_update ;;
+    update) do_update "${2:-}" ;;
+    rollback) do_rollback "${2:-}" ;;
+    auto-update) KTS_NO_AUTO_UPDATE=1 do_auto_update ;;
     autostart-on) do_autostart_on ;;
     autostart-off) do_autostart_off ;;
     autostart-run) do_autostart_run ;;
