@@ -207,7 +207,7 @@ The workflow checks the inputs, takes the report from `kmod-reports`, downloads 
 
 A maintainer tests the module on a device and takes it over with a pull request into `package/kmod/<folder>/`. Only a module with an `insmod` test on a real device goes into the package or the module index.
 
-**Cost:** The repository is private, so the run time counts against the free minutes for Actions. The Paperwhite 4 build took about 10 minutes, about 2.1 GB of disk, and 394 MB for the source archive in the cache.
+**Cost:** The repository is private, so the run time counts against the free minutes for Actions. The first Paperwhite 4 build on GitHub took 14 minutes, 12 of them for the kernel objects. The source archive takes 394 MB in the cache.
 
 ### Module index
 

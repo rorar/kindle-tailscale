@@ -207,7 +207,7 @@ Der Workflow prüft die Eingaben, holt den Bericht aus `kmod-reports`, lädt das
 
 Ein Maintainer testet das Modul auf einem Gerät und übernimmt es per Pull Request nach `package/kmod/<Ordner>/`. Nur ein Modul mit einem `insmod`-Test auf einem echten Gerät kommt ins Paket oder in den Modul-Index.
 
-**Kosten:** Das Repository ist privat, die Laufzeit zählt also gegen die freien Minuten für Actions. Der Bau für den Paperwhite 4 dauerte etwa 10 Minuten, brauchte etwa 2,1 GB Platte und 394 MB für das Quellarchiv im Cache.
+**Kosten:** Das Repository ist privat, die Laufzeit zählt also gegen die freien Minuten für Actions. Der erste Bau für den Paperwhite 4 auf GitHub dauerte 14 Minuten, 12 davon für die Kernel-Objekte. Das Quellarchiv belegt 394 MB im Cache.
 
 ### Modul-Index
 
