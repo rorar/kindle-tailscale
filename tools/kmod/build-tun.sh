@@ -66,12 +66,13 @@ NAME=${KREL}_$(echo "$PV" | sha256sum | cut -c1-8)
 OUT=$REPO/package/kmod/$NAME
 mkdir -p "$OUT"
 cp "$W/ext/tun.ko" "$OUT/tun.ko"
+cp "$W/report/config.gz" "$OUT/config.gz"
 printf '%s\n' "$PV" >"$OUT/proc_version"
 sha256sum "$OUT/tun.ko" | cut -d' ' -f1 >"$OUT/sha256"
 cat >"$OUT/SOURCE.txt" <<EOT
 tun.ko for $PV
 Source: $URL (MD5 $MD5)
-Configuration: /proc/config.gz of the device, CONFIG_TUN=m as the only change.
+Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
 Compiler: arm-linux-gnueabihf-gcc 5.4.0 (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
 Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.
 License: GPL-2.0 (Linux kernel source).

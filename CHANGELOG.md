@@ -10,6 +10,10 @@ All notable changes to this project are listed here. The format follows
 
 - Tailscale stopped when a USB cable was plugged in. The Kindle takes the USB storage away then, and tailscaled, which ran from that storage, crashed with SIGBUS (seen on a Paperwhite 4). tailscaled now runs from a copy in `/var/local/kindle-tailscale-bin` (about 38 MB), refreshed when the program changes. Without enough space it runs from USB storage as before.
 
+### Added
+
+- The kernel configuration that `tun.ko` was built with (`package/kmod/<kernel>/config.gz`), so the GPL source for the module is complete with Amazon's archive and the build script.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

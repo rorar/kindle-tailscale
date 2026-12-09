@@ -32,7 +32,7 @@ The module is built without changes to the source code, from Amazon's GPL source
 
 - **Archive:** `Kindle_src_5.18.1_4417610025.tar.gz`, file `gplrelease/linux-4.1.15.tar.gz` in it. MD5 of the archive: `cb8b18f2e43472792610a248905ad726`.
 - **Download page:** Amazon "Kindle Source Code", <https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720>
-- **Configuration:** the configuration of the device (`/proc/config.gz` of a Kindle Paperwhite 4 with firmware 5.18.1), with `CONFIG_TUN=m` as the only change. The device report of the package (`kpm launch kindle-tailscale report`) contains this file as `config.gz`.
+- **Configuration:** the configuration of the device (`/proc/config.gz` of a Kindle Paperwhite 4 with firmware 5.18.1), with `CONFIG_TUN=m` as the only change. It ships next to the module as `package/kmod/4.1.15-lab126_2025-03-14/config.gz`.
 - **Build scripts:** `tools/kmod/build-tun.sh`, `tools/kmod/Dockerfile`, and `tools/kmod/verify-crcs.py` in this repository. Compiler: `arm-linux-gnueabihf-gcc` 5.4.0 (Ubuntu 16.04), then `strip --strip-debug`.
 
 **Rebuild:**
