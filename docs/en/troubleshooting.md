@@ -46,6 +46,9 @@
 | The connection stops when the screen goes off. | In standby, the Kindle turns off Wi-Fi. | This is normal. After the Kindle wakes up, Tailscale connects again. |
 | A different Tailscale program does not run anymore. | Only one tailscaled can run. **Connect** and **Tailscale Start** stop the others. | See [migration.md](migration.md). |
 | SSH through Tailscale does not work. | `ssh` is `off`, or your tailnet rules do not permit it. | In the app, set "Tailscale SSH" to **On**, or set `ssh=on` in `settings.txt`. Check the rules. |
+| The app shows "Mode: userspace", although `mode=auto` is set. | The kernel has no TUN, and the package has no module for this kernel build. Or the module did not load. Then `/tmp/kindle-tailscale/kindle-tailscale.log` has a line with "tun.ko checksum wrong" or "insmod failed". | Tailscale works, but only programs with the proxy setting reach the tailnet. For TUN, make a device report, see "Your Kindle has no TUN and no bundled module" in [compatibility.md](compatibility.md). |
+| Tailnet names, for example bookserver, do not resolve in other programs. | The mode is `userspace`. Or `tun_dns` is `off`. Or the Kindle connected to the Wi-Fi again and wrote its DNS file again. | Check the mode in the app. Set `tun_dns=on`, then tap **Disconnect** and **Connect**. After a Wi-Fi reconnect, wait 30 seconds. Then the package has put the resolver of Tailscale back. |
+| The Kindle froze after **Connect**. | The bundled kernel module does not fit the kernel. | Restart the Kindle. The module is only in the memory, so the restart removes it. Set `mode=userspace` in `settings.txt` over USB. Then send a device report, see [compatibility.md](compatibility.md). If the autostart is on and the Kindle freezes again after the restart, use the recovery methods below. |
 
 ## The Kindle does not start correctly after you turned on the autostart
 

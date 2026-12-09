@@ -358,14 +358,37 @@ run_limited() {
     return $_rc
 }
 
-# daemon_pid prints the PID of our tailscaled, if it runs.
+# daemon_pid prints the PID of the running tailscaled. If the PID file is
+# stale (for example after two starts at the same time), it takes the
+# running tailscaled and repairs the file.
 daemon_pid() {
     _p=$(cat "$RUN_DIR/tailscaled.pid" 2>/dev/null)
     if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
         echo "$_p"
         return 0
     fi
+    _p=$(sys pidof tailscaled 2>/dev/null | awk '{print $1}')
+    if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
+        mkdir -p "$RUN_DIR" 2>/dev/null
+        echo "$_p" >"$RUN_DIR/tailscaled.pid"
+        echo "$_p"
+        return 0
+    fi
     return 1
+}
+
+# current_mode prints tun or userspace for the running tailscaled.
+current_mode() {
+    _m=$(cat "$RUN_DIR/mode" 2>/dev/null)
+    if [ -z "$_m" ]; then
+        if ts status --json --peers=false 2>/dev/null | grep -q '"TUN"[[:space:]]*:[[:space:]]*true'; then
+            _m=tun
+        else
+            _m=userspace
+        fi
+        echo "$_m" >"$RUN_DIR/mode" 2>/dev/null
+    fi
+    echo "$_m"
 }
 
 # backend_state prints the BackendState of tailscaled, e.g. Running.

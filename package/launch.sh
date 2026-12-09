@@ -112,13 +112,18 @@ dns_restore() {
 start_dns_keeper() {
     [ "$(get tun_dns)" = on ] || return 0
     dns_apply
+    # The keeper writes its own PID: $! here would be a subshell of sys().
     sys setsid sh "$PKG_DIR/launch.sh" dns-keeper </dev/null >/dev/null 2>&1 &
-    echo $! >"$RUN_DIR/dns.pid"
 }
 
 do_dns_keeper() {
-    while daemon_pid >/dev/null && [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ]; do
+    # One keeper only: an older one ends when its PID is no longer in the file.
+    echo $$ >"$RUN_DIR/dns.pid"
+    while :; do
         sleep "${KTS_DNS_INTERVAL:-30}"
+        [ "$(cat "$RUN_DIR/dns.pid" 2>/dev/null)" = "$$" ] || break
+        daemon_pid >/dev/null || break
+        [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] || break
         dns_apply
     done
 }
@@ -345,7 +350,7 @@ do_status() {
     fi
     _state=$(backend_state)
     _ip=$(ts ip -4 2>/dev/null | head -n 1)
-    _mode=$(cat "$RUN_DIR/mode" 2>/dev/null)
+    _mode=$(current_mode)
     if [ -n "$_state" ]; then msg status_state "$_state"; else msg status_state_unknown; fi
     [ -n "$_ip" ] && msg address "$_ip"
     msg mode_proxy "$_mode" "$(get proxy)"
@@ -741,7 +746,7 @@ do_report() {
     sed -n '1p' "$KT_ROOT/etc/prettyversion.txt" >"$_r/firmware" 2>/dev/null
     { tun_loaded && echo "tun loaded" || echo "tun not loaded"
       zcat "$_r/config.gz" 2>/dev/null | grep -E "^(# )?CONFIG_(TUN|MODULES|MODVERSIONS|MODULE_SIG)[ =]"; } >"$_r/tun_state"
-    # the 5 smallest modules are enough for the symbol check
+    # 5 small modules (under 200 KB) are enough for the symbol check
     find "$KT_ROOT/lib/modules/$(sys uname -r)" -name "*.ko" -size -200k 2>/dev/null | head -n 5 |
         while read -r _m; do cp "$_m" "$_r/modules/"; done
     tar -czf "$DATA_DIR/device-report.tar.gz" -C "$_r" . 2>/dev/null

@@ -13,6 +13,7 @@ Dieses Projekt stammt nicht von Tailscale Inc. und nicht von Amazon. Die Tailsca
 - **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
 - **Gerätename:** gib dem Kindle einen eigenen Namen in deinem Tailnet, zum Beispiel kindle-anna, in der App und im Einrichtungs-Assistenten
 - **Quick Actions** auf Wunsch: bis zu 7 einzelne Einträge in der Bibliothek, einzeln wählbar in der App
+- **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung.
 - **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP. Die App trägt ihn in KOReader ein, mit Sicherung und Rückgängig.
 - **Taildrop:** Dateien vom Handy an den Kindle schicken. Die App wartet bis zu 5 Minuten, und du kannst das Warten abbrechen. Nicht möglich auf einem Kindle mit ACL-Tag.
 - **Update** der Tailscale-Programme, mit Prüfsumme, auch offline
@@ -24,7 +25,7 @@ Dieses Projekt stammt nicht von Tailscale Inc. und nicht von Amazon. Die Tailsca
 
 ## Kompatibilität in Kürze
 
-Getestet auf dem Kindle Paperwhite 4. Erwartet auf allen Kindles der Plattform `kindlehf` mit Linux 3.2 oder neuer. Ältere Geräte mit Linux 3.0 laufen wahrscheinlich nicht. Details: [docs/de/compatibility.md](docs/de/compatibility.md).
+Getestet auf dem Kindle Paperwhite 4. Erwartet auf allen Kindles der Plattform `kindlehf` mit Linux 3.2 oder neuer. Ältere Geräte mit Linux 3.0 laufen wahrscheinlich nicht. TUN für jedes Programm ist auf dem Paperwhite 4 mit Firmware 5.18.1 getestet. Details: [docs/de/compatibility.md](docs/de/compatibility.md).
 
 ## Welches Dokument passt zu dir?
 

@@ -322,6 +322,19 @@ sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
 check "the upgrade starts Tailscale again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out"'
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
+# ---------------------------------------------------------------- stale PID file
+
+setup stalepid
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+sleep 60 &
+LIVE=$!
+printf '#!/bin/sh\necho %s\n' "$LIVE" >"$R/stubs/pidof"
+mkdir -p "$R/tmp/kindle-tailscale"
+echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
+check "a stale PID file is repaired from the running tailscaled" '[ "$(lib daemon_pid)" = "$LIVE" ] && [ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$LIVE" ]'
+kill "$LIVE" 2>/dev/null
+wait "$LIVE" 2>/dev/null
+
 # ---------------------------------------------------------------- TUN module and DNS
 
 # ko_load runs load_bundled_tun from launch.sh in a subshell.
@@ -355,6 +368,24 @@ echo Running >"$STUB/state"
 check "DNS puts the tailnet resolver first and keeps the Wi-Fi server" '[ "$(sed -n 1p "$R/var/run/resolv.conf")" = "nameserver 100.100.100.100" ] && grep -q "^nameserver 192.0.2.1" "$R/var/run/resolv.conf"'
 ( . "$PKG_DIR/lib.sh"; eval "$(sed -n "/^dns_apply()/,/^}/p;/^dns_restore()/,/^}/p" "$PKG_DIR/launch.sh")"; RESOLV=$R/var/run/resolv.conf; RESOLV_SAVED=$R/tmp/kindle-tailscale/resolv.wifi; dns_restore )
 check "DNS restore puts the Wi-Fi file back" '[ "$(cat "$R/var/run/resolv.conf")" = "nameserver 192.0.2.1" ]'
+echo tun >"$R/tmp/kindle-tailscale/mode"
+sleep 60 &
+DAEMON_STUB=$!
+echo "$DAEMON_STUB" >"$R/tmp/kindle-tailscale/tailscaled.pid"
+KTS_DNS_INTERVAL=1 sh "$PKG_DIR/launch.sh" dns-keeper </dev/null >/dev/null 2>&1 &
+KEEPER=$!
+sleep 2
+check "the DNS keeper records its own PID" '[ "$(cat "$R/tmp/kindle-tailscale/dns.pid")" = "$KEEPER" ]'
+echo 1 >"$R/tmp/kindle-tailscale/dns.pid"
+sleep 3
+check "a keeper ends when another one took over" '! kill -0 "$KEEPER" 2>/dev/null'
+KTS_DNS_INTERVAL=1 sh "$PKG_DIR/launch.sh" dns-keeper </dev/null >/dev/null 2>&1 &
+KEEPER=$!
+sleep 2
+kill "$DAEMON_STUB" 2>/dev/null; wait "$DAEMON_STUB" 2>/dev/null
+printf '#!/bin/sh\nexit 1\n' >"$R/stubs/pidof"; chmod 755 "$R/stubs/pidof"
+sleep 3
+check "the keeper ends when tailscaled stops" '! kill -0 "$KEEPER" 2>/dev/null'
 check "mode auto is the default" '[ "$(lib get mode)" = auto ]'
 
 # ---------------------------------------------------------------- taildrop and device name

@@ -9,7 +9,7 @@ Der USB-Speicher (`/mnt/us`) ist für jeden lesbar, der den Kindle an einen Comp
 
 | Datei | Ort | Lesbar über USB | Inhalt |
 | --- | --- | --- | --- |
-| Paket-Skripte | `/mnt/us/kmc/kpm/packages/kindle-tailscale/` | ja | Shell-Skripte, Sprachdateien und die App-Seite, keine Geheimnisse |
+| Paket-Skripte | `/mnt/us/kmc/kpm/packages/kindle-tailscale/` | ja | Shell-Skripte, Sprachdateien, die App-Seite und die Kernel-Module in `kmod/`, keine Geheimnisse |
 | Tailscale-Programme | `/mnt/us/kindle-tailscale/bin/` | ja | offizielle Programme von Tailscale |
 | Gespeicherte Versionen | `/mnt/us/kindle-tailscale/versions/` | ja | bis zu 2 ältere Versionen der offiziellen Programme |
 | `settings.txt` | `/mnt/us/kindle-tailscale/` | ja | Einstellungen, keine Geheimnisse |
@@ -21,7 +21,8 @@ Der USB-Speicher (`/mnt/us`) ist für jeden lesbar, der den Kindle an einen Comp
 | App-Seite | `/var/local/mesquite/kindle-tailscale/` | nein | Kopie von HTML, JavaScript, CSS und Texten der App, keine Geheimnisse |
 | `session.js` (nur solange die App offen ist) | `/var/local/mesquite/kindle-tailscale/` (Rechte 644) | nein | Port und Token des App-Servers |
 | App-Registrierung | `/var/local/appreg.db` | nein | Ein Eintrag für `io.github.rorar.kindletailscale` mit dem Startbefehl der App-Seite |
-| Logs, Meldungen der App-Aktionen, Liste der Versionen | `/tmp/kindle-tailscale/` | nein | verschwinden beim Neustart |
+| Logs, Meldungen der App-Aktionen, Liste der Versionen, Kopie der DNS-Datei des WLANs (`resolv.wifi`) | `/tmp/kindle-tailscale/` | nein | verschwinden beim Neustart |
+| Geräte-Bericht (nur, wenn du ihn erstellst) | `/mnt/us/kindle-tailscale/device-report.tar.gz` | ja | Kernel-Version, Kernel-Konfiguration, Firmware-Version, TUN-Zustand, bis zu 5 Kernel-Module des Kindle. Keine Seriennummer. Siehe [compatibility.md](compatibility.md). |
 | Autostart-Job (nur wenn eingeschaltet) | `/etc/upstart/kindle-tailscale.conf` | nein | 15 Zeilen Startskript |
 
 Der USB-Speicher nutzt FAT. FAT überschreibt gelöschte Dateien nicht sofort. Ein gelöschter Auth-Key lässt sich deshalb eine Zeit lang wiederherstellen. Nutze nur Einmal-Keys. Der Weg mit QR-Code legt gar keinen Key ab.
@@ -36,7 +37,9 @@ Scriptlets laufen auf einem Kindle mit Jailbreak als root. Das Paket nutzt diese
 
 - Start und Stopp von tailscaled
 - Lesen und Schreiben in `/var/local/tailscale` und `/tmp/kindle-tailscale`
-- im Modus `tun`: `modprobe tun`, falls nötig `mknod /dev/net/tun`, und 2 Firewall-Regeln für `tailscale0`, nur im Arbeitsspeicher
+- für den TUN-Modus (`mode=auto` oder `mode=tun`): `modprobe tun`, sonst `insmod` des mitgelieferten Moduls, falls nötig `mknod /dev/net/tun`, und 2 Firewall-Regeln für `tailscale0`, alles nur im Arbeitsspeicher. Siehe „Das Kernel-Modul“ unten.
+- im TUN-Modus mit `tun_dns=on`: `/var/run/resolv.conf` (tmpfs) ändern und bei **Trennen** zurückspielen. Siehe „DNS im TUN-Modus“ unten.
+- für den Geräte-Bericht: Kernel-Daten lesen und bis zu 5 Kernel-Module in den USB-Speicher kopieren
 - beim Öffnen der App: die App-Seite nach `/var/local/mesquite/kindle-tailscale/` kopieren, die Texte dort nach `i18n.js` schreiben, die App-Seite in `/var/local/appreg.db` eintragen und den App-Server starten
 - bei einem Update oder Versionswechsel: die Tailscale-Programme laden, prüfen und ersetzen, und die alten nach `versions/` verschieben
 - beim automatischen Update: dasselbe, im Hintergrund nach einem Verbinden, ohne Antippen
@@ -129,6 +132,44 @@ Mit `auto_update=weekly` (Standard) installiert das Paket neue Tailscale-Version
 
 Willst du über jede neue Version selbst entscheiden, setze `auto_update=off`. Dann lädt das Paket nichts ohne Antippen.
 
+## Das Kernel-Modul
+
+Das Paket bringt in `kmod/` ein `tun.ko` für bekannte Kernel-Builds des Kindle mit. Das erste ist für den Kindle Paperwhite 4 mit Firmware 5.18.1 (Linux 4.1.15-lab126). Sein Kernel hat kein TUN, nimmt aber Module an.
+
+**Quelle:** Das Modul stammt aus Amazons GPL-Quellen `Kindle_src_5.18.1_4417610025.tar.gz`, gelistet unter https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720. Der Bau nutzt die Kernel-Konfiguration des Geräts (`/proc/config.gz`). Die einzige Änderung ist `CONFIG_TUN=m`. `SOURCE.txt` neben dem Modul nennt die MD5 des Quellarchivs, den Compiler und die Prüfungen. `tools/kmod/` im Repository baut das Modul in einem Container nach, siehe [development.md](development.md).
+
+**Prüfungen vor der Veröffentlichung:**
+
+- Die Versionskennung des Moduls (vermagic) ist gleich der der Module auf dem Gerät.
+- 1116 von 1116 Symbol-Versionen (CRCs), die der Bau mit den Modulen auf dem Gerät teilt, sind gleich.
+- `module_layout` ist gleich.
+- `insmod` funktionierte auf einem Kindle Paperwhite 4 mit Firmware 5.18.1, und tailscaled meldete TUN.
+
+**Prüfungen auf dem Kindle vor jedem Laden:**
+
+- `/proc/version` des Kindle muss genau dem Text in der Datei `proc_version` neben dem Modul entsprechen. Dieser Text enthält die Kernel-Version und die Build-Zeit. Eine andere Firmware hat einen anderen Text, also lädt das Paket das Modul dort nicht.
+- Die SHA-256 von `tun.ko` muss der Datei `sha256` daneben entsprechen.
+- Der Kernel prüft selbst die Symbol-Versionen des Moduls (`CONFIG_MODVERSIONS=y`) und lehnt ein unpassendes Modul ab.
+
+**Nur im Arbeitsspeicher:** Das Paket lädt das Modul mit `insmod` in den Arbeitsspeicher. Es schreibt nichts in den Systembereich. Ein Neustart entfernt das Modul. Das nächste Verbinden lädt es wieder.
+
+**Risiko:** Ein Modul, das nicht zum Kernel passt, kann den Kindle einfrieren. Die Prüfungen oben machen das unwahrscheinlich, schließen es aber nicht aus. Ein Neustart des Kindle beendet das Problem, weil das Modul nur im Arbeitsspeicher liegt. Setze danach `mode=userspace` und schicke einen Geräte-Bericht, siehe [troubleshooting.md](troubleshooting.md).
+
+**Grenze der Prüfsumme:** Die SHA-256 schützt vor einer beschädigten Datei. Gegen jemanden mit USB-Zugang schützt sie nicht: Modul und Prüfsumme liegen im Paket-Ordner im USB-Speicher, wie die Skripte des Pakets, die ebenfalls als root laufen.
+
+## DNS im TUN-Modus
+
+tailscaled kann die DNS-Server auf dem Kindle nicht setzen. Es versucht, eine Sicherung nach `/etc/resolv.pre-tailscale-backup.conf` zu schreiben, aber `/etc` ist schreibgeschützt. Darum startet das Paket tailscaled im TUN-Modus mit `--accept-dns=false` und setzt das DNS selbst, wenn `tun_dns=on`:
+
+- `/etc/resolv.conf` ist ein Link auf `/var/run/resolv.conf`. Diese Datei liegt auf tmpfs, also nur im Arbeitsspeicher. Das Paket ändert nur diese Datei.
+- Vor der ersten Änderung kopiert das Paket die Datei des WLANs nach `/tmp/kindle-tailscale/resolv.wifi`.
+- Die neue Datei hat zuerst `nameserver 100.100.100.100`, dann die DNS-Server des WLANs, dann die Suchdomain des Tailnets.
+- Ein Hintergrundprozess prüft die Datei alle 30 Sekunden. Nach einem neuen WLAN-Verbinden sichert er die neue Datei des WLANs und schreibt den Resolver von Tailscale wieder hinein.
+- **Trennen** beendet diesen Prozess und spielt die Datei des WLANs zurück. Jedes Verbinden tut dasselbe, bevor es tailscaled startet.
+- Auch ein Neustart des Kindle entfernt die Änderung, weil die Datei im Arbeitsspeicher liegt.
+
+Mit `tun_dns=off` ändert das Paket die Datei nicht.
+
 ## Einstellungen aus dem USB-Speicher
 
 `settings.txt` ist über USB veränderbar, und die Skripte laufen als root. Darum führt das Paket die Datei nie aus. Es liest nur `name=wert`-Zeilen und prüft jeden Wert gegen eine Liste erlaubter Zeichen. Ungültige Werte werden durch den Standard ersetzt. Die App schreibt nur geprüfte Werte in die Datei.
@@ -149,6 +190,7 @@ tailscaled schickt standardmäßig Diagnose-Logs an Tailscale. Mit `no_logs=on` 
 - Solange die App offen ist, kann jedes Programm auf dem Kindle `session.js` lesen, das als root oder als anderer lokaler Benutzer läuft, etwa als Benutzer `framework`. Die Datei hat die Rechte 644. Mit dem Token kann ein solches Programm die Aktionen des App-Servers auslösen, zum Beispiel den Autostart oder Tailscale-SSH einschalten oder den Gerätenamen ändern. Mit `probe` kann es den Kindle Adressen im Tailnet aufrufen lassen und den Statuscode erfahren. Mit `catalogs` kann es die Adressen deiner OPDS-Kataloge lesen. Andere Befehle kann es darüber nicht ausführen. Installiere darum nur Programme, denen du vertraust.
 - Der KOReader-Proxy führt das Programm `luajit` aus dem KOReader-Ordner als root aus. Dieser Ordner liegt im USB-Speicher. Wer USB-Zugang hat, kann dieses Programm ersetzen. KOReader selbst läuft ebenfalls aus diesem Ordner.
 - Im Modus `userspace` gehen nur Programme mit Proxy-Einstellung über Tailscale. Andere Programme nutzen das normale WLAN.
+- Im TUN-Modus erreicht jedes Programm auf dem Kindle das Tailnet. Deine Tailnet-Regeln legen fest, was der Kindle erreicht, siehe [tailnet-admins.md](tailnet-admins.md).
 
 ## Sicherheitsprobleme melden
 

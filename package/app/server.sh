@@ -104,7 +104,7 @@ status_json() {
     printf '{"ok":true,"package":%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"lang":%s,"lang_setting":%s,"system_lang":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,"job":%s,"job_running":%s,"job_output":%s}' \
         "$(json_str "$_pkgver")" "$_kernel" "$_bin" "$_running" "$(json_str "$_state")" \
         "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
-        "$(json_str "$(cat "$RUN_DIR/mode" 2>/dev/null)")" "$(json_str "$(get proxy)")" \
+        "$(json_str "$([ "$_running" = true ] && current_mode)")" "$(json_str "$(get proxy)")" \
         "$(json_str "$_tsver")" "$_auto" \
         "$(json_str "$(quick_selected | tr '\n' ',' | sed 's/,$//')")" \
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \

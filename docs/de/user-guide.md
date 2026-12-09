@@ -14,7 +14,7 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 | Element | Was es zeigt oder tut |
 | --- | --- |
 | Zustand mit Symbol | Ein schwarzer Kreis mit Häkchen und „Verbunden“: Der Kindle ist im Tailnet. Alle anderen Symbole heißen: Der Kindle ist nicht im Tailnet. 3 Punkte: Tailscale startet, oder eine Aktion läuft. Ein Ausrufezeichen: „Anmeldung nötig“ oder „Wartet auf Freigabe“. Ein X: „Aus“, oder die App hat keine Verbindung. |
-| Angaben unter dem Zustand | „Adresse“: Tailscale-Adresse, zum Beispiel `100.64.0.1`. „Gerät“: der Name aus `hostname`. „Modus“ und „Proxy für KOReader“: nur, wenn Tailscale läuft. Dazu ein Hinweis, wenn der Kernel zu alt ist oder die Tailscale-Programme fehlen. |
+| Angaben unter dem Zustand | „Adresse“: Tailscale-Adresse, zum Beispiel `100.64.0.1`. „Gerät“: der Name aus `hostname`. „Modus“ (`tun` oder `userspace`) und „Proxy für KOReader“: nur, wenn Tailscale läuft. Dazu ein Hinweis, wenn der Kernel zu alt ist oder die Tailscale-Programme fehlen. |
 | QR-Code und Link | Erscheint, wenn eine Anmeldung nötig ist. Scanne den QR-Code mit dem Handy. Darunter steht derselbe Link als Text. Solange **Verbinden** läuft und noch kein Link da ist, zeigt die Karte „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. |
 | **Verbinden** / **Trennen** | Startet Tailscale und verbindet den Kindle mit dem Tailnet, oder beendet Tailscale. Die Anmeldung bleibt beim Trennen gespeichert. Während einer Aktion steht dort „Bitte warten …“. |
 | Meldungsfeld | Während einer Aktion: der Name der Aktion und die letzten 4 Zeilen ihrer Meldungen. Danach: das Ergebnis, zum Beispiel „Dateien empfangen.“ |
@@ -29,6 +29,8 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 | Fußzeile | Der Knopf **Einrichtungs-Assistent** und die Version des Pakets, zum Beispiel „kindle-tailscale 0.4.0“. |
 
 Ein gestrichelter Knopf reagiert nicht. Das passiert, wenn eine Aktion noch läuft, wenn Tailscale nicht verbunden ist (**Abholen**), wenn der Kindle ein ACL-Tag hat (**Abholen**), wenn die Programme fehlen (**Verbinden**) oder wenn der Kernel zu alt ist (**Versionen**). Es läuft immer nur eine Aktion. Tippst du währenddessen eine zweite an, meldet die App „Eine andere Aktion läuft noch.“
+
+**Scrollen:** Bewege den Finger auf der Seite nach oben oder unten. Die Seite folgt dem Finger. Ein Wisch, der auf einem Knopf beginnt, drückt den Knopf nicht. Ein Knopf reagiert nur auf ein Tippen: Der Finger hebt sich, nachdem er sich weniger als 30 Pixel bewegt hat.
 
 ## Einrichtungs-Assistent
 
@@ -243,9 +245,62 @@ Die App speichert den Namen als `hostname` in `settings.txt`. Läuft Tailscale, 
 
 Ein neuer Name ändert auch den MagicDNS-Namen des Kindle. Die Tailscale-Adresse, zum Beispiel `100.64.0.1`, bleibt gleich. Was das für Tailnet-Regeln heißt, steht in [tailnet-admins.md](tailnet-admins.md).
 
+## TUN: Tailscale für jedes Programm
+
+Im TUN-Modus erreicht jedes Programm auf dem Kindle das Tailnet, zum Beispiel KOReader, der Browser und Programme per SSH. Die Programme brauchen keine Proxy-Einstellung. Auch Tailnet-Namen funktionieren in jedem Programm, zum Beispiel bookserver und bookserver.example.ts.net.
+
+TUN ist ein Netzwerkgerät des Linux-Kernels. Tailscale braucht es für diesen Modus. Ohne TUN läuft Tailscale im Modus `userspace`. Dann erreichen nur Programme mit Proxy-Einstellung das Tailnet.
+
+**So arbeitet `mode=auto`:** Bei jedem Verbinden geht das Paket diese Schritte durch:
+
+1. Hat der Kernel TUN, nutzt das Paket es.
+2. Sonst lädt das Paket das Modul `tun` des Kindle mit `modprobe`.
+3. Hat der Kindle kein solches Modul, sucht das Paket ein Modul, das es für genau diesen Kernel-Build mitbringt. Es lädt dieses Modul.
+4. Fehlt TUN dann immer noch, oder startet tailscaled nicht mit TUN, startet das Paket Tailscale im Modus `userspace`.
+
+Mit `mode=tun` geht das Paket dieselben Schritte durch. Ist TUN nicht möglich, zeigt der Bildschirm zusätzlich „TUN nicht verfügbar. Nutze Userspace-Modus.“
+
+**Das mitgelieferte Modul:** Der Kernel des Kindle Paperwhite 4 hat kein TUN. Darum bringt das Paket das Modul `tun.ko` für einen Kernel-Build mit: Kindle Paperwhite 4 mit Firmware 5.18.1.
+
+- Das Paket lädt das Modul nur für genau diesen Kernel-Build und nur, wenn die Prüfsumme der Datei stimmt.
+- Das Modul kommt nur in den Arbeitsspeicher. Das Paket schreibt nichts in den Systembereich.
+- Ein Neustart des Kindle entfernt das Modul aus dem Arbeitsspeicher. Das nächste Verbinden lädt es wieder.
+
+Die Prüfungen und das Risiko stehen in [security.md](security.md). Andere Kindles: siehe [compatibility.md](compatibility.md).
+
+**Tailnet-Namen:** tailscaled kann die DNS-Server auf dem Kindle nicht setzen, weil `/etc` schreibgeschützt ist. Mit `tun_dns=on` übernimmt das Paket das:
+
+- Es trägt den Resolver von Tailscale, `100.100.100.100`, als ersten in `/var/run/resolv.conf` ein. Diese Datei liegt im Arbeitsspeicher. `/etc/resolv.conf` zeigt auf sie.
+- Die DNS-Server des WLANs bleiben in der Datei. Sie antworten für Namen außerhalb des Tailnets.
+- Es ergänzt die Domain deines Tailnets, zum Beispiel example.ts.net. So funktioniert auch ein kurzer Name wie bookserver.
+- Verbindet sich der Kindle neu mit dem WLAN, schreibt der Kindle die Datei neu. Das Paket prüft die Datei alle 30 Sekunden und trägt den Resolver von Tailscale wieder ein.
+- **Trennen** spielt die Datei des WLANs zurück.
+
+**Den Modus prüfen:**
+
+1. Öffne die App **Tailscale**.
+2. Warte, bis der Zustand „Verbunden“ zeigt.
+3. Lies die Zeile unter dem Zustand. „Modus: tun“ heißt TUN-Modus. „Modus: userspace“ heißt Userspace-Modus.
+
+**Tailscale Status** zeigt dieselbe Zeile.
+
+**Upgrade von einer älteren Version:** Ein Upgrade behält `settings.txt`. Eine `settings.txt` aus einer Version vor 0.6.0 enthält die Zeile `mode=userspace`. Darum bleibt TUN aus. So schaltest du TUN ein:
+
+1. Verbinde den Kindle per USB mit dem Computer.
+2. Öffne `kindle-tailscale/settings.txt` mit einem Texteditor.
+3. Ändere die Zeile `mode=userspace` in `mode=auto`.
+4. Speichere die Datei.
+5. Wirf den Kindle aus.
+6. Tippe in der App auf **Trennen**.
+7. Tippe auf **Verbinden**.
+
+**Getestet:** Auf einem Kindle Paperwhite 4 mit Firmware 5.18.1 im TUN-Modus, ohne Proxy, antwortete ein Server im Tailnet unter seiner Tailscale-Adresse, unter seinem kurzen Namen und unter seinem vollen MagicDNS-Namen. Das Internet funktionierte ebenfalls. Eine Namensauflösung dauerte etwa 10 ms. Der KOReader-Proxy auf `127.0.0.1:1055` funktionierte weiter.
+
 ## KOReader-Proxy
 
 Im Modus `userspace` erreichen Programme das Tailnet nur über den Proxy. KOReader braucht die Proxy-Adresse `http://127.0.0.1:1055`. Die App kann sie für dich eintragen.
+
+Im TUN-Modus braucht KOReader den Proxy nicht. Ein in KOReader eingetragener Proxy schadet nicht: Das Paket betreibt den Proxy in beiden Modi.
 
 **Was sich ändert:** Das Paket ändert genau 2 Werte in der KOReader-Einstellungsdatei `koreader/settings.reader.lua`:
 
@@ -312,7 +367,8 @@ Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Spe
 | Name | Bedeutung | Standard | Erlaubte Werte |
 | --- | --- | --- | --- |
 | `hostname` | Name des Kindle im Tailnet. Dialog in der App, siehe „Gerätename“ oben. | `kindle` | Buchstaben, Ziffern, `-`. Kein `-` am Anfang oder Ende. Bis zu 63 Zeichen. |
-| `mode` | Netzwerkmodus. `userspace` läuft auf jedem Kindle. `tun` braucht TUN im Kernel und fällt sonst auf `userspace` zurück. | `userspace` | `userspace`, `tun` |
+| `mode` | Netzwerkmodus. `auto`: TUN, wenn möglich, sonst `userspace`. `tun`: wie `auto`, und der Bildschirm zeigt „TUN nicht verfügbar. Nutze Userspace-Modus.“, wenn TUN nicht möglich ist. `userspace`: Nur Programme mit Proxy-Einstellung erreichen das Tailnet. Siehe „TUN: Tailscale für jedes Programm“ oben. | `auto` | `auto`, `tun`, `userspace` |
+| `tun_dns` | Nur im TUN-Modus. `on`: Tailnet-Namen wie bookserver funktionieren in jedem Programm. Das Paket trägt den Resolver von Tailscale als ersten in `/var/run/resolv.conf` ein. `off`: Das Paket ändert diese Datei nicht. | `on` | `on`, `off` |
 | `proxy` | Adresse des lokalen Proxys. SOCKS5 und HTTP teilen sich den Port. | `127.0.0.1:1055` | `127.0.0.1:<port>` |
 | `ssh` | Tailscale-SSH: Geräte im Tailnet dürfen eine root-Shell auf dem Kindle öffnen, wenn deine Tailnet-Regeln das erlauben. Schalter in der App. | `off` | `on`, `off` |
 | `taildrop_dir` | Ordner für Taildrop-Dateien | `/mnt/us/documents` | Pfad unter `/mnt/us` |

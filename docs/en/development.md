@@ -14,6 +14,7 @@
 | optional: `luajit` | Tests of the KOReader proxy |
 | optional: `node` | Test that `i18n.js` is valid JavaScript |
 | optional: a Kindle with SSH | Test on real hardware |
+| optional: `docker` or `podman`, `curl`, `python3`, GNU `nm` | Build `tun.ko` for a new kernel, see below |
 
 ## Style rules
 
@@ -23,7 +24,7 @@
 - The scripts never read `settings.txt` with `.`, only through `setting` and `get`.
 - `install.sh` and `uninstall.sh` always end with 0.
 - The app page in `package/app/waf/` uses only ES5. The Kindle shows it with WebKit 534. Its texts are in the language files, with the prefix `app.`. `app.js` reads them with `t("key")`.
-- The app reacts on `mousedown` and never disables a button. `config.xml` has no `kindle:gestures` block. See [architecture.md](architecture.md).
+- The app prevents the default action of `mousedown`, runs a button on `mouseup` and never disables a button. It scrolls the page itself when the finger moves. `config.xml` has no `kindle:gestures` block. See [architecture.md](architecture.md).
 - The app server `app/server.sh` accepts only actions from its fixed list. A new action needs an entry there and a test.
 
 ## Check and test
@@ -35,7 +36,7 @@ sh tests/check-i18n.sh
 sh tests/check-docs.sh
 ```
 
-For each test, `tests/run.sh` builds a fake Kindle in a temporary folder. Placeholder programs replace `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, and `setsid`. For the KOReader proxy, the tests build a fake KOReader folder. Its `luajit` calls the `luajit` of the computer, and a small stand-in replaces `frontend/dump.lua`. No test changes the real system.
+For each test, `tests/run.sh` builds a fake Kindle in a temporary folder. Placeholder programs replace `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, `setsid`, `insmod`, `mknod`, and `pidof`. For the KOReader proxy, the tests build a fake KOReader folder. Its `luajit` calls the `luajit` of the computer, and a small stand-in replaces `frontend/dump.lua`. No test changes the real system.
 
 The tests are sorted in groups:
 
@@ -46,6 +47,8 @@ The tests are sorted in groups:
 | start | Start, stop, status, login link, auth key, mode selection |
 | autostart | Autostart job and emergency stop |
 | uninstall | Uninstallation, upgrade, restart of Tailscale after the upgrade |
+| stale PID file | `daemon_pid` finds the running tailscaled and repairs the PID file |
+| TUN module and DNS | A module loads only for the exact `/proc/version` and with the right SHA-256, the shipped Paperwhite 4 module matches its `sha256` file, `dns_apply` puts `100.100.100.100` first and keeps the Wi-Fi server, `dns_restore` puts the Wi-Fi file back, `mode=auto` is the default |
 | taildrop and device name | Taildrop waits with `--wait`, refusal with an ACL tag, accepted and refused device names |
 | settings | `set_setting` and `json_str` |
 | updates | Update, health check, automatic return after a failed version, rollback without download, pause of the automatic update, 2 kept versions, automatic update once a week and with `auto_update=off` |
@@ -55,7 +58,7 @@ The tests are sorted in groups:
 | app server | `app/server.sh`: token, `Host`, `Origin`, method, fixed actions, jobs and 409, quick action lists, `probe`, `done`, `catalogs`, `set` with `hostname`, `cancel` of a Taildrop job |
 | app launch | `launch.sh app` and `app-watch`: session, port, token, start and end of the server, a newer session stays |
 
-The group taildrop and device name is new in 0.4.0. The suite has 190 tests. Some tests need optional tools. Without them, the suite skips these tests:
+The groups stale PID file and TUN module and DNS are new in 0.6.0. The suite has 205 tests. Some tests need optional tools. Without them, the suite skips these tests:
 
 - without `luajit`: the 15 tests of the KOReader proxy that need KOReader's tools
 - without `python3`: the JSON check of the app server
@@ -131,6 +134,55 @@ For an upgrade, increase the version in `package/manifest.json`, build again, co
 1. Read the new version at `https://pkgs.tailscale.com/stable/?mode=json` (`TarballsVersion`).
 2. Read the checksum at `https://pkgs.tailscale.com/stable/tailscale_<version>_arm.tgz.sha256`.
 3. Enter both in `package/tailscale.version`.
+
+## Building tun.ko for a new kernel
+
+A Kindle without TUN in the kernel needs a module for its exact kernel build. `tools/kmod/build-tun.sh` builds it from Amazon's GPL source in a container.
+
+**Inputs:**
+
+- the device report `device-report.tar.gz` from the Kindle, see [compatibility.md](compatibility.md). The script reads `proc_version`, `uname_r`, `config.gz`, and the modules in `modules/`.
+- the URL of Amazon's GPL source archive for the firmware of the device. Amazon lists the archives at https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720.
+- the MD5 of this archive. It is the S3 ETag that Amazon's server sends for the archive.
+
+**Needs:** `docker` or `podman`, `curl`, `python3`, GNU `nm`, `md5sum`, `sha256sum`. The container is Ubuntu 16.04 with `gcc-arm-linux-gnueabihf` (GCC 5.4.0), see `tools/kmod/Dockerfile`.
+
+> **Caution:** A module that does not fit the kernel can freeze the Kindle. Before a release, load the module on a device with this kernel build and check that the app shows "Mode: tun". The Paperwhite 4 module had this test, see its `SOURCE.txt`.
+
+1. Save the device report on the computer, for example as `device-report.tar.gz`.
+2. Run the script:
+   ```sh
+   sh tools/kmod/build-tun.sh device-report.tar.gz <SOURCE_URL> <SOURCE_MD5>
+   ```
+3. Wait until the script prints "written:" and the new folder.
+4. Read the 3 lines of `verify-crcs.py` above it. Each line with "different" must show 0.
+5. Test the module on a device with this kernel build.
+6. Add the result of the test to `SOURCE.txt` in the new folder.
+7. Run `sh tests/run.sh`.
+
+**What the script does:**
+
+1. It unpacks the report into `tools/kmod/work/report/`.
+2. It downloads the source archive into `tools/kmod/work/src/`, if it is not there yet, and checks the MD5. A wrong MD5 stops the script.
+3. It unpacks the `linux-*.tar.*` from the archive.
+4. It takes `config.gz` from the report as `.config` and sets `CONFIG_TUN=m` with `scripts/config`.
+5. It builds the kernel objects in the container with `make -k`. The kernel image itself does not need to link, because Amazon's archive lacks some files.
+6. `verify-crcs.py symvers` writes a `Module.symvers` from the `__crc_` symbols of the built objects.
+7. It builds `tun.c` as an external module and strips the debug data with `strip --strip-debug`.
+8. `verify-crcs.py check` compares the module with the report. A difference stops the script.
+9. It writes the folder `package/kmod/<uname -r>_<id>/` with `tun.ko`, `proc_version`, `sha256`, and `SOURCE.txt`. `<id>` is the first 8 hex digits of the SHA-256 of the `/proc/version` text.
+
+**What `verify-crcs.py check` checks:**
+
+- The vermagic of `tun.ko` equals the vermagic of a module from the report.
+- Each symbol version (CRC) of the build that the modules of the report also use is equal to the value on the device.
+- Each import of `tun.ko` that the modules of the report also import has the same CRC as on the device.
+- No import of `tun.ko` has the CRC 0.
+- `module_layout` is among the imports that it checked against the device.
+
+If one check fails, the script prints "ERROR" and the symbols and ends with exit code 1. It then writes nothing into `package/kmod/`. If the report has no modules, the check fails with "no reference modules in the report".
+
+The script works in `tools/kmod/work/`. The downloaded source archive stays there for the next run. Do not commit this folder.
 
 ## Release
 

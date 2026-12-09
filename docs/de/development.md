@@ -14,6 +14,7 @@
 | optional: `luajit` | Tests des KOReader-Proxys |
 | optional: `node` | Test, dass `i18n.js` gültiges JavaScript ist |
 | optional: ein Kindle mit SSH | Test auf echter Hardware |
+| optional: `docker` oder `podman`, `curl`, `python3`, GNU `nm` | `tun.ko` für einen neuen Kernel bauen, siehe unten |
 
 ## Stilregeln
 
@@ -23,7 +24,7 @@
 - `settings.txt` wird nie mit `.` eingelesen, nur über `setting` und `get`.
 - `install.sh` und `uninstall.sh` enden immer mit 0.
 - Die App-Seite in `package/app/waf/` nutzt nur ES5. Der Kindle zeigt sie mit WebKit 534. Ihre Texte stehen in den Sprachdateien, mit der Vorsilbe `app.`. `app.js` liest sie mit `t("key")`.
-- Die App reagiert auf `mousedown` und deaktiviert nie einen Knopf. `config.xml` hat keinen `kindle:gestures`-Block. Siehe [architecture.md](architecture.md).
+- Die App verhindert die Standardaktion von `mousedown`, löst einen Knopf bei `mouseup` aus und deaktiviert nie einen Knopf. Sie scrollt die Seite selbst, wenn der Finger sich bewegt. `config.xml` hat keinen `kindle:gestures`-Block. Siehe [architecture.md](architecture.md).
 - Der App-Server `app/server.sh` nimmt nur Aktionen von seiner festen Liste an. Eine neue Aktion braucht einen Eintrag dort und einen Test.
 
 ## Prüfen und testen
@@ -35,7 +36,7 @@ sh tests/check-i18n.sh
 sh tests/check-docs.sh
 ```
 
-`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd` und `setsid`. Für den KOReader-Proxy bauen die Tests einen falschen KOReader-Ordner. Sein `luajit` ruft das `luajit` des Computers auf, und ein kleiner Ersatz vertritt `frontend/dump.lua`. Kein Test verändert das echte System.
+`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, `setsid`, `insmod`, `mknod` und `pidof`. Für den KOReader-Proxy bauen die Tests einen falschen KOReader-Ordner. Sein `luajit` ruft das `luajit` des Computers auf, und ein kleiner Ersatz vertritt `frontend/dump.lua`. Kein Test verändert das echte System.
 
 Die Tests sind in Gruppen geordnet:
 
@@ -46,6 +47,8 @@ Die Tests sind in Gruppen geordnet:
 | start | Start, Stop, Status, Anmelde-Link, Auth-Key, Moduswahl |
 | autostart | Autostart-Job und Notschalter |
 | uninstall | Deinstallation, Upgrade, Neustart von Tailscale nach dem Upgrade |
+| stale PID file | `daemon_pid` findet das laufende tailscaled und repariert die PID-Datei |
+| TUN module and DNS | Ein Modul lädt nur bei genau gleichem `/proc/version` und richtiger SHA-256, das mitgelieferte Modul des Paperwhite 4 passt zu seiner Datei `sha256`, `dns_apply` setzt `100.100.100.100` an den Anfang und behält den Server des WLANs, `dns_restore` spielt die Datei des WLANs zurück, `mode=auto` ist der Standard |
 | taildrop and device name | Taildrop wartet mit `--wait`, Ablehnung mit ACL-Tag, angenommene und abgelehnte Gerätenamen |
 | settings | `set_setting` und `json_str` |
 | updates | Update, Gesundheitsprüfung, automatische Rückkehr nach einer gescheiterten Version, Rollback ohne Download, Pause des automatischen Updates, 2 gespeicherte Versionen, automatisches Update einmal pro Woche und mit `auto_update=off` |
@@ -55,7 +58,7 @@ Die Tests sind in Gruppen geordnet:
 | app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname`, `cancel` eines Taildrop-Jobs |
 | app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers, eine neuere Sitzung bleibt |
 
-Neu in 0.4.0 ist die Gruppe taildrop and device name. Die Suite hat 190 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
+Neu in 0.6.0 sind die Gruppen stale PID file und TUN module and DNS. Die Suite hat 205 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
 
 - ohne `luajit`: die 15 Tests des KOReader-Proxys, die die Werkzeuge von KOReader brauchen
 - ohne `python3`: die JSON-Prüfung des App-Servers
@@ -131,6 +134,55 @@ Für ein Upgrade erhöhst du die Version in `package/manifest.json`, baust neu, 
 1. Lies die neue Version unter `https://pkgs.tailscale.com/stable/?mode=json` (`TarballsVersion`).
 2. Lies die Prüfsumme unter `https://pkgs.tailscale.com/stable/tailscale_<version>_arm.tgz.sha256`.
 3. Trage beides in `package/tailscale.version` ein.
+
+## tun.ko für einen neuen Kernel bauen
+
+Ein Kindle ohne TUN im Kernel braucht ein Modul für seinen genauen Kernel-Build. `tools/kmod/build-tun.sh` baut es aus Amazons GPL-Quellen in einem Container.
+
+**Eingaben:**
+
+- der Geräte-Bericht `device-report.tar.gz` vom Kindle, siehe [compatibility.md](compatibility.md). Das Skript liest `proc_version`, `uname_r`, `config.gz` und die Module in `modules/`.
+- die URL von Amazons GPL-Quellarchiv für die Firmware des Geräts. Amazon listet die Archive unter https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720.
+- die MD5 dieses Archivs. Sie ist das S3-ETag, das Amazons Server für das Archiv schickt.
+
+**Braucht:** `docker` oder `podman`, `curl`, `python3`, GNU `nm`, `md5sum`, `sha256sum`. Der Container ist Ubuntu 16.04 mit `gcc-arm-linux-gnueabihf` (GCC 5.4.0), siehe `tools/kmod/Dockerfile`.
+
+> **Achtung:** Ein Modul, das nicht zum Kernel passt, kann den Kindle einfrieren. Lade das Modul vor einem Release auf einem Gerät mit diesem Kernel-Build und prüfe, dass die App „Modus: tun“ zeigt. Das Modul des Paperwhite 4 hatte diesen Test, siehe seine `SOURCE.txt`.
+
+1. Speichere den Geräte-Bericht auf dem Computer, zum Beispiel als `device-report.tar.gz`.
+2. Starte das Skript:
+   ```sh
+   sh tools/kmod/build-tun.sh device-report.tar.gz <SOURCE_URL> <SOURCE_MD5>
+   ```
+3. Warte, bis das Skript „written:“ und den neuen Ordner ausgibt.
+4. Lies die 3 Zeilen von `verify-crcs.py` darüber. Jede Zeile mit „different“ muss 0 zeigen.
+5. Teste das Modul auf einem Gerät mit diesem Kernel-Build.
+6. Trage das Ergebnis des Tests in `SOURCE.txt` im neuen Ordner ein.
+7. Führe `sh tests/run.sh` aus.
+
+**Was das Skript tut:**
+
+1. Es entpackt den Bericht nach `tools/kmod/work/report/`.
+2. Es lädt das Quellarchiv nach `tools/kmod/work/src/`, falls es dort noch nicht liegt, und prüft die MD5. Eine falsche MD5 beendet das Skript.
+3. Es entpackt das `linux-*.tar.*` aus dem Archiv.
+4. Es nimmt `config.gz` aus dem Bericht als `.config` und setzt `CONFIG_TUN=m` mit `scripts/config`.
+5. Es baut die Kernel-Objekte im Container mit `make -k`. Das Kernel-Image selbst muss nicht linken, denn Amazons Archiv fehlen einige Dateien.
+6. `verify-crcs.py symvers` schreibt eine `Module.symvers` aus den `__crc_`-Symbolen der gebauten Objekte.
+7. Es baut `tun.c` als externes Modul und entfernt die Debug-Daten mit `strip --strip-debug`.
+8. `verify-crcs.py check` vergleicht das Modul mit dem Bericht. Ein Unterschied beendet das Skript.
+9. Es schreibt den Ordner `package/kmod/<uname -r>_<id>/` mit `tun.ko`, `proc_version`, `sha256` und `SOURCE.txt`. `<id>` sind die ersten 8 Hex-Zeichen der SHA-256 des `/proc/version`-Texts.
+
+**Was `verify-crcs.py check` prüft:**
+
+- Die vermagic von `tun.ko` gleicht der vermagic eines Moduls aus dem Bericht.
+- Jede Symbol-Version (CRC) des Baus, die auch die Module des Berichts nutzen, gleicht dem Wert auf dem Gerät.
+- Jeder Import von `tun.ko`, den auch die Module des Berichts importieren, hat dieselbe CRC wie auf dem Gerät.
+- Kein Import von `tun.ko` hat die CRC 0.
+- `module_layout` ist unter den Importen, die es gegen das Gerät geprüft hat.
+
+Scheitert eine Prüfung, gibt das Skript „ERROR“ und die Symbole aus und endet mit Exit-Code 1. Es schreibt dann nichts nach `package/kmod/`. Hat der Bericht keine Module, scheitert die Prüfung mit „no reference modules in the report“.
+
+Das Skript arbeitet in `tools/kmod/work/`. Das geladene Quellarchiv bleibt dort für den nächsten Lauf. Committe diesen Ordner nicht.
 
 ## Release
 

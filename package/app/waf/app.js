@@ -16,19 +16,116 @@
 
     function $(id) { return document.getElementById(id); }
 
+    // ------------------------------------------------------------ touch
+    //
+    // The Kindle touch driver sends a finger on the page as a mouse: button
+    // down, moves, button up. WebKit 534 does not scroll for that. When the
+    // driver sees a swipe, it also sends one tick of the mouse wheel, and
+    // WebKit scrolls 40 px for a tick, however far the finger moves. So the
+    // app scrolls itself: the page follows the finger, and the wheel tick
+    // is not used.
+    var TAP_SLOP = 30;      // px. A press that moves further is no tap.
+    var PRESS_MS = 120;     // a pressed button stays black at least this long
+    var SCROLL_MS = 100;    // the page moves at most this often while the finger moves
+    var touch = null;       // the finger on the screen, from mousedown to mouseup
+
+    function isField(n) { return !!(n && n.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)); }
+
+    function scrollPage(y) {
+        // A dialog covers the page. The page below it stays where it is.
+        if (!/(^| )hidden( |$)/.test($("overlay").className)) { return; }
+        y = Math.max(0, Math.round(y));
+        if (y !== window.pageYOffset) { window.scrollTo(0, y); }
+    }
+
+    // follow moves the page to y, but not for every move of the finger: the
+    // touch screen sends about 50 moves a second, and each scroll draws the
+    // page again. The single CPU core cannot draw that fast, and the page
+    // would fall behind the finger.
+    function follow(t, y) {
+        var now = new Date().getTime();
+        t.want = y;
+        if (now - t.drawn >= SCROLL_MS) {
+            t.drawn = now;
+            scrollPage(y);
+        } else if (!t.timer) {
+            t.timer = setTimeout(function () {
+                t.timer = null;
+                if (touch === t) { t.drawn = new Date().getTime(); scrollPage(t.want); }
+            }, SCROLL_MS);
+        }
+    }
+
+    function unpress(t) {
+        if (t.el) { t.el.className = t.el.className.replace(/ pressed/g, ""); }
+        t.el = null;
+    }
+
     // Kindle WebKit 534 crashes (SIGSEGV) when a tapped <button> gets focus and
-    // the page then changes or disables it. So the app reacts on mousedown,
-    // prevents the default action (no focus, no click) and runs the action a
-    // moment later, after the event has ended. It never uses "disabled".
+    // the page then changes or disables it. So the app prevents the default
+    // action of mousedown (no focus, no click) and runs the action a moment
+    // after mouseup, after the event has ended. It never uses "disabled".
+    // A finger that moves scrolls the page and presses nothing.
     function bindPress(el, fn) {
         el.addEventListener("mousedown", function (ev) {
             if (ev.preventDefault) { ev.preventDefault(); }
-            if (/(^| )inactive( |$)/.test(el.className)) { return; }
+            if (!touch || /(^| )inactive( |$)/.test(el.className)) { return; }
             el.className += " pressed";
-            setTimeout(function () {
-                el.className = el.className.replace(/ pressed/g, "");
-                fn();
-            }, 120);
+            touch.el = el;
+            touch.fn = fn;
+        }, false);
+    }
+
+    function bindTouch() {
+        // Capture phase: this runs before the mousedown handler of a button.
+        document.addEventListener("mousedown", function (ev) {
+            if (touch) { unpress(touch); }
+            touch = null;
+            // Text fields keep the mouse: caret, selection, keyboard.
+            if (isField(ev.target)) { return; }
+            touch = { x: ev.screenX, y: ev.screenY, top: window.pageYOffset, time: new Date().getTime(),
+                      moved: false, swipe: 0, after: 0, el: null, fn: null, want: 0, drawn: 0, timer: null };
+        }, true);
+
+        document.addEventListener("mousemove", function (ev) {
+            var t = touch;
+            if (!t) { return; }
+            if (!ev.which) { touch = null; unpress(t); return; }    // the release got lost
+            if (t.swipe) { t.after++; }
+            if (!t.moved) {
+                if (Math.abs(ev.screenY - t.y) < TAP_SLOP && Math.abs(ev.screenX - t.x) < TAP_SLOP) { return; }
+                t.moved = true;
+                unpress(t);
+            }
+            follow(t, t.top + t.y - ev.screenY);
+        }, false);
+
+        document.addEventListener("mouseup", function (ev) {
+            var t = touch;
+            touch = null;
+            if (!t) { return; }
+            if (t.swipe && !t.after) {
+                // A swipe, but the driver sent no moves after it: one step.
+                scrollPage(t.top + t.swipe * Math.round(window.innerHeight * 0.75));
+            } else if (t.moved) {
+                scrollPage(t.top + t.y - ev.screenY);
+            } else if (t.fn && !t.swipe) {
+                setTimeout(function () {
+                    var fn = t.fn;
+                    unpress(t);
+                    fn();
+                }, Math.max(0, PRESS_MS - (new Date().getTime() - t.time)));
+                return;
+            }
+            unpress(t);
+        }, false);
+
+        // One wheel tick is one swipe of the finger: up or down, no distance.
+        window.addEventListener("mousewheel", function (ev) {
+            if (!touch || !ev.wheelDeltaY) { return; }               // no finger, or a swipe to the side
+            if (ev.preventDefault) { ev.preventDefault(); }          // not the 40 px of WebKit
+            touch.swipe = ev.wheelDeltaY > 0 ? -1 : 1;
+            touch.after = 0;
         }, false);
     }
 
@@ -735,6 +832,7 @@
         pollTimer = setTimeout(poll, ms);
     }
 
+    bindTouch();
     bindPress($("main"), function () {
         if (!status || status.job_running) { return; }
         run(isConnectedOrTrying(status) ? "stop" : "start");
@@ -754,14 +852,17 @@
     bindPress($("b-ob"), startOnboarding);
 
     // Test hook: launch.sh writes "autotest" into the session only when the
-    // developer sets KTS_AUTOTEST. It presses one control like a finger.
+    // developer sets KTS_AUTOTEST. It taps one control like a finger.
     if (session && session.autotest) {
         setTimeout(function () {
             var target = $(session.autotest);
             if (!target) { return; }
-            var ev = document.createEvent("MouseEvents");
-            ev.initMouseEvent("mousedown", true, true, window, 1, 0, 0, 0, 0, false, false, false, false, 0, null);
-            target.dispatchEvent(ev);
+            var types = ["mousedown", "mouseup"], i, ev;
+            for (i = 0; i < types.length; i++) {
+                ev = document.createEvent("MouseEvents");
+                ev.initMouseEvent(types[i], true, true, window, 1, 0, 0, 0, 0, false, false, false, false, 0, null);
+                target.dispatchEvent(ev);
+            }
         }, 4000);
     }
 

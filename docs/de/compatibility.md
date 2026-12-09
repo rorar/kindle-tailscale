@@ -11,23 +11,32 @@
 | Hotfix mit Ausführung im USB-Speicher (`/MNTUS_EXEC`) | Die Tailscale-Programme liegen im USB-Speicher. | Die Installation meldet es, wenn es fehlt. |
 | Linux-Kernel 3.2 oder neuer | Tailscale ist in Go geschrieben. Go braucht ab Version 1.24 Linux 3.2. | per SSH: `uname -r` |
 | Plattform `kindlehf` oder `kindlepw2` | Nur dafür gibt es KPM. | KPM installiert das Paket nur auf diesen Plattformen. |
-| optional: TUN im Kernel | nur für `mode=tun` | per SSH: `zcat /proc/config.gz \| grep CONFIG_TUN` |
+| optional: TUN im Kernel oder ein Modul, das das Paket mitbringt | für den TUN-Modus: Jedes Programm erreicht das Tailnet. Ohne TUN nutzt das Paket den Modus `userspace`. | per SSH: `zcat /proc/config.gz \| grep CONFIG_TUN`. `# CONFIG_TUN is not set` heißt: kein TUN im Kernel. |
 | optional: KOReader in `/mnt/us/koreader` mit `luajit` und `frontend/dump.lua` | Der KOReader-Proxy ändert die KOReader-Einstellungen mit dem luajit und dem Serializer von KOReader selbst. Ohne beide Dateien zeigt die App „KOReader ist nicht installiert“. | per SSH: `ls -l /mnt/us/koreader/luajit /mnt/us/koreader/frontend/dump.lua` |
 | optional: `curl` | Der Test eines Bücher-Servers im Einrichtungs-Assistenten nutzt `curl`. Ohne `curl` zeigt der Test „HTTP 000“. | per SSH: `command -v curl` |
 
 ## Modelle
 
-| Modell | Plattform | Kernel (nach Wissen der Community) | Status | Modus |
+| Modell | Plattform | Kernel (nach Wissen der Community) | Status | TUN |
 | --- | --- | --- | --- | --- |
-| Kindle Paperwhite 4 (10. Gen., 2018) | `kindlehf` | 4.1.15, ohne TUN | **getestet** (Firmware 5.18.1) | `userspace` |
-| Kindle Oasis 2 und 3 (9./10. Gen.) | `kindlehf` | 4.1.15 | erwartet | `userspace`, `tun` unbekannt |
-| Kindle 10. Gen. (2019) | `kindlehf` | 4.1.x | erwartet | `userspace` |
-| Kindle Paperwhite 5, Kindle 11. Gen., Scribe | `kindlehf` | 4.9 oder neuer | erwartet | `userspace`, `tun` vielleicht |
-| Kindle Paperwhite 6, Colorsoft, Kindle 12. Gen. | `kindlehf` | neuer | erwartet, wenn jailbreakbar | `userspace` |
+| Kindle Paperwhite 4 (10. Gen., 2018) | `kindlehf` | 4.1.15, ohne TUN | **getestet** (Firmware 5.18.1) | Firmware 5.18.1: **mitgeliefertes Modul, getestet**. Andere Firmware: Geräte-Bericht nötig |
+| Kindle Oasis 2 und 3 (9./10. Gen.) | `kindlehf` | 4.1.15 | erwartet | Geräte-Bericht nötig |
+| Kindle 10. Gen. (2019) | `kindlehf` | 4.1.x | erwartet | Geräte-Bericht nötig |
+| Kindle Paperwhite 5, Kindle 11. Gen., Scribe | `kindlehf` | 4.9 oder neuer | erwartet | Geräte-Bericht nötig |
+| Kindle Paperwhite 6 (12. Gen., 2024) | `kindlehf` | neuer, mit TUN | erwartet, wenn jailbreakbar | kein Modul nötig (erwartet) |
+| Kindle Colorsoft, Kindle 12. Gen. | `kindlehf` | neuer | erwartet, wenn jailbreakbar | Geräte-Bericht nötig |
 | Kindle Paperwhite 2 und 3, Voyage, Kindle 7./8. Gen. | `kindlepw2` | 3.0.35 | **wahrscheinlich nicht** (Kernel unter 3.2) | – |
 | Kindle 5, Paperwhite 1 und älter | – | 2.6.x | **nicht unterstützt** | – |
 
 „Erwartet“ heißt: gleiche Plattform und ausreichender Kernel, aber kein Test. Der Kernel steht nur nach Wissen der Community in der Tabelle. Prüfe ihn auf deinem Gerät mit `uname -r`.
+
+**Die Spalte TUN:** Ohne TUN läuft das Paket auf jedem Modell oben mit „erwartet“ im Modus `userspace`. Dann erreichen nur Programme mit Proxy-Einstellung das Tailnet.
+
+- **Mitgeliefertes Modul, getestet:** Der Kernel hat kein TUN. Das Paket bringt `tun.ko` für genau diesen Kernel-Build mit und lädt es in den Arbeitsspeicher. Auf einem Kindle Paperwhite 4 mit Firmware 5.18.1 lud das Modul, und tailscaled meldete TUN.
+- **Kein Modul nötig (erwartet):** Der Kernel hat TUN schon. Der Kindle Paperwhite 6 (12. Generation) hat TUN im Kernel, laut dem Projekt [kindle-wireguard](https://github.com/PinguIntel/kindle-wireguard). Dieses Paket ist darauf nicht getestet.
+- **Geräte-Bericht nötig:** Noch weiß niemand, ob der Kernel TUN hat. Hat er kein TUN, muss jemand ein Modul für seinen Kernel-Build bauen. Siehe „Dein Kindle hat kein TUN und kein mitgeliefertes Modul“ unten.
+
+Ein Modul passt nur zu einem Kernel-Build. Ein Firmware-Update kann einen neuen Kernel-Build bringen. Dann lädt das Paket das alte Modul nicht, und Tailscale läuft im Modus `userspace`, bis es ein Modul für den neuen Build gibt.
 
 ## Getestet mit Version 0.3.0
 
@@ -52,6 +61,36 @@ Andere KOReader-Versionen sind nicht getestet. Der KOReader-Proxy braucht ein KO
    ls -l /MNTUS_EXEC
    ```
 3. Ist der Kernel 3.2 oder neuer, sollte das Paket im Modus `userspace` laufen.
+4. Zeigt die Ausgabe `CONFIG_TUN=y` oder `CONFIG_TUN=m`, sollte der TUN-Modus ohne mitgeliefertes Modul funktionieren.
+
+## Dein Kindle hat kein TUN und kein mitgeliefertes Modul
+
+Die App zeigt „Modus: userspace“, obwohl `mode=auto` gesetzt ist. Dann hat der Kernel kein TUN, und das Paket hat kein Modul für diesen Kernel-Build. Ein Entwickler kann ein Modul dafür bauen. Dazu braucht er einen Geräte-Bericht von deinem Kindle. Den Bau beschreibt [development.md](development.md).
+
+Das Paket hat für den Bericht kein Scriptlet und keinen Knopf in der App. Erstelle ihn per SSH:
+
+1. Öffne eine SSH-Verbindung zum Kindle.
+2. Führe diesen Befehl aus:
+   ```sh
+   /var/local/kmc/bin/kpm launch kindle-tailscale report
+   ```
+3. Warte, bis der Bildschirm „Geräte-Bericht geschrieben: kindle-tailscale/device-report.tar.gz im USB-Speicher. Er enthält keine Seriennummer.“ zeigt.
+4. Verbinde den Kindle per USB mit dem Computer.
+5. Kopiere die Datei `kindle-tailscale/device-report.tar.gz` auf den Computer.
+6. Eröffne ein Issue mit dem Titel „Geräte-Bericht: <Modell>“.
+7. Hänge die Datei `device-report.tar.gz` an das Issue an.
+8. Nenne im Issue das Modell und die Firmware-Version.
+
+**Was der Bericht enthält:**
+
+- den Text von `/proc/version`: Kernel-Version und Build-Zeit
+- die Ausgabe von `uname -r` und `uname -m`
+- die Kernel-Konfiguration `/proc/config.gz`
+- die erste Zeile von `/etc/prettyversion.txt`: die Firmware-Version
+- den TUN-Zustand: TUN geladen oder nicht, und die Zeilen `CONFIG_TUN`, `CONFIG_MODULES`, `CONFIG_MODVERSIONS` und `CONFIG_MODULE_SIG` der Kernel-Konfiguration
+- bis zu 5 Kernel-Module des Kindle, jedes kleiner als 200 KB. Der Bau vergleicht die Symbol-Versionen des neuen Moduls mit ihnen.
+
+Der Bericht enthält keine Seriennummer, keine Tailscale-Adresse, keinen Gerätenamen und keine Daten über deine Netzwerke.
 
 ## Geräte-Bericht
 

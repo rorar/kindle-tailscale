@@ -1,2 +1,3 @@
-dist/
 .check-docs.fail
+dist/
+tools/kmod/work/

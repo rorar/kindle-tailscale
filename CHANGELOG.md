@@ -14,6 +14,16 @@ All notable changes to this project are listed here. The format follows
 - `kpm launch kindle-tailscale report`: device report for new kernels (no serial number).
 - `tools/kmod/`: reproducible build of `tun.ko` from Amazon's source in a container, and `verify-crcs.py` to compare symbol versions with the device.
 
+### Fixed
+
+- Scrolling the app with a finger was very slow. The Kindle touch driver sends a swipe as one tick of the mouse wheel, and WebKit scrolled only 40 px for it, however far the finger moved. The page now follows the finger.
+- A swipe that started on a button also pressed the button. A button now runs when the finger lifts, and only if the finger did not move.
+- The app showed "Off" while Tailscale ran, when the PID file was stale after two starts at the same time. The running tailscaled is now found and the file repaired. A missing mode file is derived from tailscaled.
+
+### Changed
+
+- Test hook `KTS_AUTOTEST` sends `mousedown` and `mouseup`.
+
 ### Notes
 
 - Existing installations keep their `mode` setting. Set `mode=auto` to use TUN.

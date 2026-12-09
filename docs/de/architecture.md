@@ -30,7 +30,9 @@ Tippen auf "Tailscale" (documents/kts-app.sh)
 
 Kein Teil läuft dauerhaft außer tailscaled selbst. Der App-Server läuft nur, solange die App offen ist.
 
-`config.xml` schaltet keine Kindle-Gesten ein. Mit einem `kindle:gestures`-Block und ohne Gesten-Handler in der Seite brachte ein echtes Tippen mit dem Finger mesquite auf einem Paperwhite 4 zum Absturz. Ohne den Block sendet der Touchscreen normale Maus-Ereignisse. Die App reagiert auf `mousedown` und deaktiviert nie einen Knopf, siehe [CHANGELOG.md](../../CHANGELOG.md) 0.2.3.
+`config.xml` schaltet keine Kindle-Gesten ein. Mit einem `kindle:gestures`-Block und ohne Gesten-Handler in der Seite brachte ein echtes Tippen mit dem Finger mesquite auf einem Paperwhite 4 zum Absturz. Ohne den Block sendet der Touchscreen normale Maus-Ereignisse. Die App verhindert die Standardaktion von `mousedown` und deaktiviert nie einen Knopf, siehe [CHANGELOG.md](../../CHANGELOG.md) 0.2.3.
+
+WebKit scrollt die Seite bei diesen Maus-Ereignissen nicht. Bei einem Wisch sendet der Touch-Treiber ein Ereignis mehr: einen Schritt des Mausrads. WebKit scrollt für einen Schritt 40 px, egal wie weit der Finger sich bewegt. Darum scrollt `app.js` die Seite selbst: Zwischen `mousedown` und `mouseup` folgt die Seite dem Finger, und der Mausrad-Schritt wird nicht genutzt. Ein Druck, der sich weniger als 30 px bewegt, ist ein Tippen und löst den Knopf bei `mouseup` aus. Ein Druck, der sich weiter bewegt, scrollt und löst nichts aus.
 
 ## Ablauf einer Quick Action
 
@@ -74,6 +76,98 @@ Tippen auf "Abbrechen"
 
 Das Status-Feld `tagged` ist `true`, wenn tailscaled läuft und `self_tagged` gelingt. Die App zeigt dann den Text `app.taildropTagged` und aktiviert **Abholen** nicht.
 
+## TUN-Modus
+
+`start_daemon` in `launch.sh` wählt den Modus. `mode=auto` und `mode=tun` versuchen zuerst TUN:
+
+```text
+launch.sh start → do_start → start_daemon
+  → kill_daemon: dns_restore, jedes tailscaled beenden
+  → Modus auto oder tun: tun_ready
+      tun_loaded: /proc/misc enthält "tun"             → weiter
+      sonst: modprobe tun
+      noch nicht geladen: load_bundled_tun
+          für jeden Ordner kmod/<name>/:
+            proc_version gleicht /proc/version genau
+            SHA-256 von tun.ko gleicht der Datei sha256  (sonst Log "tun.ko checksum wrong")
+            insmod tun.ko                                (sonst Log "insmod failed")
+      /dev/net/tun fehlt: mknod /dev/net/tun c 10 200
+      /dev/net/tun ist ein Zeichengerät, lesbar und schreibbar → TUN bereit
+  → TUN bereit: firewall_open (ACCEPT für tailscale0 in INPUT und OUTPUT),
+                tailscaled ohne -tun starten, 3 s warten
+      läuft:          Modus-Datei "tun", start_dns_keeper, Ende
+      läuft nicht:    firewall_close
+  → Modus tun ohne TUN: "TUN nicht verfügbar. Nutze Userspace-Modus."
+  → tailscaled -tun userspace-networking, Modus-Datei "userspace"
+```
+
+Beide Modi starten tailscaled mit `--socks5-server` und `--outbound-http-proxy-listen` auf `proxy`. So läuft der Proxy für KOReader auch im TUN-Modus. Im TUN-Modus ergänzt `up_args` die Schalter `--netfilter-mode=off --accept-dns=false`. Das DNS setzt das Paket selbst, siehe „DNS-Wächter“ unten.
+
+### Der Ordner kmod
+
+```text
+package/kmod/<Kernel-Release>_<Kennung>/
+  tun.ko         das Modul, ohne Debug-Daten (strip --strip-debug)
+  proc_version   der genaue Text von /proc/version des Kernel-Builds
+  sha256         SHA-256 von tun.ko, 64 Hex-Zeichen
+  SOURCE.txt     Quellarchiv und seine MD5, Konfiguration, Compiler, Prüfungen, Lizenz
+```
+
+Das Paket bringt `kmod/4.1.15-lab126_2025-03-14/` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. `load_bundled_tun` vergleicht den ganzen Text von `/proc/version`, nicht nur das Kernel-Release. Der Text enthält auch die Build-Nummer und die Build-Zeit. `tools/kmod/build-tun.sh` schreibt neue Ordner, siehe [development.md](development.md).
+
+### DNS-Wächter
+
+tailscaled kann das DNS auf dem Kindle nicht setzen, weil es eine Sicherung ins schreibgeschützte `/etc` schreibt. `/etc/resolv.conf` ist ein Link auf `/var/run/resolv.conf` auf tmpfs. Mit `tun_dns=on` ändert das Paket diese Datei:
+
+```text
+start_daemon, Modus tun → start_dns_keeper
+  → dns_apply
+  → setsid launch.sh dns-keeper im Hintergrund, PID in /tmp/kindle-tailscale/dns.pid
+do_start, bei "Running" → dns_apply noch einmal (jetzt ist die Suchdomain bekannt)
+
+dns_apply:
+  /var/run/resolv.conf enthält "nameserver 100.100.100.100":
+      Suchdomain unbekannt oder schon da → Ende
+  sonst: die Datei nach /tmp/kindle-tailscale/resolv.wifi kopieren
+  schreiben: nameserver 100.100.100.100
+             die nameserver-Zeilen aus resolv.wifi
+             search <MagicDNSSuffix aus tailscale status --json>
+             options timeout:2
+
+do_dns_keeper: solange tailscaled läuft und die Modus-Datei "tun" enthält:
+  30 s schlafen (KTS_DNS_INTERVAL), dns_apply
+
+kill_daemon (Stopp und jeder Start) → dns_restore:
+  die PID aus dns.pid beenden
+  die Datei enthält noch 100.100.100.100: resolv.wifi zurückschreiben
+  resolv.wifi löschen
+```
+
+Nach einem neuen WLAN-Verbinden schreibt der Kindle eine neue `/var/run/resolv.conf` ohne `100.100.100.100`. Das nächste `dns_apply` sichert diese neue Datei als `resolv.wifi` und schreibt den Resolver von Tailscale wieder hinein.
+
+### Geräte-Bericht
+
+`launch.sh report` (`do_report`) schreibt `kindle-tailscale/device-report.tar.gz` in den USB-Speicher. Kein Scriptlet und keine App-Aktion ruft ihn auf. Er sammelt in `/tmp/kindle-tailscale/report/`:
+
+| Datei | Inhalt |
+| --- | --- |
+| `proc_version` | `/proc/version` |
+| `uname_r`, `uname_m` | `uname -r`, `uname -m` |
+| `config.gz` | `/proc/config.gz` |
+| `firmware` | erste Zeile von `/etc/prettyversion.txt` |
+| `tun_state` | „tun loaded“ oder „tun not loaded“ und die Zeilen `CONFIG_TUN`, `CONFIG_MODULES`, `CONFIG_MODVERSIONS`, `CONFIG_MODULE_SIG` der Konfiguration |
+| `modules/` | die ersten 5 `*.ko`-Dateien unter 200 KB in `/lib/modules/<uname -r>` |
+
+`tools/kmod/build-tun.sh` liest `proc_version`, `uname_r`, `config.gz` und `modules/`. Der Bericht enthält keine Seriennummer und keine Netzwerkdaten.
+
+### Veraltete PID-Datei
+
+Zwei Starts zur selben Zeit können eine PID-Datei hinterlassen, die einen Prozess nennt, der nicht mehr läuft. Vor 0.6.0 zeigte die App dann „Aus“, obwohl tailscaled lief.
+
+- `daemon_pid` in `lib.sh` liest zuerst `/tmp/kindle-tailscale/tailscaled.pid`. Läuft dieser Prozess nicht, fragt es `pidof tailscaled`. Es nimmt die erste PID und schreibt sie in die PID-Datei.
+- `current_mode` liest die Modus-Datei. Fehlt die Datei, liest es `"TUN": true` aus `tailscale status --json --peers=false` und schreibt `tun` oder `userspace` in die Modus-Datei.
+- `do_status` und das Feld `mode` von `/api/status` nutzen `current_mode`.
+
 ## Regeln des App-Servers
 
 `tcpsvd` startet `app/server.sh` einmal pro Verbindung, mit höchstens 4 Verbindungen gleichzeitig. Das Skript liest die Anfrage von stdin und schreibt die Antwort nach stdout. Es prüft in dieser Reihenfolge:
@@ -111,10 +205,11 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | `manifest.json` | KPM-Metadaten: ID, Version, Plattformen |
 | `install.sh` | KPM-Hook nach dem Entpacken. Legt Ordner an, kopiert den App-Eintrag und je nach `quick_actions` die Quick Actions, registriert die App-Seite, installiert die Tailscale-Programme. Startet Tailscale nach einem Upgrade neu, wenn es vorher lief. Endet immer mit 0. |
 | `uninstall.sh` | KPM-Hook vor dem Löschen. Stoppt Tailscale und den App-Server. Mit `upgrade` merkt es sich, ob Tailscale lief, und lässt alles außer dem Paketordner stehen. Ohne `upgrade` entfernt es Scriptlets, App-Seite und Registrierung, die Programme in `bin/` und den Autostart-Job. Endet immer mit 0. |
-| `launch.sh` | Alle Aktionen: `app`, `app-watch`, `quick-on`, `quick-off`, `quick`, `koreader-proxy-on`, `koreader-proxy-off`, `start`, `stop`, `status`, `taildrop`, `update`, `rollback`, `auto-update`, `autostart-on`, `autostart-off`, `autostart-run` |
+| `launch.sh` | Alle Aktionen: `app`, `app-watch`, `quick-on`, `quick-off`, `quick`, `koreader-proxy-on`, `koreader-proxy-off`, `start`, `stop`, `status`, `taildrop`, `update`, `rollback`, `logout`, `auto-update`, `autostart-on`, `autostart-off`, `autostart-run`, `dns-keeper`, `report` |
 | `lib.sh` | Pfade, Einstellungen mit `set_setting`, Sprachen mit `msg`, Prüfungen, Downloads, Versionen, KOReader-Funktionen, der Test einer Adresse, App-Registrierung mit `register_waf` und `unregister_waf`, Quick Actions, Hilfsfunktionen |
 | `tailscale.version` | Gepinnte Tailscale-Version mit SHA-256 |
 | `settings.default` | Vorlage für `settings.txt` |
+| `kmod/<name>/` | `tun.ko` für einen Kernel-Build des Kindle, mit `proc_version`, `sha256` und `SOURCE.txt`. Siehe „TUN-Modus“ oben. |
 | `i18n/<code>.txt` | Eine Sprachdatei pro Sprache: Texte der Skripte und der App |
 | `scriptlets/kts-app.sh` | Bibliothekseintrag **Tailscale** mit Symbol. Öffnet die App. |
 | `scriptlets/kts-*.sh` | die 7 Quick Actions, je eine pro Aktion |
@@ -135,7 +230,9 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | Update-Log und Zeit der letzten Prüfung | `/var/local/tailscale/update.log`, `update.checked` | übersteht Neustarts, damit der Wochenrhythmus stimmt |
 | App-Seite, `i18n.js` und `session.js` | `/var/local/mesquite/kindle-tailscale/` | mesquite lädt die Seite von dort. Liegt nicht im Systembereich. |
 | App-Registrierung | `/var/local/appreg.db` | Register des Kindle-Anwendungsmanagers. Liegt nicht im Systembereich. |
-| Logs, PID, Modus, App-Server-PID, Job-Dateien, Taildrop-PID und Abbruch-Markierung, Update-Sperre, Liste der Versionen | `/tmp/kindle-tailscale/` | tmpfs, damit `/var/local` nicht vollläuft |
+| Logs, PID, Modus, App-Server-PID, Job-Dateien, Taildrop-PID und Abbruch-Markierung, Update-Sperre, Liste der Versionen, PID des DNS-Wächters (`dns.pid`), DNS-Datei des WLANs (`resolv.wifi`) | `/tmp/kindle-tailscale/` | tmpfs, damit `/var/local` nicht vollläuft |
+| DNS des Kindle im TUN-Modus | `/var/run/resolv.conf` | tmpfs. `/etc/resolv.conf` zeigt darauf. Nur mit `tun_dns=on` geändert. |
+| Geräte-Bericht | `/mnt/us/kindle-tailscale/device-report.tar.gz` | nur nach `launch.sh report`. Der Nutzer kopiert ihn per USB. |
 | Autostart-Job | `/etc/upstart/kindle-tailscale.conf` | nur nach Autostart **An** |
 
 ## Status-Symbole
