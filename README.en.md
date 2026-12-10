@@ -72,7 +72,7 @@ Four groups and the refused rest:
 
 | Model | Linux | Checked |
 | --- | --- | --- |
-| Kindle Paperwhite 2, 3, Kindle 7th gen., Voyage, Oasis 1 | 3.0.35 | emulator: starts up to the login; a test with a real login is running |
+| Kindle Paperwhite 2, 3, Kindle 7th gen., Voyage, Oasis 1 | 3.0.35 | emulator: tested with a real login (PW3, firmware 5.16.2.1.1): connection, book server through the proxy, 12 minutes stable including a Wi-Fi outage. Not tested: a real device, standby, running for hours |
 
 **5. Not supported**
 

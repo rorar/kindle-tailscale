@@ -72,7 +72,7 @@ Vier Gruppen und der abgelehnte Rest:
 
 | Modell | Linux | Geprüft |
 | --- | --- | --- |
-| Kindle Paperwhite 2, 3, Kindle 7. Gen., Voyage, Oasis 1 | 3.0.35 | Emulator: startet im Emulator bis zur Anmeldung; ein Test mit echter Anmeldung läuft |
+| Kindle Paperwhite 2, 3, Kindle 7. Gen., Voyage, Oasis 1 | 3.0.35 | Emulator: mit echter Anmeldung getestet (PW3, Firmware 5.16.2.1.1): Verbindung, Bücher-Server über den Proxy, 12 Minuten stabil inkl. WLAN-Unterbrechung. Nicht getestet: echtes Gerät, Standby, mehrstündiger Betrieb |
 
 **5. Nicht unterstützt**
 
