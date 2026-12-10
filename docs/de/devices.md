@@ -1,16 +1,17 @@
 # Geräte
 
-**Entwurf.** Welcher Kindle kindle-tailscale ausführt, und wie. Jeder Eintrag
-nennt, woher die Aussage stammt:
+Welcher Kindle kindle-tailscale ausführt, und wie. Die README hat die kurze
+Liste; hier stehen die Belege. Jeder Eintrag nennt, woher die Aussage stammt:
 
 - **Gerät**: auf einem echten Kindle getestet.
 - **Emulator**: im Emulator getestet (`tests/emulator/`): Amazons Firmware,
   mit jb.sh gejailbreakt, in eink-emulator gestartet. Der Emulator führt den
-  echten Kernel und das echte System aus, aber nicht das echte WLAN; dort hat
-  sich darum niemand an einem Tailnet angemeldet. „Läuft“ heißt: mit KPM
+  echten Kernel und das echte System aus, aber nicht das echte WLAN. Die
+  automatischen Tests melden sich an keinem Tailnet an: „Läuft“ heißt mit KPM
   installiert, tailscaled gestartet, Zustand `NeedsLogin`, Proxy auf
   127.0.0.1:1055, und im TUN-Modus `tailscale0` aktiv mit Firewall-Regeln und
-  dem DNS des Tailnets.
+  dem DNS des Tailnets. Einen Test mit echter Anmeldung gab es von Hand, auf
+  Linux 3.0 (siehe „Experimentell“).
 - **Firmware**: aus Amazons Update-Paket gelesen (Kernel-Version und
   `CONFIG_TUN`), nicht ausgeführt.
 
@@ -39,18 +40,20 @@ Der Kernel hat `CONFIG_TUN=y`. Der TUN-Modus geht ohne Modul.
 ## Unterstützt, TUN mit dem mitgelieferten Modul
 
 Der Kernel hat kein TUN. Das Paket bringt `tun.ko` für einen Kernel-Build mit
-und lädt es in den Speicher. Heute findet das Paket ein Modul nur über den
-genauen Text von `/proc/version`. Ohne passendes Modul läuft das Paket im
-Modus `userspace`, und die App zeigt den TUN-Hinweis (siehe
-[compatibility.md](compatibility.md)).
+(Paperwhite 4, 5.18.1) und lädt es in den Speicher, wenn es zum laufenden
+Kernel passt: derselbe Text von `/proc/version`, oder dieselbe vermagic und
+dieselben Prüfsummen (CRCs) der Kernel-Funktionen, die es aufruft (seit
+0.9.0). Ohne passendes Modul läuft das Paket im Modus `userspace`, und die App
+zeigt den TUN-Hinweis (siehe [compatibility.md](compatibility.md)).
 
 | Modell | Firmware | Kernel | Quelle |
 | --- | --- | --- | --- |
 | Kindle Paperwhite 4 (10. Gen., 2018) | 5.18.1 | 4.1.15 | **Gerät** und **Emulator** (KPM 0.2.2 und 0.2.4): TUN mit dem mitgelieferten Modul, alle Szenarien |
-| Kindle Paperwhite 4 | 5.18.1.1.1 | 4.1.15 | **Emulator**: userspace läuft; TUN `no_match` (anderes Build-Datum), also Proxy-Modus. Das 5.18.1-Modul, von Hand geladen, funktioniert hier: TUN-Modus, `tailscale0` aktiv |
-| Kindle Paperwhite 4 | 5.16.2.1.1, 5.16.3 | 4.1.15 | **Emulator**: userspace läuft; TUN `no_match`. Das 5.18.1-Modul wird abgelehnt („disagrees about version of symbol module_layout“) |
-| Kindle 10. Gen. (2019) | 5.18.1.1.1, 5.11.1 | 4.1.15 | **Emulator**: userspace läuft; TUN `no_match`, also Proxy-Modus. Auf 5.18.1.1.1 funktioniert das Paperwhite-4-Modul von 5.18.1, von Hand geladen (TUN-Modus, `tailscale0` aktiv); auf 5.11.1 wird es abgelehnt |
-| Kindle Oasis 2 (9. Gen.) | 5.16.2.1.1 | 4.1.15 | **Emulator**: userspace läuft; TUN `no_match`, also Proxy-Modus |
+| Kindle Paperwhite 4 | 5.18.1.1.1 | 4.1.15 | **Emulator**: Nur die Build-Zeit in `/proc/version` ist anders; das 5.18.1-Modul passt nach vermagic und CRCs und lädt ohne Download (TUN-Grund `compatible`, `tailscale0` aktiv) |
+| Kindle 10. Gen. (2019) | 5.18.1.1.1 | 4.1.15 | **Emulator**: ebenso; das Paperwhite-4-Modul von 5.18.1 passt zu seinem Kernel und lädt ohne Download |
+| Kindle Paperwhite 4 | 5.13.7 bis 5.17.1.0.3 (5.13.7, 5.14.2, 5.15.1, 5.16.2.1.1, 5.16.3, 5.16.9, 5.16.21, 5.17.1, 5.17.1.0.3) | 4.1.15 | **Emulator**: userspace läuft; TUN `no_match`, also Proxy-Modus. Der Kernel lehnt das 5.18.1-Modul ab (auf 5.16.x: „disagrees about version of symbol module_layout“); ein Modul für diese Kernel ist noch nicht gebaut |
+| Kindle 10. Gen. (2019) | 5.11.1 | 4.1.15 | **Emulator**: ebenso |
+| Kindle Oasis 2 (9. Gen.) | 5.16.2.1.1 | 4.1.15 | **Emulator**: userspace läuft; TUN `no_match`, also Proxy-Modus; noch kein Modul |
 | Kindle Oasis 3 (10. Gen.) | 5.18.2.1.1, 5.12.1.1 | 4.1.15 | **Emulator**: ebenso; das 5.18.1-Modul wird abgelehnt |
 
 ## Vielleicht, oder später
@@ -61,10 +64,23 @@ Modus `userspace`, und die App zeigt den TUN-Hinweis (siehe
 | Kindle Scribe 3, Scribe Colorsoft (2025) | Noch kein Jailbreak. 64-Bit-Kernel 6.6 ohne TUN: Ein Modul müsste für arm64 gebaut werden | Firmware |
 | Kindle 2026, Paperwhite 2026, Colorsoft 2026 | Noch kein Jailbreak. Kernel 5.15.41 mit `CONFIG_TUN=y`. Im Emulator (5.20.3) installiert jb.sh 2.2.1 auf Kindle 2026 und Colorsoft 2026 zwar KPM, aber `/mnt/us` bleibt nach einem Neustart ohne exec, die Tailscale-Programme können also nicht laufen; auf Paperwhite 2026 wendet der Emulator jb.sh nicht an | Firmware, **Emulator** (kein funktionierender Jailbreak) |
 
+## Experimentell: Linux 3.0
+
+Kernel 3.0.35, unter 3.2, dem Minimum, das Go nennt. Das Paket installiert die
+Programme mit der Warnung „Experimentell: Dieser Kindle hat Linux 3.0.
+Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber
+nicht geprüft.“ Tailscale startet erst, wenn du es einmal erlaubst: in der App
+(**Trotzdem verwenden …**, zwei Schritte) oder mit `launch.sh allow-old-kernel`
+(Einstellung `old_kernel=allow`). Nur Proxy-Modus: Der Kernel hat kein TUN.
+
+| Modell | Firmware | Kernel | Quelle |
+| --- | --- | --- | --- |
+| Kindle Paperwhite 2 und 3, Kindle 7. Gen., Voyage, Oasis 1 | 5.12.2.2 (Paperwhite 2, Kindle 7), 5.13.6 (Voyage), 5.16.2.1.1 (Paperwhite 3, Oasis 1) | 3.0.35 | **Emulator**: tailscaled 1.106.4 läuft auf allen fünf bis `NeedsLogin`, der Proxy lauscht. Mit 0.9.0 (Paperwhite 3 5.16.2.1.1, Paperwhite 2 5.12.2.2): Installation mit der Warnung, Start abgelehnt bis zur Erlaubnis, dann Modus `userspace`. Mit echter Anmeldung getestet (Paperwhite 3, Firmware 5.16.2.1.1): Verbindung, Bücher-Server über den Proxy, 12 Minuten stabil inkl. WLAN-Unterbrechung. Nicht getestet: echtes Gerät, Standby, mehrstündiger Betrieb |
+
 ## Nicht unterstützt
 
 | Modell | Warum | Quelle |
 | --- | --- | --- |
-| Kindle Paperwhite 2 und 3, Voyage, Kindle 7. Gen., Oasis 1 | Kernel 3.0.35. Tailscale ist in Go geschrieben, und Go nennt Linux 3.2 als Minimum. Das Paket installiert die Programme nicht und startet nicht (install.sh und `launch.sh start` sagen das). Im Emulator lief tailscaled 1.106.4 von Hand gestartet trotzdem bis `NeedsLogin`, der Proxy lauschte; ob eine Verbindung klappt, wurde nicht getestet | **Emulator** (Paperwhite 2 und Kindle 7 5.12.2.2, Voyage 5.13.6, Paperwhite 3 und Oasis 1 5.16.2.1.1) |
-| Kindle Touch, Paperwhite 1, Kindle 4 und älter | Kernel 2.6, kein KPM | Firmware |
-| Kindle 2, DX | Kein WLAN | Firmware |
+| Kindle Touch, Paperwhite 1 | Linux 2.6.31, kein KPM | Firmware |
+| Kindle 4, Kindle Keyboard, Kindle 1 | Kein KPM; Kernel nicht bekannt | – |
+| Kindle 2, DX | Kein WLAN, Linux 2.6.22 | Firmware |

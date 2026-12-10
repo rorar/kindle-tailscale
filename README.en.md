@@ -47,7 +47,7 @@ Four groups and the refused rest:
 | Kindle 11th gen. (2024), 5.20.3 | 4.9.77 | emulator |
 | Kindle Paperwhite 6 (12th gen., 2024), 5.20.3 | 5.15.41 | emulator |
 | Kindle Colorsoft (2024), 5.20.3 | 5.15.41 | emulator |
-| Kindle Scribe (2024), 5.20.3 | 4.9.77 | firmware |
+| Kindle Scribe (2024), 5.20.3 | 4.9.77 | emulator |
 
 **2. TUN with a module of the package** (i.MX, Linux 4.1.15, no TUN in the kernel): the package loads a `tun.ko` built for the kernel, into memory only.
 
