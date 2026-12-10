@@ -1,0 +1,452 @@
+#!/usr/bin/env bash
+# run.sh - scenario tests of kindle-tailscale on emulated Kindles
+# (eink-emulator, QEMU, Amazon's firmware, a real jailbreak).
+#
+#   tests/emulator/run.sh                        default: both Paperwhite 4 baselines
+#   tests/emulator/run.sh ts_install ts_tun      these scenarios on pw4-5.18.1-jb260
+#   tests/emulator/run.sh -m pw5-5.19.2          the scenario set of one row of firmware.tsv
+#   tests/emulator/run.sh -m kt4-5.18.1.1.1 ts_tun   (installs first if needed)
+#   tests/emulator/run.sh -m KEY --set device    another scenario set
+#   tests/emulator/run.sh --list
+#
+# tests/emulator/matrix.py runs the rows of firmware.tsv one after another.
+#
+# Exit code: 0 if every scenario passed, 1 otherwise, 2 on wrong use.
+# Needs the instances from tests/emulator/setup.sh. Every run boots them with
+# -snapshot: nothing a run does stays on the disk.
+#
+# The package is built from the working tree (tracked files and new files
+# that are not ignored, with uncommitted changes) in a copy, with
+# tools/build.sh. Logs: $KINDLE_EMU_CACHE/logs/kindle-tailscale/<time>/.
+#
+# The guest has no network (QEMU user net, restrict=on). The pinned
+# Tailscale archive is downloaded on the host (checked against the SHA-256
+# in package/tailscale.version) and copied to /mnt/us, where install.sh
+# takes it. No login, no auth key.
+
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+KINDLE_EMU_CACHE=${KINDLE_EMU_CACHE:-$HOME/.cache/kindle-emu}
+LOG_DIR=${EMU_LOG_DIR:-$KINDLE_EMU_CACHE/logs/kindle-tailscale/$(date +%Y%m%d-%H%M%S)}
+WORK=$LOG_DIR/work
+SUMMARY=$LOG_DIR/summary.txt
+# shellcheck source=vm.sh
+. "$HERE/vm.sh"
+# shellcheck source=harness.sh
+. "$HERE/harness.sh"
+
+TS_PKG=/mnt/us/kmc/kpm/packages/kindle-tailscale
+TS_BIN=/mnt/us/kindle-tailscale/bin/tailscale
+TS_SOCK=/var/run/tailscale/tailscaled.sock
+TS_WAF=io.github.rorar.kindletailscale
+TS_RUN=/tmp/kindle-tailscale
+
+ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_autostart ts_upgrade ts_uninstall"
+
+# The instances are the rows of firmware.tsv (shared with setup.sh): key,
+# model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
+# mode=auto, kernel new enough for Go (ok/old), scenario set, priority.
+# The TUN column is what the firmware analysis predicts; the run checks it.
+#   bundled   no TUN in the kernel, package/kmod/ has tun.ko for this build
+#   builtin   CONFIG_TUN=y
+#   no_match  no TUN in the kernel and no module for this build: proxy mode
+#   -         not applicable (kernel too old)
+FIRMWARE_TSV=$HERE/firmware.tsv
+DEFAULT_MACHINES="pw4-5.18.1-jb260 pw4-5.18.1"
+
+# Scenario sets of the column "set".
+set_scenarios() {
+    case "$1" in
+        full) echo "$ALL" ;;
+        install) echo "env kpkg ts_install ts_userspace ts_tun ts_launcher ts_uninstall" ;;
+        device) echo "env ts_install ts_userspace ts_tun ts_app ts_uninstall" ;;
+        oldkernel) echo "env ts_install ts_oldkernel ts_uninstall" ;;
+        *) return 1 ;;
+    esac
+}
+
+machine_facts() {
+    local line
+    line=$(fw_row "$1")
+    EXPECT_TUN=$(printf '%s\n' "$line" | cut -f8)
+    EXPECT_KERNEL=$(printf '%s\n' "$line" | cut -f9)
+    MACHINE_SCENARIOS=$(set_scenarios "$(printf '%s\n' "$line" | cut -f10)")
+}
+
+# ---------------------------------------------------------------- packages
+
+tailscale_tgz() {
+    local ver sum dir f
+    ver=$(sed -n 's/^version=//p' "$WORK/ts/package/tailscale.version")
+    sum=$(sed -n 's/^sha256_arm=//p' "$WORK/ts/package/tailscale.version")
+    dir=$KINDLE_EMU_CACHE/downloads/tailscale-$ver
+    f=$dir/tailscale_${ver}_arm.tgz
+    if [ ! -f "$f" ]; then
+        mkdir -p "$dir"
+        curl -fsSL -o "$f.part" "https://pkgs.tailscale.com/stable/tailscale_${ver}_arm.tgz" || return 1
+        mv "$f.part" "$f"
+    fi
+    [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$sum" ] || { echo "sha256 mismatch: $f" >&2; rm -f "$f"; return 1; }
+    echo "$f"
+}
+
+prepare_packages() {
+    mkdir -p "$WORK"
+    TS_KPKG=$(build_tree "$REPO" "$WORK/ts") || { echo "build failed, see $WORK/ts.build.log" >&2; return 1; }
+    TS_VER=$(manifest_version "$WORK/ts/package/manifest.json")
+    TS_NEXT=$(echo "$TS_VER" | awk -F. '{print $1"."$2"."$3+1}')
+    repack "$TS_KPKG" "$WORK/ts-repacked.kpkg" || return 1
+    repack "$TS_KPKG" "$WORK/ts-next.kpkg" "$TS_NEXT" || return 1
+    make_repo "$WORK/repos/ts-built" t-ts-built "$TS_KPKG"
+    make_repo "$WORK/repos/ts-repacked" t-ts-repacked "$WORK/ts-repacked.kpkg"
+    make_repo "$WORK/repos/ts-next" t-ts-next "$WORK/ts-next.kpkg"
+    TS_TGZ=$(tailscale_tgz) || return 1
+    local rev dirty=""
+    rev=$(git -C "$REPO" rev-parse --short HEAD)
+    [ -n "$(git -C "$REPO" status --porcelain)" ] && dirty=" + uncommitted changes"
+    say "built kindle-tailscale $TS_VER from the working tree ($rev$dirty)"
+}
+
+# ts_repo: the repository the scenarios install from. KPM 0.2.3 and newer
+# read the package as tools/build.sh packs it ("./manifest.json"); KPM 0.2.2
+# gets the same files without "./" (scenario kpkg tests the original).
+ts_repo() {
+    if [ -n "$GUEST_KPM" ] && version_ge "$GUEST_KPM" 0.2.3; then echo ts-built; else echo ts-repacked; fi
+}
+
+ts_state() { vm_ssh "$TS_BIN --socket=$TS_SOCK status --json --peers=false 2>/dev/null | sed -n 's/.*\"BackendState\": *\"\\([A-Za-z]*\\)\".*/\\1/p'"; }
+
+pkg_set() { vm_ssh "cd /tmp && PKG_DIR=$TS_PKG sh -c '. $TS_PKG/lib.sh && set_setting $1 $2'"; }
+
+app_code() {
+    local port=$1 path=$2
+    shift 2
+    vm_ssh "curl -s -m 30 -o /tmp/app.body -w '%{http_code}' $* 'http://127.0.0.1:$port$path'"
+}
+
+session_field() { # FIELD
+    vm_ssh "sed -n 's/.*\"$1\": *\"\\{0,1\\}\\([0-9a-f]*\\)\"\\{0,1\\}.*/\\1/p' /var/local/mesquite/kindle-tailscale/session.js"
+}
+
+ensure_installed() {
+    vm_ssh "test -f $TS_PKG/launch.sh" 2>/dev/null && return 0
+    info "package not installed yet: install first"
+    vm_put "$TS_TGZ" "/mnt/us/kindle-tailscale/$(basename "$TS_TGZ")"
+    kpm_use "$(ts_repo)"
+    vm_ssh "cd /tmp; $KPM -y install kindle-tailscale >/dev/null 2>&1; true"
+}
+
+# ---------------------------------------------------------------- scenarios
+
+sc_env() {
+    g 'head -1 /etc/version.txt; cat /etc/prettyversion.txt 2>/dev/null; cat /proc/version; '"$KPM"' version 2>&1 | tail -1
+zcat /proc/config.gz 2>/dev/null | grep -E "CONFIG_TUN[= ]|CONFIG_NETFILTER[= ]|CONFIG_MODULES[= ]"; ls -l /dev/net/tun 2>&1
+grep " /mnt/us " /proc/mounts; ls /var/local/kmc/'
+    info "KPM in the guest: ${GUEST_KPM:-unknown}; scenarios install from $(ts_repo)"
+    check "KPM present (jailbreak)" "test -x $KPM"
+    check "/mnt/us executable (jailbreak)" 'grep " /mnt/us " /proc/mounts | grep -qv noexec'
+    vm_ssh 'grep " /mnt/us " /proc/mounts | grep -qv noexec' || fact jailbreak "incomplete: /mnt/us is noexec"
+    check "sh_integration launcher present" 'test -x /var/local/kmc/bin/sh_integration_launcher'
+    check "guest has no Internet (restrict=on)" '! curl -s -m 5 -o /dev/null https://pkgs.tailscale.com/'
+}
+
+# The package exactly as tools/build.sh packs it, through the guest's KPM.
+sc_kpkg() {
+    # The archive on USB storage: install.sh does not try the (offline) download.
+    vm_put "$TS_TGZ" "/mnt/us/kindle-tailscale/$(basename "$TS_TGZ")"
+    kpm_use ts-built
+    g "cd /tmp; $KPM -y install kindle-tailscale 2>&1 | tail -3"
+    check "kpkg from tools/build.sh installs with KPM ${GUEST_KPM:-?}" "test -f $TS_PKG/manifest.json"
+    vm_ssh "$KPM -y uninstall kindle-tailscale >/dev/null 2>&1; rm -rf /mnt/us/kindle-tailscale; true"
+}
+
+sc_ts_install() {
+    vm_put "$TS_TGZ" "/mnt/us/kindle-tailscale/$(basename "$TS_TGZ")"
+    kpm_use "$(ts_repo)"
+    g "cd /tmp; $KPM -y install kindle-tailscale 2>&1 | tail -6"
+    check "package unpacked by KPM" "test -f $TS_PKG/launch.sh"
+    check "WAF app registered in appreg.db" "sqlite3 /var/local/appreg.db \"select value from properties where handlerId='$TS_WAF' and name='command'\" | grep -q mesquite"
+    check "library scriptlet kts-app.sh" 'test -f /mnt/us/documents/kts-app.sh'
+    check "settings.txt written" 'grep -q "^mode=" /mnt/us/kindle-tailscale/settings.txt'
+    check "root file system still read-only" 'grep " / " /proc/mounts | grep -q " ro,"'
+    if [ "$EXPECT_KERNEL" = old ]; then
+        check "install.sh says the kernel is too old" "grep -q 'older than 3.2' /tmp/g.out"
+        check "no Tailscale programs installed" "! test -e /mnt/us/kindle-tailscale/bin/tailscaled"
+        return
+    fi
+    local ver
+    ver=$(basename "$TS_TGZ" | sed 's/tailscale_\(.*\)_arm.tgz/\1/')
+    check "install.sh installed tailscale $ver from USB storage" "$TS_BIN version | head -1 | grep -qx $ver"
+    check "tailscaled present" "test -x /mnt/us/kindle-tailscale/bin/tailscaled"
+    check "archive removed after install" "! test -e /mnt/us/kindle-tailscale/$(basename "$TS_TGZ")"
+}
+
+sc_ts_userspace() {
+    ensure_installed
+    pkg_set mode userspace
+    g "cd /tmp; sh $TS_PKG/launch.sh start"
+    check "tailscaled runs" 'pidof tailscaled'
+    check "mode file says userspace" "grep -qx userspace $TS_RUN/mode"
+    check "HTTP/SOCKS proxy listens on 127.0.0.1:1055" 'netstat -ltn | grep -q "127.0.0.1:1055 "'
+    local st
+    st=$(ts_state)
+    fact userspace_state "$st"
+    hcheck "backend reports NeedsLogin without auth (got '$st')" test "$st" = NeedsLogin
+    check "launch.sh status shows NeedsLogin" "sh $TS_PKG/launch.sh status 2>&1 | grep -q NeedsLogin"
+    check "no tailscale0 interface in userspace mode" '! ip link show tailscale0'
+    g "cd /tmp; sh $TS_PKG/launch.sh stop 2>&1"
+    check "stop ends tailscaled" '! pidof tailscaled'
+}
+
+sc_ts_tun() {
+    ensure_installed
+    pkg_set mode auto
+    g "cd /tmp; sh $TS_PKG/launch.sh start; cat $TS_RUN/tun_reason; tail -5 $TS_RUN/kindle-tailscale.log"
+    fact tun_reason "$(vm_ssh "cat $TS_RUN/tun_reason" 2>/dev/null)"
+    fact tun_mode "$(vm_ssh "cat $TS_RUN/mode" 2>/dev/null)"
+    check "tailscaled runs" 'pidof tailscaled'
+    case "$EXPECT_TUN" in
+        bundled)
+            check "/proc/version equals a bundled kmod/*/proc_version" "for f in $TS_PKG/kmod/*/proc_version; do cmp -s \$f /proc/version && exit 0; done; exit 1"
+            check "tun_reason ok: bundled tun.ko loaded" "grep -qx ok $TS_RUN/tun_reason && grep -q '^tun ' /proc/modules"
+            ;;
+        builtin)
+            check "kernel has CONFIG_TUN=y" 'zcat /proc/config.gz | grep -qx CONFIG_TUN=y'
+            check "tun_reason builtin, no module loaded" "grep -qx builtin $TS_RUN/tun_reason && ! grep -q '^tun ' /proc/modules"
+            ;;
+        no_match)
+            check "tun_reason no_match (no module for this kernel build)" "grep -qx no_match $TS_RUN/tun_reason"
+            check "fell back to userspace mode" "grep -qx userspace $TS_RUN/mode"
+            check "proxy listens on 127.0.0.1:1055" 'netstat -ltn | grep -q "127.0.0.1:1055 "'
+            local st
+            st=$(ts_state)
+            hcheck "backend reports NeedsLogin (got '$st')" test "$st" = NeedsLogin
+            g "cd /tmp; sh $TS_PKG/launch.sh stop 2>&1"
+            check "stop ends tailscaled" '! pidof tailscaled'
+            # Information for the module matching (not a check): does the
+            # module of the other build load into this kernel?
+            g "ko=\$(ls $TS_PKG/kmod/*/tun.ko | head -1); insmod \$ko; echo insmod_exit=\$?; dmesg | tail -3; grep -w tun /proc/misc; true"
+            info "$(grep -o 'insmod_exit=[0-9]*' "$SC_LOG" | tail -1) for the bundled tun.ko on this kernel (details in $VM_ROW/ts_tun.log)"
+            fact foreign_tun_ko "$(grep -o 'insmod_exit=[0-9]*' "$SC_LOG" | tail -1)"
+            # If it loaded: does tailscaled get a working TUN with it?
+            if vm_ssh 'grep -q "^tun " /proc/modules'; then
+                pkg_set mode tun
+                g "cd /tmp; sh $TS_PKG/launch.sh start >/dev/null 2>&1; cat $TS_RUN/mode $TS_RUN/tun_reason; ip link show tailscale0"
+                local fm
+                fm=$(vm_ssh "cat $TS_RUN/mode; ip link show tailscale0 2>/dev/null | grep -q UP && echo tailscale0_up")
+                info "with the foreign module loaded by hand: $(echo $fm)"
+                fact foreign_tun_ko_tailscaled "$(echo $fm)"
+                g "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; rmmod tun; true"
+                pkg_set mode auto
+            fi
+            return
+            ;;
+    esac
+    check "tun in /proc/misc and /dev/net/tun" 'grep -qw tun /proc/misc && test -c /dev/net/tun'
+    check "mode file says tun" "grep -qx tun $TS_RUN/mode"
+    check "tailscale0 is up" 'ip link show tailscale0 | grep -q UP'
+    check "iptables ACCEPT for tailscale0" 'iptables -S INPUT | grep -q "tailscale0 -j ACCEPT"'
+    # The emulator's network hooks may rewrite resolv.conf after start; the
+    # package's DNS keeper puts it back within 30 s.
+    vm_wait_guest 45 'head -1 /var/run/resolv.conf | grep -q 100.100.100.100' || true
+    check "resolv.conf has 100.100.100.100 first (within 45 s)" 'head -1 /var/run/resolv.conf | grep -q 100.100.100.100'
+    g "cd /tmp; sh $TS_PKG/launch.sh stop 2>&1"
+    check "stop removes tailscale0" '! ip link show tailscale0'
+    check "stop restores resolv.conf" '! grep -q 100.100.100.100 /var/run/resolv.conf'
+    check "stop removes iptables rules" '! iptables -S INPUT | grep -q tailscale0'
+}
+
+# The tiles "Tailscale Start" and "Tailscale Stop" as the library opens them:
+# appmgrd starts the jailbreak's sh_integration launcher with the scriptlet.
+# The launcher runs "sh -l SCRIPT 2>&1 | /mnt/us/libkh/bin/fbink -y 5 -r"
+# under su and waits for it. The run must end, or the launcher stays open.
+sc_ts_launcher() {
+    ensure_installed
+    vm_ssh "sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
+    # The tiles Start and Stop are quick actions; show them in the library.
+    g "cd /tmp; sh $TS_PKG/launch.sh quick start,stop"
+    check "quick actions: kts-start.sh and kts-stop.sh in documents/" 'test -f /mnt/us/documents/kts-start.sh && test -f /mnt/us/documents/kts-stop.sh'
+    local mode
+    for mode in userspace auto; do
+        pkg_set mode "$mode"
+        vm_ssh "rm -f $TS_RUN/mode"
+        launcher_tap kts-start.sh
+        vm_wait_guest 60 "pidof tailscaled && test -s $TS_RUN/mode" || true
+        check "mode=$mode: Tailscale Start via the launcher started tailscaled" 'pidof tailscaled'
+        info "mode=$mode: runs as $(vm_ssh "cat $TS_RUN/mode" 2>/dev/null)"
+        if launcher_wait_done kts-start.sh 40; then
+            say "    ok    mode=$mode: the launcher's run of kts-start.sh ended"
+        else
+            say "    FAIL  mode=$mode: the launcher's run of kts-start.sh still runs 40 s after the start"
+            SC_FAILS=$((SC_FAILS + 1))
+            g "ps -ef | grep -v grep | grep -e documents/kts -e fbink -e dns-keeper -e launch.sh; for p in \$(pidof sh); do l=\$(ls -l /proc/\$p/fd 2>/dev/null | grep pipe); [ -n \"\$l\" ] && echo \"pid \$p: \$(tr '\\0' ' ' </proc/\$p/cmdline)\" && echo \"\$l\"; done"
+        fi
+        launcher_tap kts-stop.sh
+        vm_wait_guest 60 '! pidof tailscaled' || true
+        check "mode=$mode: Tailscale Stop via the launcher stopped tailscaled" '! pidof tailscaled'
+        # Leftover runs from the start are killed by the launcher's unload.
+        vm_ssh "lipc-set-prop com.lab126.appmgrd stop $LAUNCHER_ID >/dev/null 2>&1; sleep 3; true"
+    done
+}
+
+sc_ts_app() {
+    ensure_installed
+    g "cd /tmp; sh $TS_PKG/launch.sh app 2>&1; lipc-get-prop com.lab126.appmgrd activeApp"
+    local port tok
+    port=$(session_field port)
+    tok=$(session_field token)
+    hcheck "session.js has port and token" test -n "$port" -a -n "$tok"
+    check "tcpsvd listens on 127.0.0.1:$port only" "netstat -ltn | grep -q '127.0.0.1:$port ' && ! netstat -ltn | grep -q '0.0.0.0:$port '"
+    hcheck "right token: 200" test "$(app_code "$port" "/api/status?t=$tok")" = 200
+    check "status JSON has ok:true and a state" "grep -q '\"ok\":true' /tmp/app.body && grep -q '\"state\":\"' /tmp/app.body"
+    hcheck "wrong token: 403" test "$(app_code "$port" "/api/status?t=0000")" = 403
+    hcheck "no token: 403" test "$(app_code "$port" "/api/status")" = 403
+    hcheck "Origin header: 403" test "$(app_code "$port" "/api/status?t=$tok" -H "'Origin: http://example.com'")" = 403
+    hcheck "foreign Host header: 403" test "$(app_code "$port" "/api/status?t=$tok" -H "'Host: evil.example:$port'")" = 403
+    hcheck "POST: 405" test "$(app_code "$port" "/api/status?t=$tok" -X POST)" = 405
+    hcheck "unknown action: 404" test "$(app_code "$port" "/api/nope?t=$tok")" = 404
+    hcheck "shell characters in parameter refused" test "$(app_code "$port" "/api/set?t=$tok&k=hostname&v=a%3Bid")" = 400
+}
+
+sc_ts_render() {
+    ensure_installed
+    vm_ssh "lipc-get-prop com.lab126.appmgrd activeApp" | grep -q "$TS_WAF" || vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app" >/dev/null 2>&1
+    vm_wait_guest 60 "ps -ef | grep -v grep | grep -q 'mesquite -l $TS_WAF'"
+    check "appmgrd shows the app in front" "lipc-get-prop com.lab126.appmgrd activeApp | grep -qx $TS_WAF"
+    check "firmware WebKit (mesquite) runs the page" "ps -ef | grep -v grep | grep -q 'mesquite -l $TS_WAF'"
+    sleep 20
+    local shot=$LOG_DIR/$VM_ROW/ts-app ink
+    vm_screenshot "$shot.ppm"
+    vm_screenshot "$shot.png"
+    ink=$(python3 -I "$HERE/ink_ratio.py" "$shot.ppm" 2>/dev/null)
+    info "dark share of the screen: ${ink:-?} (screenshot $VM_ROW/ts-app.png)"
+    hcheck "screen shows content (dark share > 0.01)" python3 -I -c "import sys; sys.exit(0 if float('${ink:-0}') > 0.01 else 1)"
+    rm -f "$shot.ppm"
+}
+
+sc_ts_autostart() {
+    ensure_installed
+    g "cd /tmp; sh $TS_PKG/launch.sh autostart-on 2>&1"
+    check "job /etc/upstart/kindle-tailscale.conf written" 'grep -q "start on framework_ready" /etc/upstart/kindle-tailscale.conf'
+    check "root file system read-only again" 'grep " / " /proc/mounts | grep -q " ro,"'
+    check "upstart knows the job" 'initctl list | grep -q "^kindle-tailscale "'
+    vm_ssh "sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
+    local t0
+    t0=$(date +%s)
+    info "reboot"
+    if ! vm_reboot; then
+        say "    FAIL  guest came back after reboot"
+        SC_FAILS=$((SC_FAILS + 1))
+        return
+    fi
+    vm_wait_guest 180 'pidof tailscaled' || true
+    info "framework + tailscaled $(($(date +%s) - t0))s after reboot"
+    check "after reboot: framework_ready started the job, tailscaled runs" 'pidof tailscaled'
+    vm_wait_guest 30 "grep -q 'tailscaled started' $TS_RUN/kindle-tailscale.log" || true
+    check "package log (tmpfs, new since boot) shows the start" "grep -q 'tailscaled started' $TS_RUN/kindle-tailscale.log"
+    g "cd /tmp; sh $TS_PKG/launch.sh autostart-off 2>&1"
+    check "autostart-off removed the job" '! test -e /etc/upstart/kindle-tailscale.conf'
+    check "root file system read-only again" 'grep " / " /proc/mounts | grep -q " ro,"'
+}
+
+sc_ts_upgrade() {
+    ensure_installed
+    pkg_set hostname kindle-emutest
+    vm_ssh "pidof tailscaled >/dev/null || (cd /tmp; sh $TS_PKG/launch.sh start >/dev/null 2>&1); true"
+    local before after
+    before=$(vm_ssh 'pidof tailscaled')
+    hcheck "tailscaled runs before the upgrade" test -n "$before"
+    kpm_use ts-next
+    g "cd /tmp; $KPM -y install kindle-tailscale 2>&1 | tail -4"
+    check "package manifest now $TS_NEXT" "tr -d ' \\n' <$TS_PKG/manifest.json | grep -q '\"version\":\\[$(echo "$TS_NEXT" | tr . ,)\\]'"
+    check "programs kept" "test -x /mnt/us/kindle-tailscale/bin/tailscaled"
+    check "settings kept (hostname)" 'grep -qx hostname=kindle-emutest /mnt/us/kindle-tailscale/settings.txt'
+    vm_wait_guest 30 'pidof tailscaled' || true
+    after=$(vm_ssh 'pidof tailscaled')
+    hcheck "install.sh upgrade restarted tailscaled (pid $before -> $after)" test -n "$after" -a "$after" != "$before"
+}
+
+sc_ts_uninstall() {
+    vm_ssh "cd /tmp; test -f $TS_PKG/launch.sh && sh $TS_PKG/launch.sh autostart-on >/dev/null 2>&1; mkdir -p /var/local/tailscale; true"
+    g "cd /tmp; $KPM -y uninstall kindle-tailscale 2>&1 | tail -4"
+    check "package folder gone" "! test -e $TS_PKG"
+    check "tailscaled stopped" '! pidof tailscaled'
+    check "programs gone" '! test -e /mnt/us/kindle-tailscale/bin'
+    check "autostart job gone" '! test -e /etc/upstart/kindle-tailscale.conf'
+    check "app unregistered" "test -z \"\$(sqlite3 /var/local/appreg.db \"select * from properties where handlerId='$TS_WAF'\")\""
+    check "app page gone" '! test -e /var/local/mesquite/kindle-tailscale'
+    check "scriptlets gone" '! ls /mnt/us/documents/kts-*.sh'
+    check "node state folder kept" 'test -d /var/local/tailscale'
+    check "settings kept" 'test -f /mnt/us/kindle-tailscale/settings.txt'
+    check "root file system read-only" 'grep " / " /proc/mounts | grep -q " ro,"'
+}
+
+# Kernel below 3.2 (Go's minimum): what launch.sh says, and what tailscaled
+# itself does when started anyway (information for the device list).
+sc_ts_oldkernel() {
+    ensure_installed
+    g "cd /tmp; sh $TS_PKG/launch.sh start; echo exit=\$?"
+    check "launch.sh start refuses with the kernel message" "grep -q '3.2' /tmp/g.out && ! pidof tailscaled"
+    check "the message names the kernel (no {1} left)" "grep -q \"\$(uname -r)\" /tmp/g.out && ! grep -q '{1}' /tmp/g.out"
+    # Programs from USB storage, socket and state in tmpfs (FUSE refuses
+    # Unix sockets).
+    local d=/mnt/us/ts-oldkernel t=/tmp/ts-oldkernel
+    vm_put "$TS_TGZ" "$d/ts.tgz"
+    g "cd $d && tar -xzf ts.tgz && b=\$(ls -d tailscale_*_arm) && ./\$b/tailscaled --version; echo version_exit=\$?"
+    g "cd $d; b=\$(ls -d tailscale_*_arm); mkdir -p $t/st; (./\$b/tailscaled --statedir=$t/st --socket=$t/ts.sock --tun=userspace-networking --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 >$t/tsd.log 2>&1 &); sleep 30; pidof tailscaled >/dev/null && echo running || echo not_running; tail -25 $t/tsd.log; ./\$b/tailscale --socket=$t/ts.sock status 2>&1 | head -5; netstat -ltn | grep 1055"
+    local st
+    st=$(vm_ssh "cd $d; b=\$(ls -d tailscale_*_arm); ./\$b/tailscale --socket=$t/ts.sock status --json --peers=false 2>/dev/null" | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p')
+    info "tailscaled by hand on $(vm_ssh 'uname -r'): $(grep -E '^(running|not_running)$' "$SC_LOG" | tail -1), BackendState '${st:-none}' (output in $VM_ROW/ts_oldkernel.log)"
+    fact tailscaled_on_old_kernel "$(grep -E '^(running|not_running)$' "$SC_LOG" | tail -1)"
+    fact old_kernel_backend_state "${st:-none}"
+    vm_ssh "rm -rf $t; true"
+    vm_ssh "killall tailscaled 2>/dev/null; sleep 2; rm -rf $d; true"
+}
+
+# ---------------------------------------------------------------- main
+
+usage() { sed -n '2,23p' "$0"; }
+
+main() {
+    local machines="" scenarios="" s m
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -m|--machine) machines="$machines $2"; shift 2 ;;
+            --set) scenarios="$scenarios $(set_scenarios "$2")" || { echo "unknown set: $2" >&2; exit 2; }; shift 2 ;;
+            --list)
+                echo "scenarios: $ALL ts_oldkernel"
+                fw_rows | awk -F'\t' '{printf "%-22s tun=%-8s kernel=%-3s set=%s\n", $1, $8, $9, $10}'
+                exit 0 ;;
+            -h|--help) usage; exit 0 ;;
+            -*) usage >&2; exit 2 ;;
+            *) scenarios="$scenarios $1"; shift ;;
+        esac
+    done
+    for s in $scenarios; do
+        declare -F "sc_$s" >/dev/null || { echo "unknown scenario: $s" >&2; exit 2; }
+    done
+    [ -n "$machines" ] || { [ -n "$scenarios" ] && machines=pw4-5.18.1-jb260 || machines=$DEFAULT_MACHINES; }
+    for m in $machines; do
+        [ -n "$(fw_row "$m")" ] || { echo "unknown instance: $m" >&2; exit 2; }
+    done
+    mkdir -p "$LOG_DIR"
+    FAILED=0
+    T_START=$(date +%s)
+    say "log: $LOG_DIR"
+    prepare_packages || { echo "package preparation failed" >&2; exit 1; }
+    : >"$SUMMARY"
+    trap vm_stop EXIT
+    for m in $machines; do
+        machine_facts "$m"
+        # shellcheck disable=SC2086
+        run_machine "$m" ${scenarios:-$MACHINE_SCENARIOS}
+    done
+    trap - EXIT
+    say "total $(($(date +%s) - T_START))s"
+    cat "$SUMMARY"
+    [ "$FAILED" -eq 0 ]
+}
+
+main "$@"
+exit $?

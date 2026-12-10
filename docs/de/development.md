@@ -87,6 +87,17 @@ ssh kindle 'cd /tmp/kts && sh tests/run.sh'
 
 Auf dem Kindle nutzen die KOReader-Tests `/mnt/us/koreader/luajit`, wenn es kein anderes `luajit` gibt.
 
+### Emulator-Tests
+
+`tests/emulator/` führt das Paket auf emulierten Kindles mit Amazons Firmware und einem echten Jailbreak aus (eink-emulator, ein QEMU-Fork): Installation mit KPM, Modus userspace und TUN, die Bibliotheks-Kacheln über den Starter des Jailbreaks, die App im Browser der Firmware, Autostart nach einem Neustart, Upgrade, Deinstallation. Emulator und Firmware gehören nicht zu diesem Repository; `tests/emulator/setup.sh` holt sie in festgelegten Versionen nach `~/.cache/kindle-emu`.
+
+```sh
+tests/emulator/setup.sh       # einmal, etwa 20 min
+tests/emulator/run.sh         # etwa 30 min, Exit 0 = alles bestanden
+```
+
+Voraussetzungen, Szenarien, die Firmware-Matrix (`tests/emulator/matrix.py`) und die Laufzeiten stehen in `tests/emulator/README.md` (Englisch).
+
 ## Sprachen
 
 Jede Sprache ist eine Datei in `package/i18n/`. Die Skripte und die App nutzen dieselbe Datei. Eine neue Sprache braucht nur diese Datei und ein Flaggenbild. Am Code ändert sich nichts.

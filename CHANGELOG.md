@@ -24,6 +24,7 @@ All notable changes to this project are listed here. The format follows
 - **App kit 2** (kindle-devkit, kit 2.1): the loading screen is in the HTML, so the page never shows unloaded; the kit's dialogs report **Cancel** (`onCancel`), the app no longer polls `AK.dialogOpen()`; the Taildrop folder picker has **New folder** and **Rename** (server actions `mkdir`, `rename`).
 - **Quick action tiles** with their own symbol (`tools/icons/qa-*.svg`) and the small app symbol at the bottom right, made by `tools/icons.sh` with `make-icon.py --badge`.
 - README and `docs/*/compatibility.md`: device list in four groups (TUN built in, module of the package, maybe or later, not supported), each entry marked as tested on the device, in the emulator, or from the firmware.
+- Emulator tests in `tests/emulator/`: the package built from the working tree runs on emulated Kindles (eink-emulator, Amazon's firmware, jb.sh with KPM 0.2.2 and a newer KPM) through install, userspace and TUN mode, the library tiles through the jailbreak's launcher, app, autostart, upgrade and uninstall; `matrix.py` runs the scenarios over the pinned firmware rows of `firmware.tsv`. The emulator and the firmware are fetched into `~/.cache/kindle-emu`, not into the repository.
 - Tests: 586 (447 in 0.8.0).
 
 ## [0.8.0] - Unreleased
