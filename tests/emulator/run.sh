@@ -49,6 +49,8 @@ ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_aut
 # mode=auto, kernel new enough for Go (ok/old), scenario set, priority.
 # The TUN column is what the firmware analysis predicts; the run checks it.
 #   bundled   no TUN in the kernel, package/kmod/ has tun.ko for this build
+#   compatible no TUN in the kernel; a bundled tun.ko of another build fits
+#             by vermagic and CRCs (tun_reason compatible)
 #   builtin   CONFIG_TUN=y
 #   no_match  no TUN in the kernel and no module for this build: proxy mode
 #   -         not applicable (kernel too old)
@@ -96,10 +98,8 @@ prepare_packages() {
     TS_KPKG=$(build_tree "$REPO" "$WORK/ts") || { echo "build failed, see $WORK/ts.build.log" >&2; return 1; }
     TS_VER=$(manifest_version "$WORK/ts/package/manifest.json")
     TS_NEXT=$(echo "$TS_VER" | awk -F. '{print $1"."$2"."$3+1}')
-    repack "$TS_KPKG" "$WORK/ts-repacked.kpkg" || return 1
     repack "$TS_KPKG" "$WORK/ts-next.kpkg" "$TS_NEXT" || return 1
     make_repo "$WORK/repos/ts-built" t-ts-built "$TS_KPKG"
-    make_repo "$WORK/repos/ts-repacked" t-ts-repacked "$WORK/ts-repacked.kpkg"
     make_repo "$WORK/repos/ts-next" t-ts-next "$WORK/ts-next.kpkg"
     TS_TGZ=$(tailscale_tgz) || return 1
     local rev dirty=""
@@ -108,11 +108,19 @@ prepare_packages() {
     say "built kindle-tailscale $TS_VER from the working tree ($rev$dirty)"
 }
 
-# ts_repo: the repository the scenarios install from. KPM 0.2.3 and newer
-# read the package as tools/build.sh packs it ("./manifest.json"); KPM 0.2.2
-# gets the same files without "./" (scenario kpkg tests the original).
-ts_repo() {
-    if [ -n "$GUEST_KPM" ] && version_ge "$GUEST_KPM" 0.2.3; then echo ts-built; else echo ts-repacked; fi
+# ts_repo: the repository the scenarios install from: the package exactly
+# as tools/build.sh packs it (members without "./", which KPM 0.2.2 needs).
+ts_repo() { echo ts-built; }
+
+# guest_kernel_level: ok (Linux 3.2 or newer), old (3.0 or 3.1: experimental,
+# Tailscale starts after "launch.sh allow-old-kernel") or too_old (refused).
+# The same rule as kernel_level in package/lib.sh.
+guest_kernel_level() {
+    case "$(vm_ssh 'uname -r')" in
+        3.0|3.0.*|3.0-*|3.1|3.1.*|3.1-*) echo old ;;
+        [012].*) echo too_old ;;
+        *) echo ok ;;
+    esac
 }
 
 ts_state() { vm_ssh "$TS_BIN --socket=$TS_SOCK status --json --peers=false 2>/dev/null | sed -n 's/.*\"BackendState\": *\"\\([A-Za-z]*\\)\".*/\\1/p'"; }
@@ -164,17 +172,26 @@ sc_kpkg() {
 sc_ts_install() {
     vm_put "$TS_TGZ" "/mnt/us/kindle-tailscale/$(basename "$TS_TGZ")"
     kpm_use "$(ts_repo)"
-    g "cd /tmp; $KPM -y install kindle-tailscale 2>&1 | tail -6"
+    g "cd /tmp; $KPM -y install kindle-tailscale 2>&1 | tail -12"
     check "package unpacked by KPM" "test -f $TS_PKG/launch.sh"
     check "WAF app registered in appreg.db" "sqlite3 /var/local/appreg.db \"select value from properties where handlerId='$TS_WAF' and name='command'\" | grep -q mesquite"
     check "library scriptlet kts-app.sh" 'test -f /mnt/us/documents/kts-app.sh'
     check "settings.txt written" 'grep -q "^mode=" /mnt/us/kindle-tailscale/settings.txt'
     check "root file system still read-only" 'grep " / " /proc/mounts | grep -q " ro,"'
-    if [ "$EXPECT_KERNEL" = old ]; then
-        check "install.sh says the kernel is too old" "grep -q 'older than 3.2' /tmp/g.out"
-        check "no Tailscale programs installed" "! test -e /mnt/us/kindle-tailscale/bin/tailscaled"
-        return
-    fi
+    local level
+    level=$(guest_kernel_level)
+    fact kernel_level "$level"
+    [ "$EXPECT_KERNEL" = old ] && hcheck "kernel below 3.2 as firmware.tsv expects (got $level)" test "$level" != ok
+    case "$level" in
+        too_old)
+            check "install.sh says the kernel is too old" "grep -q 'older than 3.2' /tmp/g.out"
+            check "no Tailscale programs installed" "! test -e /mnt/us/kindle-tailscale/bin/tailscaled"
+            return ;;
+        old)
+            check "install.sh warns: experimental on Linux \$(uname -r | cut -d. -f1,2)" "grep -q \"Experimental: this Kindle has Linux \$(uname -r | cut -d. -f1,2)\\. Tailscale is released for Linux 3.2 and newer only\" /tmp/g.out && ! grep -q '{1}' /tmp/g.out"
+            check "install.sh names launch.sh allow-old-kernel" "grep -q allow-old-kernel /tmp/g.out"
+            check "old_kernel not allowed yet" "! grep -qx old_kernel=allow /mnt/us/kindle-tailscale/settings.txt" ;;
+    esac
     local ver
     ver=$(basename "$TS_TGZ" | sed 's/tailscale_\(.*\)_arm.tgz/\1/')
     check "install.sh installed tailscale $ver from USB storage" "$TS_BIN version | head -1 | grep -qx $ver"
@@ -210,6 +227,10 @@ sc_ts_tun() {
         bundled)
             check "/proc/version equals a bundled kmod/*/proc_version" "for f in $TS_PKG/kmod/*/proc_version; do cmp -s \$f /proc/version && exit 0; done; exit 1"
             check "tun_reason ok: bundled tun.ko loaded" "grep -qx ok $TS_RUN/tun_reason && grep -q '^tun ' /proc/modules"
+            ;;
+        compatible)
+            check "/proc/version differs from every bundled kmod/*/proc_version" "for f in $TS_PKG/kmod/*/proc_version; do cmp -s \$f /proc/version && exit 1; done; exit 0"
+            check "tun_reason compatible: bundled tun.ko of another build loaded" "grep -qx compatible $TS_RUN/tun_reason && grep -q '^tun ' /proc/modules"
             ;;
         builtin)
             check "kernel has CONFIG_TUN=y" 'zcat /proc/config.gz | grep -qx CONFIG_TUN=y'
@@ -311,7 +332,7 @@ sc_ts_app() {
 
 sc_ts_render() {
     ensure_installed
-    vm_ssh "lipc-get-prop com.lab126.appmgrd activeApp" | grep -q "$TS_WAF" || vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app" >/dev/null 2>&1
+    grep -q "$TS_WAF" <<<"$(vm_ssh "lipc-get-prop com.lab126.appmgrd activeApp")" || vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app" >/dev/null 2>&1
     vm_wait_guest 60 "ps -ef | grep -v grep | grep -q 'mesquite -l $TS_WAF'"
     check "appmgrd shows the app in front" "lipc-get-prop com.lab126.appmgrd activeApp | grep -qx $TS_WAF"
     check "firmware WebKit (mesquite) runs the page" "ps -ef | grep -v grep | grep -q 'mesquite -l $TS_WAF'"
@@ -382,26 +403,47 @@ sc_ts_uninstall() {
     check "root file system read-only" 'grep " / " /proc/mounts | grep -q " ro,"'
 }
 
-# Kernel below 3.2 (Go's minimum): what launch.sh says, and what tailscaled
-# itself does when started anyway (information for the device list).
+# Kernel below 3.2 (Go's minimum). Linux 3.0 and 3.1 are experimental:
+# launch.sh start refuses until the user allowed it once
+# ("launch.sh allow-old-kernel"); after that Tailscale starts in userspace
+# mode and reaches NeedsLogin (no login in the emulator). Older kernels stay
+# refused, also after allow-old-kernel.
 sc_ts_oldkernel() {
     ensure_installed
+    local level st
+    level=$(guest_kernel_level)
+    fact kernel_level "$level"
+    vm_ssh "sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
     g "cd /tmp; sh $TS_PKG/launch.sh start; echo exit=\$?"
-    check "launch.sh start refuses with the kernel message" "grep -q '3.2' /tmp/g.out && ! pidof tailscaled"
-    check "the message names the kernel (no {1} left)" "grep -q \"\$(uname -r)\" /tmp/g.out && ! grep -q '{1}' /tmp/g.out"
-    # Programs from USB storage, socket and state in tmpfs (FUSE refuses
-    # Unix sockets).
-    local d=/mnt/us/ts-oldkernel t=/tmp/ts-oldkernel
-    vm_put "$TS_TGZ" "$d/ts.tgz"
-    g "cd $d && tar -xzf ts.tgz && b=\$(ls -d tailscale_*_arm) && ./\$b/tailscaled --version; echo version_exit=\$?"
-    g "cd $d; b=\$(ls -d tailscale_*_arm); mkdir -p $t/st; (./\$b/tailscaled --statedir=$t/st --socket=$t/ts.sock --tun=userspace-networking --socks5-server=127.0.0.1:1055 --outbound-http-proxy-listen=127.0.0.1:1055 >$t/tsd.log 2>&1 &); sleep 30; pidof tailscaled >/dev/null && echo running || echo not_running; tail -25 $t/tsd.log; ./\$b/tailscale --socket=$t/ts.sock status 2>&1 | head -5; netstat -ltn | grep 1055"
-    local st
-    st=$(vm_ssh "cd $d; b=\$(ls -d tailscale_*_arm); ./\$b/tailscale --socket=$t/ts.sock status --json --peers=false 2>/dev/null" | sed -n 's/.*"BackendState": *"\([A-Za-z]*\)".*/\1/p')
-    info "tailscaled by hand on $(vm_ssh 'uname -r'): $(grep -E '^(running|not_running)$' "$SC_LOG" | tail -1), BackendState '${st:-none}' (output in $VM_ROW/ts_oldkernel.log)"
-    fact tailscaled_on_old_kernel "$(grep -E '^(running|not_running)$' "$SC_LOG" | tail -1)"
-    fact old_kernel_backend_state "${st:-none}"
-    vm_ssh "rm -rf $t; true"
-    vm_ssh "killall tailscaled 2>/dev/null; sleep 2; rm -rf $d; true"
+    case "$level" in
+        old)
+            check "launch.sh start refuses before the user allowed it" "grep -q 'Experimental: this Kindle has Linux' /tmp/g.out && grep -q allow-old-kernel /tmp/g.out && ! grep -qx exit=0 /tmp/g.out && ! pidof tailscaled"
+            check "the message says Linux \$(uname -r | cut -d. -f1,2) (no {1} left)" "grep -q \"Linux \$(uname -r | cut -d. -f1,2)\\.\" /tmp/g.out && ! grep -q '{1}' /tmp/g.out"
+            g "cd /tmp; sh $TS_PKG/launch.sh allow-old-kernel; echo exit=\$?"
+            check "launch.sh allow-old-kernel sets old_kernel=allow" "grep -qx exit=0 /tmp/g.out && grep -q Allowed /tmp/g.out && grep -qx old_kernel=allow /mnt/us/kindle-tailscale/settings.txt"
+            pkg_set mode userspace
+            g "cd /tmp; sh $TS_PKG/launch.sh start; echo exit=\$?; tail -5 $TS_RUN/kindle-tailscale.log"
+            check "after allowing: tailscaled runs" 'pidof tailscaled'
+            check "mode file says userspace" "grep -qx userspace $TS_RUN/mode"
+            check "HTTP/SOCKS proxy listens on 127.0.0.1:1055" 'netstat -ltn | grep -q "127.0.0.1:1055 "'
+            vm_wait_guest 60 "$TS_BIN --socket=$TS_SOCK status --json --peers=false 2>/dev/null | grep -q '\"BackendState\": *\"NeedsLogin\"'" || true
+            st=$(ts_state)
+            fact old_kernel_backend_state "${st:-none}"
+            hcheck "after allowing: backend reports NeedsLogin without auth (got '$st')" test "$st" = NeedsLogin
+            check "the log notes the experimental kernel" "grep -q 'experimental, allowed by the user' $TS_RUN/kindle-tailscale.log"
+            g "cd /tmp; sh $TS_PKG/launch.sh stop 2>&1"
+            check "stop ends tailscaled" '! pidof tailscaled'
+            ;;
+        too_old)
+            check "launch.sh start refuses: needs at least 3.2" "grep -q 'needs at least 3.2' /tmp/g.out && ! pidof tailscaled"
+            check "the message names the kernel (no {1} left)" "grep -q \"\$(uname -r)\" /tmp/g.out && ! grep -q '{1}' /tmp/g.out"
+            vm_ssh "cd /tmp; sh $TS_PKG/launch.sh allow-old-kernel >/dev/null 2>&1; sh $TS_PKG/launch.sh start >/dev/null 2>&1; true"
+            check "still refused after allow-old-kernel" '! pidof tailscaled'
+            ;;
+        *)
+            info "kernel $(vm_ssh 'uname -r') is 3.2 or newer: nothing to test here"
+            ;;
+    esac
 }
 
 # ---------------------------------------------------------------- main

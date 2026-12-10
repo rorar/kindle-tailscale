@@ -63,9 +63,9 @@ The two default instances are Paperwhite 4 with firmware 5.18.1:
 | `pw4-5.18.1-jb260` | jb.sh 2.6.0, run over SSH in the booted system (umask 022), with its own reboot | 0.2.4 (reads `./manifest.json`) |
 | `pw4-5.18.1` | the emulator's `--jbsh` (jb.sh 2.2.1), before the framework starts | 0.2.2 |
 
-The scenario `kpkg` installs the package exactly as `tools/build.sh` packs it.
-KPM 0.2.2 cannot read archive members named `./manifest.json`; for the other
-scenarios on that instance the runner packs the same files without `./`.
+All scenarios install the package exactly as `tools/build.sh` packs it. KPM
+0.2.2 cannot read archive members named `./manifest.json`, so the build names
+them without `./`; the scenario `kpkg` on `pw4-5.18.1` checks that.
 
 The guest network is QEMU user mode with `restrict=on`: the guest reaches no
 Internet and no LAN. The pinned Tailscale archive is downloaded on the host,
@@ -78,16 +78,16 @@ logs in to a tailnet; no auth key exists.
 | --- | --- |
 | `env` | KPM and the launcher of the jailbreak exist, `/mnt/us` allows programs, the guest is offline |
 | `kpkg` | the `.kpkg` from `tools/build.sh` installs with the guest's KPM |
-| `ts_install` | `kpm install` from a `file://` repository: pinned Tailscale installed, app registered, scriptlets, root file system read-only. On a kernel below 3.2: install.sh says so and installs no programs |
+| `ts_install` | `kpm install` from a `file://` repository: pinned Tailscale installed, app registered, scriptlets, root file system read-only. On Linux 3.0 or 3.1: installs the programs with the warning "Experimental", `old_kernel` stays `ask`. On an older kernel: install.sh says it is too old and installs no programs |
 | `ts_userspace` | `mode=userspace`: tailscaled runs, 127.0.0.1:1055 listens, `NeedsLogin`, no `tailscale0`; stop ends it |
-| `ts_tun` | `mode=auto` gives the result the row expects: `bundled` (our tun.ko loads), `builtin` (TUN in the kernel, no module), or `no_match` (proxy mode with `tun_reason` no_match). With TUN: `tailscale0`, iptables rules, DNS; stop undoes all |
+| `ts_tun` | `mode=auto` gives the result the row expects: `bundled` (our tun.ko loads), `compatible` (our tun.ko of another build fits by vermagic and CRCs and loads), `builtin` (TUN in the kernel, no module), or `no_match` (proxy mode with `tun_reason` no_match). With TUN: `tailscale0`, iptables rules, DNS; stop undoes all |
 | `ts_launcher` | the tiles **Tailscale Start** and **Tailscale Stop** opened as the library opens them (appmgrd starts the jailbreak's sh_integration launcher), in userspace and in TUN mode; the launcher's run must end |
 | `ts_app` | app server on 127.0.0.1 only, token, Origin and Host checks, 405/404/400 |
 | `ts_render` | appmgrd puts the app in front, mesquite shows the page (screenshot not blank) |
 | `ts_autostart` | the upstart job starts tailscaled after a real guest reboot |
 | `ts_upgrade` | `kpm install` of version +1 keeps settings, restarts tailscaled |
 | `ts_uninstall` | everything removed except node state and settings |
-| `ts_oldkernel` | kernel below 3.2: `launch.sh start` refuses; tailscaled from the archive is started by hand to record what it does |
+| `ts_oldkernel` | Linux 3.0 or 3.1 (experimental): `launch.sh start` refuses with the warning (no `{1}` left) until `launch.sh allow-old-kernel`; then userspace mode starts, 127.0.0.1:1055 listens, `NeedsLogin`; stop ends it. Older kernel: refused, also after `allow-old-kernel` |
 
 Run time on a 16-thread desktop with other VMs running: boot to the framework
 2-3 min, all scenarios on `pw4-5.18.1-jb260` about 18 min, the default run
