@@ -219,7 +219,7 @@ Das Skript kann Pakete mit einem Android-`boot.img` (i.MX-Geräte wie der Paperw
 4. Trage die Zeile in `firmware.tsv` ein und führe `sh tests/run.sh` aus. Die Tests prüfen, dass jede Zeile das richtige Format hat und eine Zeile von `sources.tsv` nennt.
 5. Vergleiche den Bericht mit dem der vorigen Version, siehe das Beispiel unten. Nur wenn sich `proc_version` unterscheidet, braucht es ein neues Modul.
 
-**Beispiel 5.18.1.1.1:** Das Paket 5.18.1.1.1 des Paperwhite 4 hat dieselbe Kernel-Konfiguration und dieselben 61 Module wie 5.18.1, byte-gleich. Nur die Bauzeit im Banner unterscheidet sich: `#1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026` statt `Fri Mar 14 08:45:24 UTC 2025`. `/proc/version` hat damit eine andere SHA-256, und die App findet das Modul von 5.18.1 nicht mehr: 5.18.1.1.1 braucht einen eigenen Ordner in `package/kmod/` oder einen eigenen Eintrag im Modul-Index, nach einem `insmod`-Test auf einem Gerät mit 5.18.1.1.1.
+**Beispiel 5.18.1.1.1:** Das Paket 5.18.1.1.1 des Paperwhite 4 hat dieselbe Kernel-Konfiguration und dieselben 61 Module wie 5.18.1, byte-gleich. Nur die Bauzeit im Banner unterscheidet sich: `#1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026` statt `Fri Mar 14 08:45:24 UTC 2025`. `/proc/version` hat damit eine andere SHA-256, und die App findet das Modul von 5.18.1 nicht mehr: 5.18.1.1.1 braucht einen eigenen Ordner in `package/kmod/` oder einen eigenen Eintrag im Modul-Index, nach einem `insmod`-Test auf einem Gerät mit 5.18.1.1.1. Der Workflow hat das Modul für 5.18.1.1.1 aus dessen eigenem Quellarchiv gebaut: Ordner `4.1.15-lab126_3e4c7426`, alle CRCs gleich den Modulen des Pakets, und das `tun.ko` ist byte-gleich zum Modul von 5.18.1.
 
 ### Auf GitHub bauen
 
@@ -248,7 +248,7 @@ Der Workflow prüft die Eingaben, holt den Bericht aus `kmod-reports` (oder erst
 
 Ein Maintainer testet das Modul auf einem Gerät und übernimmt es per Pull Request nach `package/kmod/<Ordner>/`. Nur ein Modul mit einem `insmod`-Test auf einem echten Gerät kommt ins Paket oder in den Modul-Index.
 
-**Kosten:** Das Repository ist privat, die Laufzeit zählt also gegen die freien Minuten für Actions. Der erste Bau für den Paperwhite 4 auf GitHub dauerte 14 Minuten, 12 davon für die Kernel-Objekte. Das Quellarchiv belegt 394 MB im Cache.
+**Kosten:** Das Repository ist privat, die Laufzeit zählt also gegen die freien Minuten für Actions. Der erste Bau für den Paperwhite 4 auf GitHub dauerte 14 Minuten, 12 davon für die Kernel-Objekte. Das Quellarchiv belegt 394 MB im Cache. Ein Bau aus einem Firmware-Paket dauert etwa genauso lange: KindleTool 9 Sekunden, Download und Bericht etwa 20 Sekunden.
 
 ### Modul-Index
 

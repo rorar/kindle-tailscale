@@ -219,7 +219,7 @@ The script handles packages with an Android `boot.img` (i.MX devices such as the
 4. Add the line to `firmware.tsv` and run `sh tests/run.sh`. The tests check that every line is well-formed and names a line of `sources.tsv`.
 5. Compare the report with that of the previous version, see the example below. Only if `proc_version` differs is a new module needed.
 
-**Example 5.18.1.1.1:** the Paperwhite 4 package 5.18.1.1.1 has the same kernel configuration and the same 61 modules, byte for byte, as 5.18.1. Only the build time in the banner differs: `#1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026` instead of `Fri Mar 14 08:45:24 UTC 2025`. `/proc/version` thus has another SHA-256, and the app finds the 5.18.1 module no longer: 5.18.1.1.1 needs its own folder in `package/kmod/` or its own entry in the module index, after an `insmod` test on a device with 5.18.1.1.1.
+**Example 5.18.1.1.1:** the Paperwhite 4 package 5.18.1.1.1 has the same kernel configuration and the same 61 modules, byte for byte, as 5.18.1. Only the build time in the banner differs: `#1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026` instead of `Fri Mar 14 08:45:24 UTC 2025`. `/proc/version` thus has another SHA-256, and the app finds the 5.18.1 module no longer: 5.18.1.1.1 needs its own folder in `package/kmod/` or its own entry in the module index, after an `insmod` test on a device with 5.18.1.1.1. The workflow built the module for 5.18.1.1.1 from its own source archive: folder `4.1.15-lab126_3e4c7426`, all CRCs equal to the modules of the package, and the `tun.ko` is byte-identical to the 5.18.1 module.
 
 ### Build on GitHub
 
@@ -248,7 +248,7 @@ The workflow checks the inputs, takes the report from `kmod-reports` (or makes i
 
 A maintainer tests the module on a device and takes it over with a pull request into `package/kmod/<folder>/`. Only a module with an `insmod` test on a real device goes into the package or the module index.
 
-**Cost:** The repository is private, so the run time counts against the free minutes for Actions. The first Paperwhite 4 build on GitHub took 14 minutes, 12 of them for the kernel objects. The source archive takes 394 MB in the cache.
+**Cost:** The repository is private, so the run time counts against the free minutes for Actions. The first Paperwhite 4 build on GitHub took 14 minutes, 12 of them for the kernel objects. The source archive takes 394 MB in the cache. A build from a firmware package takes about as long: KindleTool 9 seconds, download and report about 20 seconds.
 
 ### Module index
 
