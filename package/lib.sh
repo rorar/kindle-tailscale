@@ -24,7 +24,7 @@ PKG_DIR=${PKG_DIR:-$KT_ROOT/mnt/us/kmc/kpm/packages/$AK_APP}
 # Defaults of all settings. settings.default in the package uses the same
 # values, except taildrop_dir: installs before 0.8.0 have
 # /mnt/us/documents in their settings.txt and keep it.
-AK_DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/taildrop taildrop_note=show kmod_url= no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
+AK_DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/taildrop taildrop_note=show kmod_url= tun_module=auto old_kernel=ask no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
 
 # The quick actions: one scriptlet each, package/scriptlets/kts-<name>.sh.
 AK_QUICK_ACTIONS="start stop status taildrop update autostart-on autostart-off"
@@ -65,6 +65,7 @@ ts() {
     "$TS" --socket="$SOCKET" "$@"
 }
 
+
 PKGS_URL=${KTS_PKGS_URL:-https://pkgs.tailscale.com/stable}
 MIN_KERNEL_MAJOR=3
 MIN_KERNEL_MINOR=2
@@ -102,6 +103,13 @@ app_valid_setting() {
         kmod_url)
             # where the module index is; empty: the release of this version
             valid_kmod_url "$2" || return 1 ;;
+        tun_module)
+            # which tun.ko this package may load: its own (auto), the
+            # user's (custom), or none (off)
+            case "$2" in auto|custom|off) ;; *) return 1 ;; esac ;;
+        old_kernel)
+            # Linux 3.0 and 3.1: start only after the user allowed it once
+            case "$2" in ask|allow) ;; *) return 1 ;; esac ;;
         extra_up_args)
             case "$2" in *[!A-Za-z0-9=._,:/\ -]*) return 1 ;; esac ;;
         auto_update)
@@ -151,6 +159,8 @@ taildrop_in_library() {
 # ---------------------------------------------------------------- checks
 
 # kernel_ok returns 0 if the kernel is new enough for Go 1.24 (Linux 3.2).
+# Supported Kindles: KPM platform kindlepw2 or kindlehf (manifest.json;
+# KPM refuses the others) and Linux 3.2 or newer.
 kernel_ok() {
     _rel=$(sys uname -r 2>/dev/null)
     _maj=${_rel%%.*}
@@ -159,6 +169,26 @@ kernel_ok() {
     case "$_maj$_min" in ""|*[!0-9]*) return 1 ;; esac
     [ "$_maj" -gt "$MIN_KERNEL_MAJOR" ] && return 0
     [ "$_maj" -eq "$MIN_KERNEL_MAJOR" ] && [ "$_min" -ge "$MIN_KERNEL_MINOR" ]
+}
+
+# kernel_level prints ok (Linux 3.2 or newer), old (3.0 and 3.1: the
+# Paperwhite 2 and 3, Kindle 7th gen., Voyage and Oasis 1 with 3.0.35;
+# below the documented minimum of Go, so only experimental) or too_old
+# (older than 3.0, or unknown).
+kernel_level() {
+    if kernel_ok; then echo ok; return; fi
+    _kl=$(sys uname -r 2>/dev/null)
+    case "$_kl" in 3.0|3.0.*|3.0-*|3.1|3.1.*|3.1-*) echo old ;; *) echo too_old ;; esac
+}
+
+# kernel_usable returns 0 if Tailscale may start on this kernel: Linux 3.2
+# or newer, or 3.0/3.1 after the user allowed it (old_kernel=allow).
+kernel_usable() {
+    case "$(kernel_level)" in
+        ok) return 0 ;;
+        old) [ "$(get old_kernel)" = allow ] ;;
+        *) return 1 ;;
+    esac
 }
 
 # mntus_exec_ok returns 0 if programs on /mnt/us can run.
@@ -184,14 +214,27 @@ binaries_ok() {
     [ -f "$TS" ] && [ -f "$TSD" ] && "$TS" version >/dev/null 2>&1
 }
 
+# kernel_short prints major.minor of the kernel, e.g. 3.0.
+kernel_short() {
+    sys uname -r 2>/dev/null | sed -n 's/^\([0-9]*\.[0-9]*\).*/\1/p'
+}
+
 # require_runtime prints a message and returns 1 if this Kindle cannot run
 # Tailscale.
 require_runtime() {
-    if ! kernel_ok; then
-        msg kernel_is_too_old_tailscale "$(sys uname -r)"
-        msg see_docs_compatibility
-        return 1
-    fi
+    case "$(kernel_level)" in
+        too_old)
+            msg kernel_is_too_old_tailscale "$(kernel_short)" "$(sys uname -r)"
+            msg see_docs_compatibility
+            return 1 ;;
+        old)
+            if [ "$(get old_kernel)" != allow ]; then
+                msg old_kernel_experimental "$(kernel_short)"
+                msg old_kernel_confirm_first
+                return 1
+            fi
+            log "kernel $(sys uname -r): experimental, allowed by the user" ;;
+    esac
     if ! binaries_ok; then
         msg tailscale_programs_are_missing_open
         return 1
@@ -305,21 +348,52 @@ wait_backend() {
 
 # ---------------------------------------------------------------- TUN module
 #
-# load_bundled_tun (launch.sh) looks for a tun.ko for exactly this kernel
-# build in the package (kmod/<name>/) and in KMOD_DL_DIR, where
-# do_kmod_fetch stores modules from the module index of a release. It
-# records why TUN works or not in TUN_REASON_FILE:
-#   ok             a tun module is loaded (the one of the package, or one that
-#                  was loaded before; /proc/modules lists it)
-#   builtin        the system has TUN: in the kernel, or modprobe loaded it
-#   no_match       no module for this /proc/version
-#   checksum       a module for this kernel has a wrong SHA-256
-#   insmod_failed  insmod refused the module
-#   not_tried      mode=userspace, or tailscaled did not start since boot
+# tun_ready (below) makes /dev/net/tun usable before tailscaled starts in
+# TUN mode. It asks the system first and loads a module of its own only if
+# the system has no TUN:
+#
+#   1. TUN is there already: /proc/misc lists "tun" (in the kernel, or a
+#      module that is loaded).
+#   2. The kernel has TUN built in: CONFIG_TUN=y in /proc/config.gz.
+#   3. The system has its own module: tun.ko below /lib/modules/<release>/
+#      (Amazon may ship one, or the user patched the firmware); modprobe or
+#      insmod loads it from there.
+#   4. Only then, and only if the setting tun_module allows it, a tun.ko of
+#      this package: auto = the modules of the package (kmod/<name>/) and the
+#      ones that do_kmod_fetch downloaded (KMOD_DL_DIR/<name>/); custom = the
+#      file the user chose in the app (KMOD_CUSTOM_DIR); off = none.
+#
+# A module of this package matches if its proc_version is exactly
+# /proc/version (fast path), or if it fits the running kernel: the same
+# vermagic as the modules of the system, and the same CRC for every symbol
+# that tun.ko imports and the modules of the system also import
+# (module_layout must be among them). The kernel itself checks vermagic and
+# every CRC again at insmod and refuses a module that does not fit. insmod
+# loads it into memory only.
+#
+# The result goes to TUN_REASON_FILE:
+#   builtin         TUN is in the kernel
+#   system_module   the system's own tun module is loaded
+#   ok              a module of this package for exactly this kernel build
+#   compatible      a module of this package for another build of the same
+#                   kernel (vermagic and CRCs match)
+#   custom          the user's own tun.ko
+#   off             tun_module=off and the system has no TUN
+#   custom_missing  tun_module=custom, but no own module is stored
+#   no_match        no module fits this kernel
+#   checksum        a module has a wrong SHA-256
+#   insmod_failed   insmod refused the module
+#   not_tried       mode=userspace, or tailscaled did not start since boot
 
 KMOD_DL_DIR=$KT_ROOT/var/local/kindle-tailscale/kmod
+KMOD_CUSTOM_DIR=$KMOD_DL_DIR/custom
 TUN_REASON_FILE=$RUN_DIR/tun_reason
+# which module this package loaded since boot (RUN_DIR is in RAM, like the
+# module): package NAME, or custom
+TUN_LOADED_FILE=$RUN_DIR/tun_loaded
 KMOD_RELEASES_URL=${KTS_KMOD_RELEASES_URL:-https://github.com/rorar/kindle-tailscale/releases/download}
+# largest tun.ko this package copies or loads (the PW4 module has 36 KB)
+KMOD_MAX_BYTES=4194304
 
 set_tun_reason() {
     mkdir -p "$RUN_DIR" 2>/dev/null
@@ -330,9 +404,381 @@ set_tun_reason() {
 tun_reason() {
     _tr=$(cat "$TUN_REASON_FILE" 2>/dev/null)
     case "$_tr" in
-        ok|builtin|no_match|checksum|insmod_failed|not_tried) echo "$_tr" ;;
+        builtin|system_module|ok|compatible|custom|off|custom_missing|no_match|checksum|insmod_failed|not_tried) echo "$_tr" ;;
         *) echo not_tried ;;
     esac
+}
+
+# tun_loaded returns 0 if TUN is usable in the kernel: /proc/misc lists it.
+tun_loaded() {
+    grep -qw tun "$KT_ROOT/proc/misc" 2>/dev/null
+}
+
+# tun_module_loaded returns 0 if tun is a loaded module (/proc/modules).
+tun_module_loaded() {
+    grep -q "^tun " "$KT_ROOT/proc/modules" 2>/dev/null
+}
+
+kernel_release() {
+    sys uname -r 2>/dev/null
+}
+
+# tun_builtin_config returns 0 if /proc/config.gz says CONFIG_TUN=y.
+tun_builtin_config() {
+    [ -f "$KT_ROOT/proc/config.gz" ] || return 1
+    zcat "$KT_ROOT/proc/config.gz" 2>/dev/null | grep -qx "CONFIG_TUN=y"
+}
+
+# system_tun_ko prints the path of the system's own tun module below
+# /lib/modules/<release>/, if there is one.
+system_tun_ko() {
+    _st_rel=$(kernel_release)
+    [ -n "$_st_rel" ] && [ -d "$KT_ROOT/lib/modules/$_st_rel" ] || return 1
+    _st_ko=$(find "$KT_ROOT/lib/modules/$_st_rel" -name "tun.ko" -type f 2>/dev/null | head -n 1)
+    [ -n "$_st_ko" ] || return 1
+    echo "$_st_ko"
+}
+
+# system_tun prints how the system provides TUN without a module of this
+# package: builtin, loaded (a tun module is loaded, not by this package),
+# ours (loaded by this package since boot), module (a tun.ko below
+# /lib/modules), or none. It changes nothing.
+system_tun() {
+    if tun_loaded; then
+        if ! tun_module_loaded; then echo builtin
+        elif [ -s "$TUN_LOADED_FILE" ]; then echo ours
+        else echo loaded
+        fi
+    elif tun_builtin_config; then echo builtin
+    elif system_tun_ko >/dev/null; then echo module
+    else echo none
+    fi
+}
+
+# ---- kernel modules: ELF, vermagic, symbol CRCs (busybox od, tail, head, awk)
+
+# ko_bytes FILE OFFSET COUNT prints COUNT bytes of FILE from OFFSET as
+# decimal numbers.
+ko_bytes() {
+    tail -c +"$(($2 + 1))" "$1" 2>/dev/null | head -c "$3" | od -An -v -tu1
+}
+
+# ko_is_elf FILE returns 0 for a 32-bit little-endian ARM relocatable ELF
+# file (a kernel module for the Kindle), at most KMOD_MAX_BYTES.
+ko_is_elf() {
+    [ -f "$1" ] || return 1
+    _ke_size=$(wc -c <"$1" | tr -d ' ')
+    [ "$_ke_size" -ge 52 ] && [ "$_ke_size" -le "$KMOD_MAX_BYTES" ] || return 1
+    [ "$(ko_bytes "$1" 0 20 | tr -s ' \n' ' ' | sed 's/^ //;s/ $//')" = "127 69 76 70 1 1 1 0 0 0 0 0 0 0 0 0 1 0 40 0" ]
+}
+
+# ko_vermagic FILE prints the vermagic of a module without the space at
+# the end, e.g. "4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8".
+ko_vermagic() {
+    tr '\0' '\n' <"$1" 2>/dev/null | sed -n 's/^vermagic=//p' | head -n 1 | tr -cd 'A-Za-z0-9._+ -' | sed 's/^ *//;s/ *$//'
+}
+
+# ko_versions FILE prints "NAME 0xCRC" for every symbol in the __versions
+# section of a module: the symbols it imports with the CRC of the kernel it
+# was built for. Nothing for a module without that section.
+ko_versions() {
+    ko_is_elf "$1" || return 1
+    # ELF header: e_shoff (32), e_shentsize (46), e_shnum (48), e_shstrndx (50)
+    # shellcheck disable=SC2046 # the numbers become the positional parameters
+    set -- "$1" $(ko_bytes "$1" 32 20)
+    _kv_shoff=$(($2 + $3 * 256 + $4 * 65536 + $5 * 16777216))
+    _kv_ent=$((${16} + ${17} * 256))
+    _kv_num=$((${18} + ${19} * 256))
+    _kv_str=$((${20} + ${21} * 256))
+    [ "$_kv_ent" -ge 40 ] && [ "$_kv_num" -gt 0 ] && [ "$_kv_num" -lt 1000 ] && [ "$_kv_str" -lt "$_kv_num" ] || return 1
+    # section table: one line "name_offset offset size" per section
+    _kv_tab=$(ko_bytes "$1" "$_kv_shoff" $((_kv_num * _kv_ent)) | awk -v es="$_kv_ent" '
+        { for (i = 1; i <= NF; i++) b[n++] = $i }
+        function le(p) { return b[p] + b[p + 1] * 256 + b[p + 2] * 65536 + b[p + 3] * 16777216 }
+        END { for (s = 0; s * es + 24 <= n; s++) { o = s * es; print le(o), le(o + 16), le(o + 20) } }')
+    # shellcheck disable=SC2046 # the numbers become the positional parameters
+    set -- "$1" $(echo "$_kv_tab" | sed -n "$((_kv_str + 1))p")
+    [ $# -eq 4 ] && [ "$4" -le 65536 ] || return 1
+    # the section names; the line number of "__versions" in the table
+    _kv_line=$(ko_bytes "$1" "$3" "$4" | awk -v tab="$_kv_tab" '
+        { for (i = 1; i <= NF; i++) b[n++] = $i }
+        END {
+            m = split(tab, t, "\n")
+            for (s = 1; s <= m; s++) {
+                split(t[s], f, " "); name = ""
+                for (p = f[1]; p < n && b[p] != 0; p++) name = name sprintf("%c", b[p])
+                if (name == "__versions") { print s; exit }
+            }
+        }')
+    [ -n "$_kv_line" ] || return 0
+    # shellcheck disable=SC2046 # the numbers become the positional parameters
+    set -- "$1" $(echo "$_kv_tab" | sed -n "${_kv_line}p")
+    [ $# -eq 4 ] && [ "$4" -le 1048576 ] || return 1
+    ko_bytes "$1" "$3" "$4" | awk '
+        { for (i = 1; i <= NF; i++) b[n++] = $i }
+        END {
+            for (o = 0; o + 64 <= n; o += 64) {
+                # two halves: busybox awk prints at most 0x7fffffff with %x
+                name = ""
+                for (p = o + 4; p < o + 64 && b[p] != 0; p++) name = name sprintf("%c", b[p])
+                if (name ~ /^[A-Za-z0-9_.]+$/)
+                    printf "%s 0x%04x%04x\n", name, b[o + 2] + b[o + 3] * 256, b[o] + b[o + 1] * 256
+            }
+        }'
+}
+
+# kernel_modinfo writes, once per boot, what the modules of the system say
+# about the running kernel: RUN_DIR/kernel.vermagic (their vermagic) and
+# RUN_DIR/kernel.crcs ("NAME 0xCRC" for every symbol they import; a symbol
+# with two different CRCs is left out). The Kindle has no other source: its
+# /proc/kallsyms lists no __crc_ symbols. Both files stay empty on a system
+# without modules.
+kernel_modinfo() {
+    _km_rel=$(kernel_release)
+    _km_pv=$(cat "$KT_ROOT/proc/version" 2>/dev/null)
+    [ -f "$RUN_DIR/kernel.crcs" ] && [ "$(cat "$RUN_DIR/kernel.release" 2>/dev/null)" = "$_km_rel" ] && return 0
+    mkdir -p "$RUN_DIR" 2>/dev/null
+    # A copy in /var/local saves the work after a restart: the CRCs change
+    # only with the kernel build, that is with /proc/version.
+    if [ -n "$_km_pv" ] && [ -f "$KMOD_DL_DIR/kernel/crcs" ] &&
+        [ "$(cat "$KMOD_DL_DIR/kernel/proc_version" 2>/dev/null)" = "$_km_pv" ]; then
+        cp "$KMOD_DL_DIR/kernel/crcs" "$RUN_DIR/kernel.crcs" &&
+            cp "$KMOD_DL_DIR/kernel/vermagic" "$RUN_DIR/kernel.vermagic" &&
+            echo "$_km_rel" >"$RUN_DIR/kernel.release" && return 0
+    fi
+    : >"$RUN_DIR/kernel.vermagic"
+    : >"$RUN_DIR/kernel.crcs.all"
+    if [ -n "$_km_rel" ] && [ -d "$KT_ROOT/lib/modules/$_km_rel" ]; then
+        # the 40 smallest modules: enough symbols, little work
+        find "$KT_ROOT/lib/modules/$_km_rel" -name "*.ko" -type f 2>/dev/null | while IFS= read -r _km_ko; do
+            echo "$(wc -c <"$_km_ko" | tr -d ' ') $_km_ko"
+        done | sort -n | head -n 40 | while read -r _km_size _km_ko; do
+            [ -s "$RUN_DIR/kernel.vermagic" ] || ko_vermagic "$_km_ko" >"$RUN_DIR/kernel.vermagic"
+            ko_versions "$_km_ko" >>"$RUN_DIR/kernel.crcs.all" 2>/dev/null
+        done
+    fi
+    sort -u "$RUN_DIR/kernel.crcs.all" | awk '{ c[$1]++; v[$1] = $2 } END { for (s in c) if (c[s] == 1) print s, v[s] }' |
+        sort >"$RUN_DIR/kernel.crcs"
+    rm -f "$RUN_DIR/kernel.crcs.all"
+    echo "$_km_rel" >"$RUN_DIR/kernel.release"
+    if [ -n "$_km_pv" ] && [ -s "$RUN_DIR/kernel.crcs" ] && mkdir -p "$KMOD_DL_DIR/kernel" 2>/dev/null; then
+        cp "$RUN_DIR/kernel.crcs" "$KMOD_DL_DIR/kernel/crcs" 2>/dev/null
+        cp "$RUN_DIR/kernel.vermagic" "$KMOD_DL_DIR/kernel/vermagic" 2>/dev/null
+        echo "$_km_pv" >"$KMOD_DL_DIR/kernel/proc_version"
+    fi
+}
+
+# ko_fits FILE [VERMAGIC CRCFILE] checks if a module fits the running kernel
+# (or the given vermagic and "NAME 0xCRC" list). It prints one word and
+# returns 0 only for "ok":
+#   ok        same vermagic; every import that the system's modules also
+#             import has the same CRC, module_layout among them (or the
+#             system has no modules to compare; then insmod checks)
+#   notelf    not a kernel module for this Kindle
+#   vermagic  built for another kernel version or configuration
+#   crc       built for another build of this kernel (a CRC differs)
+ko_fits() {
+    if ! ko_is_elf "$1"; then echo notelf; return 1; fi
+    if [ $# -ge 3 ]; then
+        _kf_want=$2
+        _kf_crcs=$3
+    else
+        kernel_modinfo
+        _kf_want=$(cat "$RUN_DIR/kernel.vermagic" 2>/dev/null)
+        _kf_crcs=$RUN_DIR/kernel.crcs
+    fi
+    _kf_have=$(ko_vermagic "$1")
+    if [ -z "$_kf_have" ]; then echo notelf; return 1; fi
+    if [ -n "$_kf_want" ]; then
+        [ "$_kf_have" = "$_kf_want" ] || { echo vermagic; return 1; }
+    else
+        # no module of the system to compare with: the release at least
+        [ "${_kf_have%% *}" = "$(kernel_release)" ] || { echo vermagic; return 1; }
+    fi
+    ko_versions "$1" >"$RUN_DIR/ko.$$.crcs" 2>/dev/null
+    crcs_fit "$RUN_DIR/ko.$$.crcs" "$_kf_crcs"
+    _kf_rc=$?
+    rm -f "$RUN_DIR/ko.$$.crcs"
+    return $_kf_rc
+}
+
+# crcs_fit MODULE_CRCS KERNEL_CRCS compares two "NAME 0xCRC" lists: ok if
+# every common name has the same CRC and module_layout is common, or if the
+# kernel list is empty. Prints ok or crc.
+crcs_fit() {
+    if [ ! -s "$2" ]; then echo ok; return 0; fi
+    _cf=$(awk 'NR == FNR { k[$1] = $2; next }
+               ($1 in k) { if (k[$1] != $2) bad = 1; if ($1 == "module_layout") layout = 1 }
+               END { print (bad || !layout) ? "crc" : "ok" }' "$2" "$1")
+    echo "$_cf"
+    [ "$_cf" = ok ]
+}
+
+# kmod_dirs prints the module folders that tun_module allows, one per
+# line: auto = the folders of the package and the downloaded ones; custom =
+# the folder of the user's module; off = none.
+kmod_dirs() {
+    case "$(get tun_module)" in
+        off) ;;
+        custom) [ -f "$KMOD_CUSTOM_DIR/tun.ko" ] && echo "$KMOD_CUSTOM_DIR" ;;
+        *)
+            for _kd in "$PKG_DIR"/kmod/* "$KMOD_DL_DIR"/*; do
+                case "${_kd##*/}" in custom|kernel|*.new) continue ;; esac
+                [ -f "$_kd/tun.ko" ] && [ -f "$_kd/proc_version" ] && echo "$_kd"
+            done ;;
+    esac
+}
+
+# kmod_sha_ok DIR returns 0 if DIR/tun.ko has the SHA-256 in DIR/sha256.
+kmod_sha_ok() {
+    [ "$(sha256_of "$1/tun.ko")" = "$(tr -d ' \r\n' <"$1/sha256" 2>/dev/null)" ]
+}
+
+# kmod_insmod DIR REASON loads DIR/tun.ko and records REASON.
+kmod_insmod() {
+    if sys insmod "$1/tun.ko" >/dev/null 2>&1; then
+        log "loaded tun.ko from $1 ($2)"
+        if [ "$1" = "$KMOD_CUSTOM_DIR" ]; then echo custom; else echo "package ${1##*/}"; fi >"$TUN_LOADED_FILE"
+        set_tun_reason "$2"
+        return 0
+    fi
+    log "insmod failed for $1: $(sys dmesg 2>/dev/null | grep "tun:" | tail -n 1)"
+    return 1
+}
+
+# load_tun_module loads a tun.ko of this package that tun_module allows:
+# first one built for exactly this kernel (its proc_version is
+# /proc/version), then one that fits (ko_fits: vermagic and CRCs). The
+# reason goes to TUN_REASON_FILE.
+load_tun_module() {
+    _lm_mode=$(get tun_module)
+    if [ "$_lm_mode" = off ]; then
+        log "tun_module=off: no tun.ko of this package"
+        set_tun_reason off
+        return 1
+    fi
+    _lm_pv=$(cat "$KT_ROOT/proc/version" 2>/dev/null)
+    _lm_dirs=$(kmod_dirs)
+    if [ -z "$_lm_dirs" ]; then
+        if [ "$_lm_mode" = custom ]; then _lm_why=custom_missing; else _lm_why=no_match; fi
+        log "no tun.ko to try ($_lm_why)"
+        set_tun_reason "$_lm_why"
+        return 1
+    fi
+    _lm_why=no_match
+    _lm_ok=""
+    for _lm_pass in exact fits; do
+        for _lm_d in $_lm_dirs; do
+            if [ "$_lm_pass" = exact ]; then
+                [ -n "$_lm_pv" ] && [ "$(cat "$_lm_d/proc_version" 2>/dev/null)" = "$_lm_pv" ] || continue
+                _lm_ok="$_lm_ok $_lm_d"
+            else
+                case " $_lm_ok " in *" $_lm_d "*) continue ;; esac
+            fi
+            if ! kmod_sha_ok "$_lm_d"; then
+                log "tun.ko checksum wrong in $_lm_d"
+                _lm_why=checksum
+                continue
+            fi
+            if [ "$_lm_pass" = fits ]; then
+                _lm_fit=$(ko_fits "$_lm_d/tun.ko")
+                [ "$_lm_fit" = ok ] || { log "tun.ko in $_lm_d does not fit this kernel ($_lm_fit)"; continue; }
+                _lm_reason=compatible
+            else
+                _lm_reason=ok
+            fi
+            [ "$_lm_d" = "$KMOD_CUSTOM_DIR" ] && _lm_reason=custom
+            kmod_insmod "$_lm_d" "$_lm_reason" && return 0
+            _lm_why=insmod_failed
+        done
+    done
+    [ "$_lm_why" = no_match ] && log "no tun.ko fits this kernel"
+    set_tun_reason "$_lm_why"
+    return 1
+}
+
+# tun_ready makes /dev/net/tun usable: the system's TUN first, then a
+# module of this package (see the top of this section). Returns 0 if TUN
+# can be used.
+tun_ready() {
+    _tr_want=$(get tun_module)
+    # A module that this package loaded earlier and that the setting no
+    # longer allows is removed; rmmod works only while nothing uses it.
+    if tun_module_loaded && [ -s "$TUN_LOADED_FILE" ]; then
+        case "$_tr_want:$(cat "$TUN_LOADED_FILE")" in
+            off:*|custom:package*|auto:custom)
+                if sys rmmod tun >/dev/null 2>&1; then
+                    log "removed the tun module of this package (tun_module=$_tr_want)"
+                    rm -f "$TUN_LOADED_FILE"
+                fi ;;
+        esac
+    fi
+    if tun_loaded; then
+        if ! tun_module_loaded; then
+            set_tun_reason builtin
+        elif [ -s "$TUN_LOADED_FILE" ]; then
+            # loaded by this package earlier since boot: keep its reason
+            case "$(tun_reason)" in ok|compatible|custom) ;; *) set_tun_reason ok ;; esac
+        else
+            # kindle-tailscale 0.8 loaded its module without TUN_LOADED_FILE
+            # and wrote the reason ok; anything else is the system's module
+            case "$(tun_reason)" in
+                ok|compatible|custom) echo "package" >"$TUN_LOADED_FILE" ;;
+                *) set_tun_reason system_module ;;
+            esac
+        fi
+    elif tun_builtin_config; then
+        set_tun_reason builtin
+    elif _tr_ko=$(system_tun_ko) && { sys modprobe tun >/dev/null 2>&1 || sys insmod "$_tr_ko" >/dev/null 2>&1; } && tun_loaded; then
+        log "loaded the system's tun module $_tr_ko"
+        set_tun_reason system_module
+    else
+        load_tun_module
+    fi
+    if [ ! -c "$KT_ROOT/dev/net/tun" ]; then
+        mkdir -p "$KT_ROOT/dev/net" 2>/dev/null
+        sys mknod "$KT_ROOT/dev/net/tun" c 10 200 2>/dev/null
+    fi
+    tun_loaded && [ -c "$KT_ROOT/dev/net/tun" ] && [ -r "$KT_ROOT/dev/net/tun" ] && [ -w "$KT_ROOT/dev/net/tun" ]
+}
+
+# kmod_custom_store FILE SHOWN stores the user's own tun.ko FILE (SHOWN:
+# its path as the user sees it, below /mnt/us): only a kernel module whose
+# vermagic and CRCs fit this kernel (ko_fits). It goes to KMOD_CUSTOM_DIR
+# with its SHA-256, the /proc/version of this Kindle, its vermagic and its
+# path, and tun_module becomes custom. Prints ok or the reason (missing,
+# notelf, vermagic, crc, failed).
+kmod_custom_store() {
+    _kc_src=$1
+    if [ ! -f "$_kc_src" ] || [ -L "$_kc_src" ]; then echo missing; return 1; fi
+    _kc_fit=$(ko_fits "$_kc_src")
+    if [ "$_kc_fit" != ok ]; then echo "$_kc_fit"; return 1; fi
+    _kc_new=$KMOD_CUSTOM_DIR.new
+    rm -rf "$_kc_new"
+    if mkdir -p "$_kc_new" && cp "$_kc_src" "$_kc_new/tun.ko" &&
+        sha256_of "$_kc_new/tun.ko" >"$_kc_new/sha256" &&
+        cat "$KT_ROOT/proc/version" >"$_kc_new/proc_version" &&
+        ko_vermagic "$_kc_new/tun.ko" >"$_kc_new/vermagic" &&
+        echo "$2" >"$_kc_new/source" &&
+        [ "$(sha256_of "$_kc_src")" = "$(cat "$_kc_new/sha256")" ] &&
+        rm -rf "$KMOD_CUSTOM_DIR" && mv "$_kc_new" "$KMOD_CUSTOM_DIR" &&
+        set_setting tun_module custom; then
+        log "kmod: own tun.ko stored from $2"
+        echo ok
+        return 0
+    fi
+    rm -rf "$_kc_new"
+    echo failed
+    return 1
+}
+
+# netfilter_present returns 0 if the kernel has iptables (Kindle 8 with
+# Linux 3.10 has no netfilter at all: then there is no firewall to open).
+netfilter_present() {
+    [ -n "${KT_STUBS:-}" ] && [ -x "$KT_STUBS/iptables" ] && [ ! -e "$KT_ROOT/proc/net/no_netfilter" ] && return 0
+    command -v iptables >/dev/null 2>&1 || return 1
+    [ -e "$KT_ROOT/proc/net/ip_tables_names" ] && return 0
+    sys iptables -L INPUT -n >/dev/null 2>&1
 }
 
 # kmod_base_url prints the folder of the module index: the setting

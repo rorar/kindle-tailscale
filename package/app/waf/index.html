@@ -6,10 +6,20 @@
 <link rel="stylesheet" type="text/css" href="appkit.css">
 <link rel="stylesheet" type="text/css" href="app.css">
 </head>
-<body>
+<body class="ak-busy">
+<!-- Loading screen in the HTML (app kit 2): it shows from the first paint,
+     before any script runs, and stays until the first status (AK.online). -->
+<div id="ak-loading" class="loading"><table class="lbox"><tr><td>
+  <img class="licon" src="icons/app.png" alt="">
+  <div id="ak-ltitle" class="ltitle">Tailscale</div>
+  <table id="ak-dots" class="ldots step0"><tr><td><span class="ldot ldot0"></span></td><td><span class="ldot ldot1"></span></td><td><span class="ldot ldot2"></span></td></tr></table>
+</td></tr></table></div>
 <div id="state-card" class="card">
-  <div class="state-line"><span id="dot" class="dot"></span><span id="state-text">…</span></div>
-  <div id="details" class="details"></div>
+  <table class="shead"><tr>
+    <td><div class="state-line"><span id="dot" class="dot"></span><span id="state-text">…</span></div>
+        <div id="details" class="details"></div></td>
+    <td class="sgear"><button id="b-settings" class="gear" type="button"><img class="picon" src="icons/settings.svg" alt=""></button></td>
+  </tr></table>
 </div>
 
 <div id="login-card" class="card hidden">
@@ -18,9 +28,10 @@
   <p id="login-url" class="url"></p>
 </div>
 
+<div id="oknote" class="note hidden"><div id="oknote-text"></div><button id="b-oknote" class="small notebtn" type="button"></button></div>
 <div id="expiry" class="note hidden"><button id="b-expiry-close" class="close" type="button">×</button><div id="expiry-text"></div></div>
-<div id="tdnote" class="note hidden"><button id="b-tdnote-close" class="close" type="button">×</button><div id="tdnote-text"></div><button id="b-tdnote-use" class="small notebtn" type="button"></button></div>
-<div id="tunnote" class="note hidden"><div id="tunnote-text"></div><div id="tunnote-help" class="nhelp"></div><button id="b-tun-fetch" class="small notebtn" type="button"></button><button id="b-tun-report" class="small notebtn" type="button"></button></div>
+<div id="tdnote" class="note hidden"><button id="b-tdnote-close" class="close" type="button">×</button><div id="tdnote-text"></div><button id="b-tdnote-use" class="small notebtn edit" type="button"></button></div>
+<div id="tunnote" class="note hidden"><div id="tunnote-text"></div><div id="tunnote-help" class="nhelp"></div><button id="b-tun-fetch" class="small notebtn" type="button"></button><button id="b-tun-report" class="small notebtn" type="button"></button><button id="b-tun-settings" class="small notebtn hidden" type="button"></button></div>
 <button id="main" class="primary" type="button">…</button>
 <div id="job" class="job hidden"></div>
 

@@ -102,7 +102,9 @@ function page(lang) {
 
     var body = new Elem("BODY", "body");
     var html = fs.readFileSync(path.join(ROOT, "app", "waf", "index.html"), "utf8");
-    body.innerHTML = html.substring(html.indexOf("<body>") + 6, html.indexOf("<script"));
+    var bodyTag = /<body([^>]*)>/.exec(html), bodyClass = /class="([^"]*)"/.exec(bodyTag[1]);
+    body.className = bodyClass ? bodyClass[1] : "";
+    body.innerHTML = html.substring(bodyTag.index + bodyTag[0].length, html.indexOf("<script"));
     var document = {
         body: body,
         getElementById: function (id) { return ids[id] || null; },
@@ -225,11 +227,44 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     check("the target folder button has the pencil", /icons\/edit\.svg/.test(p.ids["b-tddir"].innerHTML));
     check("an old install sees the Taildrop note once", !p.hidden("tdnote") && /\/mnt\/us\/taildrop/.test(p.ids["tdnote-text"].textContent));
 
+    // Finger test of 0.8.0: the note's button changed the folder without a
+    // dialog, so it looked as if it did nothing. It must open the folder
+    // dialog of "Change" at "Target folder".
+    check("the note's button is called Choose a folder", /Choose a folder/.test(p.ids["b-tdnote-use"].innerHTML) &&
+          /icons\/edit\.svg/.test(p.ids["b-tdnote-use"].innerHTML));
     p.tap("b-tdnote-use");
-    var r = p.pending("set");
-    check("Use own folder sets /mnt/us/taildrop as hex", !!r && r.url.indexOf("set?k=taildrop_dir&v=" + hexOf("/mnt/us/taildrop") + "&") > 0);
+    check("Choose a folder in the note opens the folder dialog of Change, with /mnt/us/taildrop",
+          p.AK.dialogOpen() && !!p.ids.tddirin && p.ids.tddirin.value === "/mnt/us/taildrop" && !!p.ids["tddir-pick"] && !p.pending("set"));
+    p.tap("tddir-pick");
+    var r = p.pending("dirs");
+    check("its Choose a folder button opens the folder picker", !!r && r.url.indexOf("dirs?p=" + hexOf("/mnt/us/taildrop")) > 0);
+    r.answer(200, { ok: true, path: "/mnt/us", parent: null, fixed: true, dirs: ["documents", "taildrop"], more: false });
+    p.tap("ak-folder-1");
+    p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/taildrop", parent: "/mnt/us", fixed: false, dirs: [], more: false });
+    p.tap("ak-folder-ok");
+    check("the chosen folder comes back into the dialog at once", p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/taildrop");
+    p.tap("tddir-save");
+    r = p.pending("set");
+    check("Save sets /mnt/us/taildrop as hex", !!r && r.url.indexOf("set?k=taildrop_dir&v=" + hexOf("/mnt/us/taildrop") + "&") > 0);
     r.answer(200, status({ taildrop_dir: "/mnt/us/taildrop", taildrop_note: "done" }));
-    check("after that the note is gone", p.hidden("tdnote") && p.ids["s-tddir"].textContent === "/mnt/us/taildrop · not in the library");
+    check("after that the dialog and the note are gone", !p.AK.dialogOpen() && p.hidden("tdnote") &&
+          p.ids["s-tddir"].textContent === "/mnt/us/taildrop · not in the library");
+}());
+
+// ------------------------------------------------------------ the button "Change" and the note's button
+
+(function () {
+    // Both open the same dialog (same ids, same title), one with the
+    // folder in use, the other with the folder of new installs.
+    var p = page();
+    p.answerAll("status", status());
+    p.tap("b-tddir");
+    var a = p.ids["ak-overlay"].innerHTML.replace(/value="[^"]*"/, "");
+    p.tap("tddir-cancel");
+    check("Cancel closes the folder dialog of Change", !p.AK.dialogOpen());
+    p.tap("b-tdnote-use");
+    var b = p.ids["ak-overlay"].innerHTML.replace(/value="[^"]*"/, "");
+    check("Change and the note's button open the same dialog", p.AK.dialogOpen() && a === b);
 }());
 
 (function () {
@@ -309,15 +344,127 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     p.tap("ak-folder-0");
     p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/documents", parent: "/mnt/us", dirs: ["Books"], more: false });
     p.tap("ak-folder-ok");
-    p.advance(700);
     check("the chosen folder comes back into the folder dialog", p.AK.dialogOpen() && p.ids.tddirin && p.ids.tddirin.value === "/mnt/us/documents");
     p.tap("tddir-pick");
-    p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/documents", parent: "/mnt/us", dirs: [], more: false });
+    p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/documents", parent: "/mnt/us", fixed: true, dirs: [], more: false });
+    check("the picker offers New folder and Rename (kit 2)", !!p.ids["ak-folder-new"] && !!p.ids["ak-folder-rename"] &&
+          /icons\/folder-new\.svg/.test(p.ids["ak-folder-new"].innerHTML));
+    p.tap("ak-folder-new");
+    p.ids["ak-folder-name"].value = "Neue Bücher";
+    p.tap("ak-folder-name-ok");
+    r = p.pending("mkdir");
+    check("New folder asks the app server mkdir with hex path and name",
+          !!r && r.url.indexOf("mkdir?p=" + hexOf("/mnt/us/documents") + "&n=" + hexOf("Neue Bücher")) > 0);
+    r.answer(200, { ok: true, path: "/mnt/us/documents/Neue Bücher" });
+    p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/documents/Neue Bücher", parent: "/mnt/us/documents", fixed: false, dirs: [], more: false });
+    p.tap("ak-folder-rename");
+    p.ids["ak-folder-name"].value = "Taildrop";
+    p.tap("ak-folder-name-ok");
+    r = p.pending("rename");
+    check("Rename asks the app server rename", !!r && r.url.indexOf("rename?p=" + hexOf("/mnt/us/documents/Neue Bücher") + "&n=" + hexOf("Taildrop")) > 0);
+    r.answer(200, { ok: true, path: "/mnt/us/documents/Taildrop" });
+    p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/documents/Taildrop", parent: "/mnt/us/documents", fixed: false, dirs: [], more: false });
     p.tap("ak-folder-cancel");
-    p.advance(700);
-    check("Cancel in the picker goes back to the folder dialog", p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/documents");
+    check("Cancel in the picker goes back to the folder dialog at once (onCancel, no polling)",
+          p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/documents");
     p.tap("tddir-cancel");
     check("Cancel closes the folder dialog", !p.AK.dialogOpen() && !p.pending("set"));
+}());
+
+// ------------------------------------------------------------ settings
+
+(function () {
+    var p = page();
+    check("the page starts with the loading screen of the HTML (kit 2)", /ak-busy/.test(p.body.className) &&
+          !!p.ids["ak-ltitle"] && p.ids["ak-ltitle"].innerHTML === "Tailscale" && !!p.ids["ak-dots"]);
+    p.answerAll("status", status({ tun_reason: "compatible", tun_module: "auto", tun_system: "none" }));
+    check("the gear button top right has the SVG icon", /icons\/settings\.svg/.test(p.ids["b-settings"].innerHTML));
+    p.tap("b-settings");
+    check("the gear opens the settings with the section Advanced", p.AK.dialogOpen() &&
+          /Settings/.test(p.ids["ak-overlay"].innerHTML) && /Advanced/.test(p.ids["ak-overlay"].innerHTML));
+    check("the settings say in plain words why TUN works", /built for another firmware/.test(p.ids["set-tun-now"].innerHTML));
+    check("Automatic is chosen", /sel/.test(p.ids["set-tm-auto"].className) && !/sel/.test(p.ids["set-tm-off"].className));
+    p.tap("set-tm-off");
+    var r = p.pending("set");
+    check("Do not use tun.ko sends tun_module=off", !!r && r.url.indexOf("set?k=tun_module&v=off&") > 0);
+    r.answer(200, status({ tun_module: "off", tun_reason: "compatible" }));
+    check("a running Tailscale connects again for the new setting", !!p.pending("start"));
+    check("the settings stay open with Off chosen", p.AK.dialogOpen() && /sel/.test(p.ids["set-tm-off"].className));
+    p.tap("set-tm-custom");
+    r = p.pending("dirs");
+    check("Own tun.ko without a file opens the folder picker", !!r && !p.pending("set"));
+    r.answer(200, { ok: true, path: "/mnt/us", parent: null, fixed: true, dirs: ["kindle-tailscale"], more: false });
+    p.tap("ak-folder-0");
+    p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/kindle-tailscale", parent: "/mnt/us", fixed: false, dirs: [], more: false });
+    p.tap("ak-folder-ok");
+    r = p.pending("kofiles");
+    check("the chosen folder is checked for .ko files", !!r && r.url.indexOf("kofiles?p=" + hexOf("/mnt/us/kindle-tailscale")) > 0);
+    var KM = "4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8";
+    r.answer(200, { ok: true, path: "/mnt/us/kindle-tailscale", kernel_vermagic: KM, files: [
+        { name: "tun.ko", size: 36044, vermagic: KM, fit: "ok" },
+        { name: "other.ko", size: 30000, vermagic: "4.1.15-lab126 SMP preempt mod_unload ARMv7 p2v8", fit: "vermagic" },
+        { name: "readme.ko", size: 10, vermagic: "", fit: "notelf" }] });
+    check("each file shows whether it fits", /fits this kernel/.test(p.ids["ko-file-0"].innerHTML) &&
+          /another kernel/.test(p.ids["ko-file-1"].innerHTML) && /not a kernel module/.test(p.ids["ko-file-2"].innerHTML));
+    p.tap("ko-file-1");
+    check("a file for another kernel shows both vermagics and cannot be used", /mod_unload ARMv7/.test(p.ids["ak-overlay"].innerHTML) &&
+          /This Kindle: 4\.1\.15-lab126 SMP preempt mod_unload modversions/.test(p.ids["ak-overlay"].innerHTML) &&
+          /Not possible/.test(p.ids["ak-overlay"].innerHTML) && !p.ids["ko-use"]);
+    p.tap("ko-back");
+    p.pending("kofiles").answer(200, { ok: true, path: "/mnt/us/kindle-tailscale", kernel_vermagic: KM, files: [
+        { name: "tun.ko", size: 36044, vermagic: KM, fit: "ok" }] });
+    p.tap("ko-file-0");
+    check("a file that fits offers Use this module", !!p.ids["ko-use"] && /It fits this kernel/.test(p.ids["ak-overlay"].innerHTML));
+    p.tap("ko-use");
+    r = p.pending("kouse");
+    check("Use this module sends the file as hex", !!r && r.url.indexOf("kouse?p=" + hexOf("/mnt/us/kindle-tailscale/tun.ko")) > 0);
+    r.answer(400, { ok: false, error: "crc" });
+    check("a refusal of the server is shown in plain words", /checksums of the kernel functions differ/.test(p.ids["ko-err"].textContent));
+    p.tap("ko-use");
+    p.pending("kouse").answer(200, status({ tun_module: "custom", custom_ko: "tun.ko", custom_vermagic: KM, custom_same_kernel: true }));
+    check("after that the settings show the own file, chosen", p.AK.dialogOpen() && /Your file: tun\.ko/.test(p.ids["set-tm-custom"].innerHTML) &&
+          /sel/.test(p.ids["set-tm-custom"].className));
+    p.tap("set-close");
+    check("Close closes the settings", !p.AK.dialogOpen());
+}());
+
+(function () {
+    var p = page();
+    p.answerAll("status", status({ tun_module: "custom", tun_reason: "custom_missing", mode: "userspace" }));
+    check("an own module that is missing: the note points to the settings", !p.hidden("tunnote") && !p.hidden("b-tun-settings") &&
+          p.hidden("b-tun-fetch") && p.hidden("b-tun-report") && /No own tun\.ko/.test(p.ids["tunnote-text"].textContent));
+    p.tap("b-tun-settings");
+    check("its button opens the settings", p.AK.dialogOpen() && !!p.ids["set-tm-custom"]);
+}());
+
+(function () {
+    var p = page("de");
+    p.answerAll("status", status({ lang: "de", kernel_ok: false, kernel_level: "too_old", kernel_usable: false, kernel: "2.6.31-rt11-lab126",
+                                   kernel_short: "2.6", binaries: false, running: false, state: "Stopped" }));
+    check("a kernel below 3.0: the app refuses in plain words", /Dieser Kindle hat Linux 2\.6 – Tailscale braucht mindestens 3\.2\./.test(p.ids.details.innerHTML) &&
+          /inactive/.test(p.ids.main.className) && p.hidden("oknote"));
+}());
+
+(function () {
+    // Linux 3.0: experimental, two steps to allow it.
+    var p = page("de");
+    p.answerAll("status", status({ lang: "de", kernel_ok: false, kernel_level: "old", kernel_usable: false, old_kernel: "ask",
+                                   kernel: "3.0.35-lab126", kernel_short: "3.0", running: false, state: "Stopped" }));
+    check("Linux 3.0: the note says experimental, the main button waits", !p.hidden("oknote") &&
+          /Experimentell: Dieser Kindle hat Linux 3\.0\. Tailscale ist offiziell erst ab 3\.2 freigegeben\. Es kann laufen, ist aber nicht geprüft\./.test(p.ids["oknote-text"].textContent) &&
+          /inactive/.test(p.ids.main.className));
+    p.tap("b-oknote");
+    check("the first tap opens a confirmation, nothing is sent", p.AK.dialogOpen() && !!p.ids["oldk-ok"] && !p.pending("set"));
+    p.tap("oldk-cancel");
+    check("Cancel allows nothing", !p.AK.dialogOpen() && !p.pending("set"));
+    p.tap("b-oknote");
+    p.tap("oldk-ok");
+    var r = p.pending("set");
+    check("Allow sends old_kernel=allow", !!r && r.url.indexOf("set?k=old_kernel&v=allow&") > 0);
+    r.answer(200, status({ lang: "de", kernel_ok: false, kernel_level: "old", kernel_usable: true, old_kernel: "allow",
+                           kernel: "3.0.35-lab126", kernel_short: "3.0", running: false, state: "Stopped" }));
+    check("after that the note is gone and Connect works", p.hidden("oknote") && !/inactive/.test(p.ids.main.className) &&
+          /experimentell, von dir erlaubt/.test(p.ids.details.innerHTML));
 }());
 
 // ------------------------------------------------------------ device name

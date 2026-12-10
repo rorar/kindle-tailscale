@@ -14,63 +14,17 @@ PKG_DIR=${PKG_DIR:-$(cd "$(dirname "$0")" && pwd)}
 mkdir -p "$RUN_DIR" 2>/dev/null
 
 # ---------------------------------------------------------------- tun mode
-
-# load_bundled_tun loads a tun.ko for exactly this kernel build: one that
-# the package ships (kmod/<name>/), or one that do_kmod_fetch stored in
-# /var/local/kindle-tailscale/kmod/<name>/. A module matches only if
-# /proc/version is the same text and the file has the recorded SHA-256.
-# insmod loads it into memory only. The reason goes to tun_reason.
-load_bundled_tun() {
-    _pv=$(cat "$KT_ROOT/proc/version" 2>/dev/null)
-    _why=no_match
-    if [ -n "$_pv" ]; then
-        for _d in "$PKG_DIR"/kmod/* "$KMOD_DL_DIR"/*; do
-            [ -f "$_d/tun.ko" ] && [ -f "$_d/proc_version" ] || continue
-            [ "$(cat "$_d/proc_version")" = "$_pv" ] || continue
-            if [ "$(sha256_of "$_d/tun.ko")" != "$(cat "$_d/sha256" 2>/dev/null)" ]; then
-                log "tun.ko checksum wrong in $_d"
-                _why=checksum
-                continue
-            fi
-            if sys insmod "$_d/tun.ko" >/dev/null 2>&1; then
-                log "loaded tun.ko from $_d"
-                set_tun_reason ok
-                return 0
-            fi
-            log "insmod failed for $_d"
-            _why=insmod_failed
-        done
-    fi
-    [ "$_why" = no_match ] && log "no tun.ko for this kernel build"
-    set_tun_reason "$_why"
-    return 1
-}
-
-tun_loaded() {
-    grep -qw tun "$KT_ROOT/proc/misc" 2>/dev/null
-}
-
-tun_ready() {
-    if tun_loaded; then
-        # A tun module loaded earlier (by this package before a restart of
-        # tailscaled), or TUN in the kernel.
-        if grep -q "^tun " "$KT_ROOT/proc/modules" 2>/dev/null; then set_tun_reason ok; else set_tun_reason builtin; fi
-    elif sys modprobe tun >/dev/null 2>&1 && tun_loaded; then
-        set_tun_reason builtin
-    else
-        load_bundled_tun
-    fi
-    if [ ! -c "$KT_ROOT/dev/net/tun" ]; then
-        mkdir -p "$KT_ROOT/dev/net" 2>/dev/null
-        sys mknod "$KT_ROOT/dev/net/tun" c 10 200 2>/dev/null
-    fi
-    [ -c "$KT_ROOT/dev/net/tun" ] && [ -r "$KT_ROOT/dev/net/tun" ] && [ -w "$KT_ROOT/dev/net/tun" ]
-}
+#
+# tun_ready, load_tun_module and the module checks are in lib.sh.
 
 # firewall_open adds ACCEPT rules for tailscale0. The Kindle firewall drops
 # incoming traffic by default. The rules live only in memory.
+# Without netfilter in the kernel there is no firewall: nothing to open.
 firewall_open() {
-    [ -n "${KT_STUBS:-}" ] || command -v iptables >/dev/null 2>&1 || return 0
+    if ! netfilter_present; then
+        log "firewall: this kernel has no iptables; no rules needed"
+        return 0
+    fi
     sys iptables -C INPUT -i tailscale0 -j ACCEPT 2>/dev/null ||
         sys iptables -I INPUT -i tailscale0 -j ACCEPT 2>/dev/null
     sys iptables -C OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null ||
@@ -78,7 +32,7 @@ firewall_open() {
 }
 
 firewall_close() {
-    [ -n "${KT_STUBS:-}" ] || command -v iptables >/dev/null 2>&1 || return 0
+    netfilter_present || return 0
     while sys iptables -D INPUT -i tailscale0 -j ACCEPT 2>/dev/null; do :; done
     while sys iptables -D OUTPUT -o tailscale0 -j ACCEPT 2>/dev/null; do :; done
 }
@@ -131,8 +85,10 @@ dns_restore() {
 start_dns_keeper() {
     [ "$(get tun_dns)" = on ] || return 0
     dns_apply
-    # The keeper writes its own PID: $! here would be a subshell of sys().
-    sys setsid sh "$PKG_DIR/launch.sh" dns-keeper </dev/null >/dev/null 2>&1 &
+    # ak_spawn (app kit): the keeper runs on after "launch.sh start" ends and
+    # must not hold its output, which the library tile reads to the end.
+    # The keeper writes its own PID.
+    ak_spawn sh "$PKG_DIR/launch.sh" dns-keeper
 }
 
 do_dns_keeper() {
@@ -255,8 +211,10 @@ take_usb_key() {
 show_login_url() {
     _out=$RUN_DIR/up.out
     : >"$_out"
+    # The program itself in the background, not the function ts (a forked
+    # shell would hold the caller's output); it is killed after 20 s.
     # shellcheck disable=SC2046
-    ts up $(up_args) </dev/null >"$_out" 2>&1 &
+    "$TS" --socket="$SOCKET" up $(up_args) </dev/null >"$_out" 2>&1 &
     _up=$!
     _n=0
     _url=""
@@ -316,8 +274,7 @@ do_start() {
         rm -f "$STATE_KEY_FILE" "$LOGIN_URL_FILE"
         [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] && [ "$(get tun_dns)" = on ] && dns_apply
         do_status
-        [ -z "${KTS_NO_AUTO_UPDATE:-}" ] &&
-            sys setsid sh "$PKG_DIR/launch.sh" auto-update </dev/null >/dev/null 2>&1 &
+        [ -z "${KTS_NO_AUTO_UPDATE:-}" ] && ak_spawn sh "$PKG_DIR/launch.sh" auto-update
         return 0
     fi
     if [ "$(backend_state)" = NeedsLogin ]; then
@@ -545,6 +502,19 @@ do_auto_update() {
 }
 
 
+# do_allow_old_kernel lets Tailscale start on Linux 3.0 or 3.1 (experimental):
+# the user confirmed the warning in the app, or ran
+# "launch.sh allow-old-kernel".
+do_allow_old_kernel() {
+    if [ "$(kernel_level)" != old ]; then
+        msg old_kernel_not_needed
+        return 0
+    fi
+    set_setting old_kernel allow || return 1
+    log "old kernel allowed by the user"
+    msg old_kernel_allowed
+}
+
 do_autostart_on() {
     require_runtime || return 1
     # A job that is there stays as it is, also one of an older version.
@@ -579,7 +549,7 @@ do_autostart_off() {
 # and connects on its own when Wi-Fi is up.
 do_autostart_run() {
     ak_autostart_allowed || exit 0
-    kernel_ok && binaries_ok || exit 0
+    kernel_usable && binaries_ok || exit 0
     start_daemon >/dev/null 2>&1
 }
 
@@ -670,34 +640,74 @@ do_report() {
     msg report_written
 }
 
-# kmod_index_entry INDEX SHA256 prints the fields of the module for the
-# /proc/version with this SHA-256 as key=value lines, or "format=other" for
-# an index that is not format 1. The index has one key per line (see
-# tools/kmod/make-index.sh and docs/en/development.md, "Module index").
-kmod_index_entry() {
-    awk -v want="$2" '
+# kmod_index_entries INDEX prints one line per module of a module index of
+# format 1 or 2, fields separated by "|": proc_version_sha256, asset,
+# sha256, size, url, uname_r, firmware, vermagic, imports (format 2 only).
+# It prints "format=other" for another format. The index has one key per
+# line (see tools/kmod/make-index.sh and docs/en/development.md, "Module
+# index").
+kmod_index_entries() {
+    awk '
         /"format"[[:space:]]*:/ { v = $0; sub(/.*:[[:space:]]*/, "", v); sub(/[^0-9].*/, "", v)
-                                  if (v != "1") { print "format=other"; exit } next }
+                                  if (v != "1" && v != "2") { print "format=other"; exit } next }
         /^[[:space:]]*\{[[:space:]]*$/ { for (k in f) delete f[k]; next }
         /^[[:space:]]*"[a-z0-9_]+"[[:space:]]*:/ {
             k = $0; sub(/^[[:space:]]*"/, "", k); sub(/".*/, "", k)
-            v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); sub(/,[[:space:]]*$/, "", v); gsub(/"/, "", v)
+            v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); sub(/,[[:space:]]*$/, "", v); gsub(/"/, "", v); gsub(/\|/, "", v)
             f[k] = v; next }
         /^[[:space:]]*\}[[:space:]]*,?[[:space:]]*$/ {
-            if (f["proc_version_sha256"] == want) {
-                printf "asset=%s\nsha256=%s\nsize=%s\nurl=%s\nuname_r=%s\nfirmware=%s\n", \
-                    f["asset"], f["sha256"], f["size"], f["url"], f["uname_r"], f["firmware"]
-                exit
-            } }' "$1"
+            if (f["asset"] != "")
+                printf "%s|%s|%s|%s|%s|%s|%s|%s|%s\n", f["proc_version_sha256"], f["asset"], f["sha256"], f["size"], \
+                    f["url"], f["uname_r"], f["firmware"], f["vermagic"], f["imports"]
+            for (k in f) delete f[k] } ' "$1"
 }
 
-# do_kmod_fetch looks for a tun module for this kernel build in the module
-# index of the release, after a tap in the app. It downloads the module,
-# checks size and SHA-256, and stores it in KMOD_DL_DIR/<name>/ next to a
-# copy of /proc/version, so that load_bundled_tun finds it. A wrong module
-# is deleted and nothing is stored. If Tailscale runs, it starts again and
-# tries TUN with the new module.
+# kmod_pick ENTRIES PVSHA prints the line of the module to download: the
+# one built for exactly this /proc/version, else (format 2) one whose
+# vermagic and CRCs fit the running kernel (ko_fits rules), with "exact" or
+# "fits" in front. Nothing if none fits.
+kmod_pick() {
+    _kp=$(awk -F '|' -v want="$2" '$1 == want { print; exit }' "$1")
+    if [ -n "$_kp" ]; then echo "exact|$_kp"; return 0; fi
+    kernel_modinfo
+    _kp_vm=$(cat "$RUN_DIR/kernel.vermagic" 2>/dev/null)
+    while IFS='|' read -r _kp_pv _kp_asset _kp_sum _kp_size _kp_url _kp_rel _kp_fw _kp_magic _kp_imp; do
+        [ -n "$_kp_magic" ] && [ -n "$_kp_imp" ] || continue
+        if [ -n "$_kp_vm" ]; then
+            [ "$_kp_magic" = "$_kp_vm" ] || continue
+        else
+            [ "${_kp_magic%% *}" = "$(kernel_release)" ] || continue
+        fi
+        echo "$_kp_imp" | tr ',' '\n' | sed -n 's/^\([A-Za-z0-9_.]*\):\([0-9a-f]\{8\}\)$/\1 0x\2/p' >"$RUN_DIR/index.crcs"
+        if [ -s "$RUN_DIR/index.crcs" ] && crcs_fit "$RUN_DIR/index.crcs" "$RUN_DIR/kernel.crcs" >/dev/null; then
+            rm -f "$RUN_DIR/index.crcs"
+            echo "fits|$_kp_pv|$_kp_asset|$_kp_sum|$_kp_size|$_kp_url|$_kp_rel|$_kp_fw|$_kp_magic|$_kp_imp"
+            return 0
+        fi
+    done <"$1"
+    rm -f "$RUN_DIR/index.crcs"
+    return 1
+}
+
+# do_kmod_fetch looks for a tun module for this kernel in the module index
+# of the release, after a tap in the app. Not if the system has TUN itself
+# or tun_module is off. It takes the module built for exactly this kernel
+# build, else (index format 2) one whose vermagic and CRCs fit. It
+# downloads the module, checks size and SHA-256, and stores it in
+# KMOD_DL_DIR/<name>/ next to a copy of /proc/version, so that
+# load_tun_module finds it. A wrong module is deleted and nothing is
+# stored. If Tailscale runs, it starts again and tries TUN with the new
+# module.
 do_kmod_fetch() {
+    case "$(system_tun)" in
+        builtin|loaded|module)
+            msg kmod_system_has_tun
+            return 0 ;;
+    esac
+    if [ "$(get tun_module)" = off ]; then
+        msg kmod_off
+        return 1
+    fi
     _w=$RUN_DIR/kmod-fetch
     rm -rf "$_w"
     mkdir -p "$_w" || return 1
@@ -716,38 +726,38 @@ do_kmod_fetch() {
         msg kmod_index_failed "$_base/kmod-index.json"
         return 1
     fi
-    kmod_index_entry "$_w/index.json" "$_pvsha" >"$_w/entry"
-    _f() { sed -n "s/^$1=//p" "$_w/entry" | head -n 1; }
-    if [ "$(_f format)" = other ]; then
+    kmod_index_entries "$_w/index.json" >"$_w/entries"
+    if grep -q "^format=other" "$_w/entries"; then
         rm -rf "$_w"
         msg kmod_index_format
         return 1
     fi
-    _asset=$(_f asset)
-    if [ -z "$_asset" ]; then
+    _line=$(kmod_pick "$_w/entries" "$_pvsha")
+    if [ -z "$_line" ]; then
         rm -rf "$_w"
         log "kmod: no module for $_pvsha"
         msg kmod_none_for_kernel "$(sys uname -r)"
         return 1
     fi
-    _sum=$(_f sha256)
-    _size=$(_f size)
-    _url=$(_f url)
+    IFS='|' read -r _how _pv _asset _sum _size _url _rel _fw _magic _imp <<EOF
+$_line
+EOF
     _name=${_asset#tun-}
     _name=${_name%.ko}
     # Every value from the download is checked before use.
     case "$_asset" in tun-?*.ko) ;; *) _name="" ;; esac
-    case "$_name" in ""|.*|*[!A-Za-z0-9._+-]*) _name="" ;; esac
+    case "$_name" in ""|.*|custom|kernel|*[!A-Za-z0-9._+-]*) _name="" ;; esac
     case "$_sum" in *[!0-9a-f]*) _sum="" ;; esac
     case "$_size" in ""|*[!0-9]*) _size="" ;; esac
     [ "$_url" = "" ] || valid_kmod_url "$_url" || _url=bad
-    if [ -z "$_name" ] || [ "${#_sum}" -ne 64 ] || [ -z "$_size" ] || [ "$_url" = bad ] || [ "$_size" -gt 4194304 ]; then
+    if [ -z "$_name" ] || [ "${#_sum}" -ne 64 ] || [ -z "$_size" ] || [ "$_url" = bad ] || [ "$_size" -gt "$KMOD_MAX_BYTES" ]; then
         rm -rf "$_w"
         msg kmod_index_format
         return 1
     fi
     [ -n "$_url" ] || _url=$_base/$_asset
-    msg kmod_downloading "$(_f uname_r | tr -cd 'A-Za-z0-9._+-')"
+    [ "$_how" = fits ] && log "kmod: $_asset was built for another build of this kernel; vermagic and CRCs fit"
+    msg kmod_downloading "$(echo "$_rel" | tr -cd 'A-Za-z0-9._+-')"
     if ! fetch "$_url" "$_w/tun.ko" 2>>"$AK_LOG"; then
         rm -rf "$_w"
         msg kmod_download_failed "$_url"
@@ -757,6 +767,13 @@ do_kmod_fetch() {
         rm -rf "$_w"
         log "kmod: $_asset has a wrong size or SHA-256"
         msg kmod_checksum_wrong
+        return 1
+    fi
+    # The module itself must fit too, not only its entry in the index.
+    if [ "$_how" = fits ] && [ "$(ko_fits "$_w/tun.ko")" != ok ]; then
+        rm -rf "$_w"
+        log "kmod: $_asset does not fit this kernel after all"
+        msg kmod_none_for_kernel "$(sys uname -r)"
         return 1
     fi
     _dest=$KMOD_DL_DIR/$_name
@@ -773,7 +790,7 @@ do_kmod_fetch() {
         msg kmod_store_failed
         return 1
     fi
-    log "kmod: stored $_name"
+    log "kmod: stored $_name ($_how)"
     msg kmod_stored "$_name"
     if daemon_pid >/dev/null && [ "$(get mode)" != userspace ]; then
         do_start
@@ -804,6 +821,7 @@ case "${1:-}" in
     autostart-off) do_autostart_off ;;
     autostart-run) do_autostart_run ;;
     dns-keeper) do_dns_keeper ;;
+    allow-old-kernel) do_allow_old_kernel ;;
     *)
         echo "usage: launch.sh app|start|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST"
         exit 2 ;;

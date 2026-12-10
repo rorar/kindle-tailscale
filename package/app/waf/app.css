@@ -12,7 +12,7 @@
 .note { position: relative; padding-right: 90px; }
 button.close { position: absolute; right: 8px; top: 8px; width: 72px; height: 72px; font-size: 44px; line-height: 40px; padding: 0; }
 button.notebtn { margin: 12px 12px 0 0; padding: 0 24px; }
-#tunnote { padding-right: 18px; }
+#tunnote, #oknote { padding-right: 18px; }
 .nhelp { font-size: 24px; line-height: 32px; margin-top: 8px; }
 
 /* edit buttons: text and the kit's pencil icon */
@@ -36,3 +36,12 @@ button.ob { margin: 8px 10px; display: inline-block; padding: 0 28px; }
 button.lrow.two { height: auto; min-height: 110px; padding: 14px 24px; }
 .lsub { display: block; font-size: 24px; font-weight: normal; margin-top: 4px; }
 .dinfo { font-size: 24px; line-height: 32px; margin: 0 0 10px 0; }
+
+/* status card: state and details left, the settings button (gear) top right */
+table.shead { width: 100%; border-collapse: collapse; }
+table.shead td { padding: 0; vertical-align: top; }
+td.sgear { width: 116px; text-align: right; }
+button.gear { width: 100px; height: 100px; padding: 0; }
+img.picon { width: 64px; height: 64px; vertical-align: middle; }
+button.notebtn img.picon { width: 44px; height: 44px; margin-right: 12px; }
+button.lrow.mid { text-align: center; }

@@ -45,6 +45,24 @@ taildrop_note=show
 # storage). Default: empty
 kmod_url=
 
+# Which tun module (tun.ko) the package may load for TUN mode, if the
+# Kindle has no TUN of its own (built into the kernel, or a tun module of
+# the system: the package always uses that first).
+#   auto    the module of the package for this Kindle, or one from
+#           "Look for a module"
+#   custom  only your own tun.ko, chosen in the app (Settings > Advanced)
+#   off     never a tun.ko of the package; without TUN of its own the
+#           Kindle uses the proxy mode
+# Default: auto
+tun_module=auto
+
+# Linux 3.0 and 3.1 (Paperwhite 2 and 3, Kindle 7th gen., Voyage, Oasis 1):
+# Tailscale is released for Linux 3.2 and newer only. On these Kindles it
+# may run, but it is not tested: experimental. ask: Tailscale does not start
+# until you allow it in the app (or with "launch.sh allow-old-kernel").
+# allow: you allowed it. Newer Kindles ignore this setting. Default: ask
+old_kernel=ask
+
 # on: tailscaled sends no logs to Tailscale. Tailscale support then cannot
 # help with problems. on or off. Default: off
 no_logs=off

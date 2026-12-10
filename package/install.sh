@@ -24,10 +24,20 @@ fi
 install_scriptlets kts- "$(ak_quick_selected)"
 register_waf || msg note_the_app_page_could
 
-if ! kernel_ok; then
-    msg note_kernel_is_older_than "$(sys uname -r)"
-    exit 0
-fi
+# Supported: KPM platform kindlepw2 or kindlehf (KPM checks it) and Linux
+# 3.2 or newer. Linux 3.0 and 3.1 are experimental: the programs are
+# installed with a warning, and Tailscale starts only after the user allowed
+# it once (old_kernel=allow). Older kernels: nothing is downloaded or
+# installed; the package stays so that the app can say why (a non-zero exit
+# would make KPM remove it without a word).
+case "$(kernel_level)" in
+    too_old)
+        msg note_kernel_is_older_than "$(kernel_short)" "$(sys uname -r)"
+        exit 0 ;;
+    old)
+        msg old_kernel_experimental "$(kernel_short)"
+        msg old_kernel_confirm_first ;;
+esac
 
 if ! mntus_exec_ok; then
     msg note_programs_on_usb_storage

@@ -136,6 +136,19 @@ for k in 3.2.0 4.1.15-lab126 5.10.0; do
     STUB_KERNEL=$k; export STUB_KERNEL
     check "kernel $k is new enough" "lib kernel_ok"
 done
+for k in 2.6.31:too_old 2.6.35-lab126:too_old 3.0.35-lab126:old 3.1.10:old 3.2.0:ok 4.1.15-lab126:ok; do
+    STUB_KERNEL=${k%%:*}; export STUB_KERNEL
+    check "kernel ${k%%:*} has the level ${k##*:}" '[ "$(lib kernel_level)" = "${k##*:}" ]'
+done
+STUB_KERNEL=3.0.35-lab126; export STUB_KERNEL
+mkdir -p "$R/mnt/us/kindle-tailscale"
+check "Linux 3.0 is usable only with old_kernel=allow" '! lib kernel_usable && echo old_kernel=allow >"$R/mnt/us/kindle-tailscale/settings.txt" && lib kernel_usable && ! lib valid_setting old_kernel yes && [ "$(lib default_of old_kernel)" = ask ]'
+rm -f "$R/mnt/us/kindle-tailscale/settings.txt"
+BB=""
+for _b in "${BUSYBOX:-}" "$(command -v busybox 2>/dev/null)" /usr/lib/initcpio/busybox; do
+    [ -n "$_b" ] && [ -x "$_b" ] && "$_b" sh -c 'exit 0' 2>/dev/null && { BB=$_b; break; }
+done
+check "the warning for Linux 3.0 has its version filled in${BB:+ (busybox ash)}" '[ "$(${BB:+"$BB"} sh -c ". \"\$PKG_DIR/lib.sh\"; msg old_kernel_experimental 3.0" 2>/dev/null)" = "Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested." ]'
 STUB_KERNEL=4.1.15-lab126
 
 mkdir -p "$R/mnt/us/kindle-tailscale"
@@ -179,6 +192,28 @@ sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
 check "install ends with 0 on an old kernel" '[ $? -eq 0 ]'
 check "install explains the old kernel" 'grep -q "3.2" "$R/out"'
 check "install does not download on an old kernel" '! grep -q curl "$STUB/calls" 2>/dev/null'
+STUB_KERNEL=4.1.15-lab126; export STUB_KERNEL
+
+# Linux 3.0 (Paperwhite 2 and 3, Kindle 7, Voyage, Oasis 1): experimental.
+# The programs are installed with a warning; Tailscale starts only after
+# the user allowed it once.
+setup install_kernel_30
+STUB_KERNEL=3.0.35-lab126; export STUB_KERNEL
+make_ts_stubs "$R/mnt/us/extensions/tailscale/bin" "$PIN"
+sh "$PKG_DIR/install.sh" >"$R/out" 2>&1
+check "install on Linux 3.0 installs the programs and warns: experimental" '[ -x "$R/mnt/us/kindle-tailscale/bin/tailscaled" ] && grep -q "Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only" "$R/out" && grep -q "allow-old-kernel" "$R/out"'
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "start on Linux 3.0 refuses until the user allowed it" '! grep -q "Starting Tailscale" "$R/out" && grep -q "Experimental" "$R/out" && [ ! -e "$STUB/daemon" ]'
+sh "$PKG_DIR/launch.sh" allow-old-kernel >"$R/out" 2>&1
+check "launch.sh allow-old-kernel sets old_kernel=allow" 'grep -qx "old_kernel=allow" "$R/mnt/us/kindle-tailscale/settings.txt" && grep -q "Allowed" "$R/out"'
+echo Running >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "after that, start on Linux 3.0 runs Tailscale" 'grep -q "Starting Tailscale" "$R/out" && [ -e "$STUB/daemon" ] && grep -q "experimental, allowed by the user" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+STUB_KERNEL=2.6.31; export STUB_KERNEL
+sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "Linux 2.6 stays refused, also with old_kernel=allow" 'grep -q "needs at least 3.2" "$R/out" && [ ! -e "$STUB/daemon" ]'
+check "allow-old-kernel on a supported kernel changes nothing" 'STUB_KERNEL=4.1.15-lab126 sh "$PKG_DIR/launch.sh" allow-old-kernel | grep -q "needs no permission"'
 STUB_KERNEL=4.1.15-lab126; export STUB_KERNEL
 
 setup install_adopt
@@ -396,51 +431,140 @@ wait "$LIVE" 2>/dev/null
 
 # ---------------------------------------------------------------- TUN module and DNS
 
-# ko_load runs load_bundled_tun from launch.sh in a subshell.
-ko_load() {
-    ( . "$PKG_DIR/lib.sh"; eval "$(sed -n '/^load_bundled_tun()/,/^}/p' "$PKG_DIR/launch.sh")"; load_bundled_tun )
-}
+# ko_load runs load_tun_module (lib.sh): the modules of the package.
+ko_load() { lib load_tun_module; }
 
 setup tunmod
 make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+rm -rf "$PKG_DIR/kmod/4.1.15-lab126_a45d9def"
 mkdir -p "$R/proc" "$PKG_DIR/kmod/testkernel" "$R/var/run" "$R/dev/net"
 echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
 echo "fake module" >"$PKG_DIR/kmod/testkernel/tun.ko"
 echo "Linux version 9.9.9-test #1 SMP" >"$PKG_DIR/kmod/testkernel/proc_version"
 sha "$PKG_DIR/kmod/testkernel/tun.ko" >"$PKG_DIR/kmod/testkernel/sha256"
 # insmod stand-in: "loads" the module by creating the device node and /proc/misc entry
-printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\necho "200 tun" >"$KT_ROOT/proc/misc"\nexit 0\n' >"$R/stubs/insmod"
+printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\necho "200 tun" >"$KT_ROOT/proc/misc"\necho "tun 20480 0 - Live 0xbf000000" >"$KT_ROOT/proc/modules"\nexit 0\n' >"$R/stubs/insmod"
 printf '#!/bin/sh\necho "mknod $*" >>"$STUB/calls"\n: >"$KT_ROOT/dev/net/tun.fake"\nexit 1\n' >"$R/stubs/mknod"
-chmod 755 "$R/stubs/insmod" "$R/stubs/mknod"
-check "a module for this exact kernel is loaded" 'ko_load && grep -q "insmod .*kmod/testkernel/tun.ko" "$STUB/calls"'
-: >"$STUB/calls"; rm -f "$R/proc/misc"
+printf '#!/bin/sh\necho "rmmod $*" >>"$STUB/calls"\nrm -f "$KT_ROOT/proc/misc" "$KT_ROOT/proc/modules"\nexit 0\n' >"$R/stubs/rmmod"
+chmod 755 "$R/stubs/insmod" "$R/stubs/mknod" "$R/stubs/rmmod"
+TR=$R/tmp/kindle-tailscale/tun_reason
+TL=$R/tmp/kindle-tailscale/tun_loaded
+check "a module for this exact kernel is loaded" 'ko_load && grep -q "insmod .*kmod/testkernel/tun.ko" "$STUB/calls" && [ "$(cat "$TR")" = ok ] && [ "$(cat "$TL")" = "package testkernel" ]'
+: >"$STUB/calls"; rm -f "$R/proc/misc" "$R/proc/modules"
 echo "Linux version 9.9.9-test #2 SMP" >"$R/proc/version"
-check "a module for another kernel build is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls"'
+check "a module for another kernel build that is no kernel module is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls" && [ "$(cat "$TR")" = no_match ]'
 echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
 echo "0000" >"$PKG_DIR/kmod/testkernel/sha256"
 check "a module with a wrong checksum is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls"'
-TR=$R/tmp/kindle-tailscale/tun_reason
 check "a wrong checksum is the TUN reason checksum" '[ "$(cat "$TR")" = checksum ]'
 sha "$PKG_DIR/kmod/testkernel/tun.ko" >"$PKG_DIR/kmod/testkernel/sha256"
-echo "Linux version 9.9.9-test #2 SMP" >"$R/proc/version"
-ko_load
-check "no module for this kernel is the TUN reason no_match" '[ "$(cat "$TR")" = no_match ]'
-echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
-ko_load
-check "a loaded module is the TUN reason ok" '[ "$(cat "$TR")" = ok ]'
-rm -f "$R/proc/misc"
 printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\nexit 1\n' >"$R/stubs/insmod"
 ko_load
 check "a refused insmod is the TUN reason insmod_failed" '[ "$(cat "$TR")" = insmod_failed ]'
-# tun_ready: TUN that is there already
-tunr() { ( . "$PKG_DIR/lib.sh"; eval "$(sed -n '/^load_bundled_tun()/,/^}/p;/^tun_loaded()/,/^}/p;/^tun_ready()/,/^}/p' "$PKG_DIR/launch.sh")"; tun_ready ); cat "$TR"; }
+lib set_setting tun_module off
+: >"$STUB/calls"
+check "tun_module=off loads no module of the package" '! ko_load && ! grep -q insmod "$STUB/calls" && [ "$(cat "$TR")" = off ]'
+lib set_setting tun_module custom
+check "tun_module=custom without an own module is the TUN reason custom_missing" '! ko_load && ! grep -q insmod "$STUB/calls" && [ "$(cat "$TR")" = custom_missing ]'
+lib set_setting tun_module auto
+check "tun_module accepts only auto, custom and off" 'lib valid_setting tun_module custom && ! lib valid_setting tun_module on && ! lib valid_setting tun_module "auto;x" && [ "$(lib default_of tun_module)" = auto ]'
+
+# tun_ready: TUN of the system first, never a download or a module of the
+# package then.
+tunr() { lib tun_ready; cat "$TR"; }
+printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\necho "200 tun" >"$KT_ROOT/proc/misc"\necho "tun 20480 0 - Live 0xbf000000" >"$KT_ROOT/proc/modules"\nexit 0\n' >"$R/stubs/insmod"
+rm -f "$R/proc/misc" "$R/proc/modules" "$TL" "$TR"
 echo "200 tun" >"$R/proc/misc"
+: >"$STUB/calls"
+check "TUN in the kernel (/proc/misc, no module) is the TUN reason builtin" '[ "$(tunr)" = builtin ] && ! grep -q insmod "$STUB/calls"'
 echo "tun 20480 0 - Live 0xbf000000" >"$R/proc/modules"
-check "a tun module loaded before is the TUN reason ok" '[ "$(tunr)" = ok ]'
-rm -f "$R/proc/modules"
-check "TUN in the kernel is the TUN reason builtin" '[ "$(tunr)" = builtin ]'
+check "a tun module that someone else loaded is the TUN reason system_module" '[ "$(tunr)" = system_module ] && ! grep -q insmod "$STUB/calls"'
+echo ok >"$TR"
+check "a module that kindle-tailscale 0.8 loaded (reason ok, no marker) stays ok" '[ "$(tunr)" = ok ] && [ -s "$TL" ]'
+lib set_setting tun_module off
+check "with tun_module=off a module of the package is removed again (rmmod)" '[ "$(tunr)" = off ] && grep -q "^rmmod tun" "$STUB/calls" && [ ! -e "$TL" ]'
+lib set_setting tun_module auto
+rm -f "$R/proc/misc" "$R/proc/modules" "$TR"
+printf 'CONFIG_MODULES=y\nCONFIG_TUN=y\n' | gzip >"$R/proc/config.gz"
+: >"$STUB/calls"
+check "CONFIG_TUN=y in /proc/config.gz is the TUN reason builtin" '[ "$(tunr)" = builtin ] && ! grep -q insmod "$STUB/calls"'
+rm -f "$R/proc/config.gz"
+mkdir -p "$R/lib/modules/4.1.15-lab126/kernel/drivers/net"
+echo "system module" >"$R/lib/modules/4.1.15-lab126/kernel/drivers/net/tun.ko"
+printf '#!/bin/sh\necho "modprobe $*" >>"$STUB/calls"\necho "200 tun" >"$KT_ROOT/proc/misc"\necho "tun 20480 0 - Live 0xbf000000" >"$KT_ROOT/proc/modules"\nexit 0\n' >"$R/stubs/modprobe"
+chmod 755 "$R/stubs/modprobe"
+check "a tun.ko of the system in /lib/modules is loaded with modprobe: system_module" '[ "$(tunr)" = system_module ] && grep -q "^modprobe tun" "$STUB/calls" && ! grep -q insmod "$STUB/calls"'
+rm -f "$R/proc/misc" "$R/proc/modules"
+check "system_tun names the module of the system" '[ "$(lib system_tun)" = module ]'
+mkdir -p "$R/mnt/us/kindle-tailscale"
+printf 'kmod_url=file:///nonexistent\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "kmod-fetch downloads nothing when the system has TUN" 'grep -q "has TUN itself" "$R/out" && [ ! -e "$R/var/local/kindle-tailscale/kmod" ]'
+rm -rf "$R/lib/modules/4.1.15-lab126/kernel/drivers/net/tun.ko"
+printf 'kmod_url=file:///nonexistent\ntun_module=off\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "kmod-fetch downloads nothing with tun_module=off" 'grep -q "Modules are turned off" "$R/out"'
+: >"$R/mnt/us/kindle-tailscale/settings.txt"
 rm -f "$R/proc/misc" "$TR"
 check "without an attempt the TUN reason is not_tried" '[ "$(lib tun_reason)" = not_tried ]'
+
+# Module checks on the real PW4 module: ELF, vermagic, the CRCs of
+# __versions (busybox od and awk on the Kindle; here the host's), and the
+# match by vermagic and CRCs with the "modules of the system".
+PW4KO=$REPO/package/kmod/4.1.15-lab126_a45d9def/tun.ko
+PW4MAGIC="4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8"
+check "ko_is_elf accepts the PW4 tun.ko and refuses a text file" 'lib ko_is_elf "$PW4KO" && ! lib ko_is_elf "$PKG_DIR/kmod/testkernel/tun.ko"'
+check "ko_vermagic reads the vermagic of the PW4 tun.ko" '[ "$(lib ko_vermagic "$PW4KO")" = "$PW4MAGIC" ]'
+check "ko_versions reads 110 imports with module_layout 0xd6000be0 and printk 0x27e1a049" '[ "$(lib ko_versions "$PW4KO" | wc -l | tr -d " ")" = 110 ] && lib ko_versions "$PW4KO" | grep -qx "module_layout 0xd6000be0" && lib ko_versions "$PW4KO" | grep -qx "printk 0x27e1a049"'
+if command -v python3 >/dev/null 2>&1; then
+    check "ko_versions gives the same list as a Python ELF reader" '[ "$(lib ko_versions "$PW4KO")" = "$(python3 -I "$HERE/ko-variant.py" "$PW4KO" /dev/null versions)" ]'
+    KV=$TMP_BASE/kovar
+    mkdir -p "$KV"
+    python3 -I "$HERE/ko-variant.py" "$PW4KO" "$KV/crc.ko" crc register_netdevice
+    python3 -I "$HERE/ko-variant.py" "$PW4KO" "$KV/layout.ko" crc module_layout
+    python3 -I "$HERE/ko-variant.py" "$PW4KO" "$KV/magic.ko" vermagic "4.1.15-lab126 SMP preempt mod_unload ARMv7 p2v8"
+    # The "system" has two modules that import module_layout and printk with
+    # the CRCs of the PW4 kernel (copies of tun.ko under other names).
+    SYSMOD=$R/lib/modules/4.1.15-lab126/kernel/drivers
+    mkdir -p "$SYSMOD"
+    cp "$PW4KO" "$SYSMOD/evbug.ko"
+    cp "$PW4KO" "$SYSMOD/dmatest.ko"
+    echo "Linux version 4.1.15-lab126 (builder@example) #1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026" >"$R/proc/version"
+    check "kernel_modinfo reads vermagic and CRCs from the modules of the system" 'lib kernel_modinfo && [ "$(cat "$R/tmp/kindle-tailscale/kernel.vermagic")" = "$PW4MAGIC" ] && grep -qx "module_layout 0xd6000be0" "$R/tmp/kindle-tailscale/kernel.crcs"'
+    check "kernel_modinfo keeps a copy for this /proc/version in /var/local" 'cmp -s "$R/tmp/kindle-tailscale/kernel.crcs" "$R/var/local/kindle-tailscale/kmod/kernel/crcs" && cmp -s "$R/proc/version" "$R/var/local/kindle-tailscale/kmod/kernel/proc_version"'
+    check "ko_fits: the PW4 module fits a kernel with the same vermagic and CRCs" '[ "$(lib ko_fits "$PW4KO")" = ok ]'
+    check "ko_fits: one other CRC is crc" '[ "$(lib ko_fits "$KV/crc.ko")" = crc ] && [ "$(lib ko_fits "$KV/layout.ko")" = crc ]'
+    check "ko_fits: another vermagic is vermagic" '[ "$(lib ko_fits "$KV/magic.ko")" = vermagic ]'
+    check "ko_fits: a text file is notelf" '[ "$(lib ko_fits "$PKG_DIR/kmod/testkernel/tun.ko")" = notelf ]'
+    # The bundled module on another build of the same kernel (PW4 5.18.1.1.1:
+    # only the build time in /proc/version differs): no download, it loads.
+    rm -rf "$PKG_DIR/kmod/testkernel" "$R/var/local/kindle-tailscale/kmod/kernel"
+    cp -R "$REPO/package/kmod/4.1.15-lab126_a45d9def" "$PKG_DIR/kmod/"
+    rm -f "$R/tmp/kindle-tailscale/kernel."* "$R/proc/misc" "$R/proc/modules" "$TL"
+    : >"$STUB/calls"
+    check "the PW4 module loads on 5.18.1.1.1 by vermagic and CRCs: TUN reason compatible" '[ "$(tunr)" = compatible ] && grep -q "insmod .*kmod/4.1.15-lab126_a45d9def/tun.ko" "$STUB/calls" && ! grep -q curl "$STUB/calls"'
+    rm -f "$R/proc/misc" "$R/proc/modules" "$TL"
+    cp "$KV/crc.ko" "$PKG_DIR/kmod/4.1.15-lab126_a45d9def/tun.ko"
+    sha "$KV/crc.ko" >"$PKG_DIR/kmod/4.1.15-lab126_a45d9def/sha256"
+    : >"$STUB/calls"
+    check "a module with one other CRC is not loaded: no_match" '[ "$(tunr)" = no_match ] && ! grep -q insmod "$STUB/calls"'
+    cp "$PW4KO" "$PKG_DIR/kmod/4.1.15-lab126_a45d9def/tun.ko"
+    cp "$REPO/package/kmod/4.1.15-lab126_a45d9def/sha256" "$PKG_DIR/kmod/4.1.15-lab126_a45d9def/sha256"
+    # The own module (Settings > Advanced): checked, copied, then the only one.
+    CU=$R/var/local/kindle-tailscale/kmod/custom
+    check "kmod_custom_store refuses a file that is not a kernel module" '[ "$(lib kmod_custom_store "$R/proc/version" /mnt/us/x.ko)" = notelf ] && [ ! -e "$CU" ]'
+    check "kmod_custom_store refuses a module with another vermagic" '[ "$(lib kmod_custom_store "$KV/magic.ko" /mnt/us/magic.ko)" = vermagic ] && [ ! -e "$CU" ]'
+    check "kmod_custom_store refuses a module with other CRCs" '[ "$(lib kmod_custom_store "$KV/crc.ko" /mnt/us/crc.ko)" = crc ] && [ ! -e "$CU" ]'
+    check "kmod_custom_store takes a module that fits and sets tun_module=custom" '[ "$(lib kmod_custom_store "$PW4KO" /mnt/us/my/tun.ko)" = ok ] && cmp -s "$CU/tun.ko" "$PW4KO" && [ "$(cat "$CU/sha256")" = "$(sha "$PW4KO")" ] && cmp -s "$CU/proc_version" "$R/proc/version" && [ "$(cat "$CU/source")" = /mnt/us/my/tun.ko ] && [ "$(cat "$CU/vermagic")" = "$PW4MAGIC" ] && [ "$(lib get tun_module)" = custom ]'
+    : >"$STUB/calls"
+    rm -f "$R/proc/misc" "$R/proc/modules" "$TL"
+    check "with tun_module=custom only the own module is loaded: TUN reason custom" '[ "$(tunr)" = custom ] && grep -q "insmod .*/var/local/kindle-tailscale/kmod/custom/tun.ko" "$STUB/calls" && [ "$(grep -c insmod "$STUB/calls")" = 1 ] && [ "$(cat "$TL")" = custom ]'
+    lib set_setting tun_module auto
+    : >"$STUB/calls"
+    check "back to auto: the own module is removed and the package module loads" '[ "$(tunr)" = compatible ] && grep -q "^rmmod tun" "$STUB/calls" && grep -q "insmod .*kmod/4.1.15-lab126_a45d9def/tun.ko" "$STUB/calls"'
+    rm -rf "$CU" "$SYSMOD" "$R/var/local/kindle-tailscale/kmod/kernel" "$R/tmp/kindle-tailscale/kernel."* "$PKG_DIR/kmod/4.1.15-lab126_a45d9def" "$R/proc/misc" "$R/proc/modules" "$TL"
+fi
+rm -rf "$R/lib/modules"
 
 # Module index: a release folder with kmod-index.json and tun-<name>.ko,
 # reached with kmod_url=file://... The index comes from
@@ -488,7 +612,7 @@ sed "s/tun-$KNAME.ko/..\/..\/x.ko/" "$R/rel/kmod-index.json" >"$R/rel/bad.json"
 mv "$R/rel/kmod-index.json" "$R/rel/good.json"; mv "$R/rel/bad.json" "$R/rel/kmod-index.json"
 sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
 check "an asset name with a path is refused" 'grep -q "unknown format" "$R/out" && [ ! -e "$DL" ]'
-sed 's/"format": 1/"format": 2/' "$R/rel/good.json" >"$R/rel/kmod-index.json"
+sed 's/"format": [12]/"format": 3/' "$R/rel/good.json" >"$R/rel/kmod-index.json"
 sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
 check "an index of another format is refused" 'grep -q "unknown format" "$R/out" && [ ! -e "$DL" ]'
 mv "$R/rel/good.json" "$R/rel/kmod-index.json"
@@ -512,7 +636,22 @@ if command -v bash >/dev/null 2>&1; then
     rm -rf "$DL"
     sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
     check "the app reads the index of make-index.sh on package/kmod and stores the PW4 module" 'cmp -s "$DL/4.1.15-lab126_a45d9def/tun.ko" "$PW4/tun.ko" && [ "$(cat "$DL/4.1.15-lab126_a45d9def/sha256")" = "$(cat "$PW4/sha256")" ] && cmp -s "$DL/4.1.15-lab126_a45d9def/proc_version" "$PW4/proc_version" && grep -q "stored" "$R/out"'
+    # Format 2: PW4 5.18.1.1.1 has another /proc/version (only the build
+    # time differs). The index has no module for it, but the one of 5.18.1
+    # fits by vermagic and CRCs: kmod-fetch takes that one.
+    check "make-index.sh writes format 2 with vermagic and imports" 'grep -q "\"format\": 2" "$R/relpkg/kmod-index.json" && grep -q "\"vermagic\": \"4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8\"" "$R/relpkg/kmod-index.json" && grep -q "\"imports\": \"module_layout:d6000be0,register_netdevice:1736da79," "$R/relpkg/kmod-index.json"'
+    rm -rf "$DL" "$PKG_DIR/kmod/4.1.15-lab126_a45d9def"
+    mkdir -p "$R/lib/modules/4.1.15-lab126/kernel"
+    cp "$PW4/tun.ko" "$R/lib/modules/4.1.15-lab126/kernel/evbug.ko"
+    echo "Linux version 4.1.15-lab126 (builder@eink-builds) (gcc version 4.9.1 (GCC) ) #1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026" >"$R/proc/version"
+    rm -f "$R/tmp/kindle-tailscale/kernel."*
+    sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+    check "kmod-fetch takes a module of another build of the same kernel that fits (format 2)" 'cmp -s "$DL/4.1.15-lab126_a45d9def/tun.ko" "$PW4/tun.ko" && cmp -s "$DL/4.1.15-lab126_a45d9def/proc_version" "$R/proc/version" && grep -q "stored" "$R/out" && grep -q "vermagic and CRCs fit" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
     rm -rf "$DL"
+    sed "s/module_layout:d6000be0/module_layout:d6000be1/" "$R/relpkg/kmod-index.json" >"$R/relpkg/i2" && mv "$R/relpkg/i2" "$R/relpkg/kmod-index.json"
+    sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+    check "an index entry with another module_layout CRC is not taken" 'grep -q "No module for this firmware" "$R/out" && [ ! -e "$DL/4.1.15-lab126_a45d9def" ]'
+    rm -rf "$DL" "$R/lib/modules" "$R/tmp/kindle-tailscale/kernel."*
     : >"$R/mnt/us/kindle-tailscale/settings.txt"
     printf '%s\n' "$PV" >"$R/proc/version"
 fi
@@ -653,6 +792,46 @@ printf '#!/bin/sh\nexit 1\n' >"$R/stubs/pidof"; chmod 755 "$R/stubs/pidof"
 sleep 3
 check "the keeper ends when tailscaled stops" '! kill -0 "$KEEPER" 2>/dev/null'
 check "mode auto is the default" '[ "$(lib get mode)" = auto ]'
+
+# ---------------------------------------------------------------- TUN start and the library tile
+
+# "Tailscale Start" in the library: the launcher reads the output of
+# launch.sh start to the end. In TUN mode the DNS keeper keeps running, so
+# no process may hold the caller's output open (0.8.0 did: busybox ash
+# forked a shell for "sys setsid ... &" that waited for the keeper with a
+# copy of the output). /dev/net/tun is a link to /dev/null here (a
+# character device the test can create without root).
+setup tun_start
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+mkdir -p "$R/proc" "$R/dev/net" "$R/var/run"
+echo "200 tun" >"$R/proc/misc"
+ln -s /dev/null "$R/dev/net/tun"
+printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"
+printf 'mode=auto\ntun_dns=on\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+echo Running >"$STUB/state"
+BB=""
+for _b in "${BUSYBOX:-}" "$(command -v busybox 2>/dev/null)" /usr/lib/initcpio/busybox /bin/busybox; do
+    [ -n "$_b" ] && [ -x "$_b" ] && "$_b" sh -c 'exit 0' 2>/dev/null && { BB=$_b; break; }
+done
+# The pipe runs in the background: with the error it would never end (a
+# timeout kills only the first shell, not the one that holds the pipe).
+( KTS_NO_AUTO_UPDATE=1 KTS_DNS_INTERVAL=1 ${BB:+"$BB"} sh "$PKG_DIR/launch.sh" start 2>&1 | cat >"$R/out"; : >"$R/piped" ) &
+n=0
+while [ ! -e "$R/piped" ] && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
+check "TUN start: tailscaled in TUN mode and the DNS keeper runs" 'grep -qx tun "$R/tmp/kindle-tailscale/mode" && kill -0 "$(cat "$R/tmp/kindle-tailscale/dns.pid")" 2>/dev/null && [ "$(sed -n 1p "$R/var/run/resolv.conf")" = "nameserver 100.100.100.100" ]'
+check "TUN start through a pipe ends while the DNS keeper runs${BB:+ (busybox ash)}" '[ -e "$R/piped" ] && grep -q "Running" "$R/out" && kill -0 "$(cat "$R/tmp/kindle-tailscale/dns.pid")" 2>/dev/null'
+[ -n "$BB" ] || echo "info - no busybox found: the pipe test ran with $(readlink -f /bin/sh 2>/dev/null || echo sh)"
+check "no shell function is started in the background in the package scripts" '! grep -nE "^[[:space:]]*(\[.*\] && )?(sys|ts|msg|log|get) [^|]*&[[:space:]]*$" "$PKG_DIR/launch.sh" "$PKG_DIR/lib.sh" "$PKG_DIR/install.sh" "$PKG_DIR/app/api.sh"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+sleep 2
+check "stop ends the DNS keeper" '[ ! -e "$R/tmp/kindle-tailscale/dns.pid" ] && [ "$(cat "$R/var/run/resolv.conf")" = "nameserver 192.0.2.1" ]'
+# Kindle 8 (Linux 3.10) has no netfilter: TUN mode then sets no rules.
+mkdir -p "$R/proc/net" && : >"$R/proc/net/no_netfilter"
+: >"$STUB/calls"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "without netfilter TUN mode runs without iptables rules and says so in the log" 'grep -qx tun "$R/tmp/kindle-tailscale/mode" && ! grep -q "iptables -[ICD]" "$STUB/calls" && grep -q "no iptables; no rules needed" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+rm -f "$R/proc/net/no_netfilter"
 
 # ---------------------------------------------------------------- taildrop and device name
 
@@ -898,6 +1077,7 @@ req() {
       printf '\r\n'; } | sh "$PKG_DIR/appkit/server.sh"
 }
 code() { req "$@" | head -n 1 | cut -d" " -f2; }
+hx() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
 check "status with token answers 200" '[ "$(code "/api/status?t=$AK_TOKEN")" = 200 ]'
 req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
 check "status is JSON with the fields of the app" 'grep -q "^{\"ok\":true,\"package\":" "$R/status.json" && grep -q "\"quick_actions\":\"\"" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
@@ -944,6 +1124,21 @@ check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=
 check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
 check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$AK_TOKEN")" = 400 ]'
 check "status reports the TUN reason" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -Eq "\"tun_reason\":\"(ok|builtin|no_match|checksum|insmod_failed|not_tried)\""'
+check "status reports the tun module setting, the TUN of the system and the kernel" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep "\"tun_module\":\"auto\",\"tun_system\":\"none\",\"custom_ko\":\"\"" | grep -q "\"kernel\":\"4.1.15-lab126\",\"kernel_short\":\"4.1\""'
+check "set tun_module=off works, tun_module=x is refused" '[ "$(code "/api/set?k=tun_module&v=off&t=$AK_TOKEN")" = 200 ] && grep -qx "tun_module=off" "$R/mnt/us/kindle-tailscale/settings.txt" && [ "$(code "/api/set?k=tun_module&v=x&t=$AK_TOKEN")" = 400 ] && [ "$(code "/api/set?k=tun_module&v=auto&t=$AK_TOKEN")" = 200 ]'
+mkdir -p "$R/mnt/us/mods" "$R/proc"
+cp "$REPO/package/kmod/4.1.15-lab126_a45d9def/tun.ko" "$R/mnt/us/mods/tun.ko"
+echo "not a module" >"$R/mnt/us/mods/notes.ko"
+: >"$R/mnt/us/mods/readme.txt"
+cp "$REPO/package/kmod/4.1.15-lab126_a45d9def/proc_version" "$R/proc/version"
+check "kofiles lists the .ko files of a folder with vermagic and the check" 'req "/api/kofiles?p=$(hx /mnt/us/mods)&t=$AK_TOKEN" | tail -n 1 | grep "\"name\":\"notes.ko\",\"size\":13,\"vermagic\":\"\",\"fit\":\"notelf\"" | grep "\"name\":\"tun.ko\",\"size\":36044,\"vermagic\":\"4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8\",\"fit\":\"ok\"" | grep -qv readme'
+check "kofiles refuses a folder outside /mnt/us" '[ "$(code "/api/kofiles?p=$(hx /etc)&t=$AK_TOKEN")" = 400 ]'
+check "kouse refuses a file that is no kernel module" 'req "/api/kouse?p=$(hx /mnt/us/mods/notes.ko)&t=$AK_TOKEN" | tail -n 1 | grep -q "\"error\":\"notelf\"" && [ ! -e "$R/var/local/kindle-tailscale/kmod/custom" ]'
+check "kouse refuses a path outside /mnt/us and other names" '[ "$(code "/api/kouse?p=$(hx /etc/tun.ko)&t=$AK_TOKEN")" = 400 ] && [ "$(code "/api/kouse?p=$(hx /mnt/us/mods/readme.txt)&t=$AK_TOKEN")" = 400 ] && [ "$(code "/api/kouse?p=$(hx /mnt/us/../etc/x.ko)&t=$AK_TOKEN")" = 400 ]'
+check "kouse stores a module that fits and the status names it" 'req "/api/kouse?p=$(hx /mnt/us/mods/tun.ko)&t=$AK_TOKEN" | tail -n 1 | grep "\"tun_module\":\"custom\"" | grep "\"custom_ko\":\"tun.ko\"" | grep -q "\"custom_same_kernel\":true" && cmp -s "$R/var/local/kindle-tailscale/kmod/custom/tun.ko" "$R/mnt/us/mods/tun.ko"'
+check "mkdir and rename of the folder picker are routed (kit 2)" '[ "$(code "/api/mkdir?p=$(hx /mnt/us/mods)&n=$(hx Neu)&t=$AK_TOKEN")" = 200 ] && [ -d "$R/mnt/us/mods/Neu" ] && [ "$(code "/api/rename?p=$(hx /mnt/us/mods/Neu)&n=$(hx Alt)&t=$AK_TOKEN")" = 200 ] && [ -d "$R/mnt/us/mods/Alt" ]'
+rm -rf "$R/var/local/kindle-tailscale/kmod/custom" "$R/proc/version"
+lib set_setting tun_module auto
 check "report runs as a job" '[ "$(code "/api/report?t=$AK_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = report ]'
 n=0
 while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
@@ -958,7 +1153,6 @@ for bad in kernel TUN ""; do
     check "set mode='$bad' is refused" '[ "$(code "/api/set?k=mode&v='"$bad"'&t=$AK_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
 done
 check "a mode value with shell characters is refused" '[ "$(code "/api/set?k=mode&v=userspace;reboot&t=$AK_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
-hx() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
 check "status reports the Taildrop folder" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"taildrop_dir\":\"/mnt/us/taildrop\",\"taildrop_note\":\"show\""'
 check "set taildrop_dir with a hex path" '[ "$(code "/api/set?k=taildrop_dir&v=$(hx /mnt/us/documents/Taildrop/)&t=$AK_TOKEN")" = 200 ] && grep -qx "taildrop_dir=/mnt/us/documents/Taildrop" "$R/mnt/us/kindle-tailscale/settings.txt" && grep -qx "taildrop_note=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
 for bad in /etc "/mnt/us/../etc" "/mnt/us/my books" "/mnt/us/a|b"; do
@@ -969,7 +1163,7 @@ check "set taildrop_dir without hex is refused" '[ "$(code "/api/set?k=taildrop_
 check "set taildrop_dir to a file is refused" 'req "/api/set?k=taildrop_dir&v=$(hx /mnt/us/afile)&t=$AK_TOKEN" | tail -n 1 | grep -q "\"error\":\"notdir\""'
 check "set taildrop_note done" '[ "$(code "/api/set?k=taildrop_note&v=done&t=$AK_TOKEN")" = 200 ] && [ "$(code "/api/set?k=taildrop_note&v=x&t=$AK_TOKEN")" = 400 ]'
 mkdir -p "$R/mnt/us/documents/Books" "$R/mnt/us/.hidden"
-check "dirs lists the folders for the folder picker" 'req "/api/dirs?p=$(hx /mnt/us)&t=$AK_TOKEN" | tail -n 1 | grep "\"path\":\"/mnt/us\",\"parent\":null,\"dirs\":\[\"documents\"," | grep -v hidden | grep -qv afile'
+check "dirs lists the folders for the folder picker" 'req "/api/dirs?p=$(hx /mnt/us)&t=$AK_TOKEN" | tail -n 1 | grep "\"path\":\"/mnt/us\",\"parent\":null,\"fixed\":true,\"dirs\":\[\"documents\"," | grep -v hidden | grep -qv afile'
 check "dirs refuses a path outside /mnt/us" '[ "$(code "/api/dirs?p=$(hx /etc)&t=$AK_TOKEN")" = 400 ]'
 echo Running >"$STUB/state"
 touch "$STUB/taildrop_slow" "$STUB/daemon"
@@ -1055,11 +1249,45 @@ t = Image.open(sys.argv[1]); a = Image.open(sys.argv[2])
 assert t.size == (477, 729) and a.size == (240, 240) and t.mode == \"L\" and a.mode == \"L\"
 " "$TMP_BASE/tile.png" "$REPO/package/app/waf/icons/app.png"'
     if command -v rsvg-convert >/dev/null 2>&1 && fc-match -f "%{file}" "DejaVu Serif:bold" 2>/dev/null | grep -q DejaVuSerif-Bold; then
-        cp "$REPO/package/scriptlets/kts-app.sh" "$TMP_BASE/kts-app.sh"
-        python3 -I "$REPO/tools/make-icon.py" --symbol "$REPO/tools/icons/tailscale.svg" --name Tailscale \
-            --scriptlet "$TMP_BASE/kts-app.sh" --square "$TMP_BASE/app.png" >/dev/null 2>&1
-        check "tile and app icon are made from tools/icons/tailscale.svg" 'cmp -s "$TMP_BASE/kts-app.sh" "$REPO/package/scriptlets/kts-app.sh" && cmp -s "$TMP_BASE/app.png" "$REPO/package/app/waf/icons/app.png"'
+        sh "$REPO/tools/icons.sh" "$TMP_BASE/icons" >/dev/null 2>&1
+        check "tile and app icon are made from tools/icons/tailscale.svg" 'cmp -s "$TMP_BASE/icons/kts-app.sh" "$REPO/package/scriptlets/kts-app.sh" && cmp -s "$TMP_BASE/icons/app.png" "$REPO/package/app/waf/icons/app.png"'
+        check "every quick action tile is made by tools/icons.sh from its symbol with the app badge" 'for _q in start stop status taildrop update autostart-on autostart-off; do cmp -s "$TMP_BASE/icons/kts-$_q.sh" "$REPO/package/scriptlets/kts-$_q.sh" || exit 1; done'
     fi
+    check "every quick action tile is a 477 x 729 PNG with its own symbol" 'for _q in start stop status taildrop update autostart-on autostart-off; do
+        sed -n "s/^# Icon: data:image\/png;base64,//p" "$REPO/package/scriptlets/kts-$_q.sh" | base64 -d >"$TMP_BASE/q-$_q.png" || exit 1
+        [ -f "$REPO/tools/icons/qa-$_q.svg" ] || exit 1
+    done; python3 -I -c "
+import sys
+from PIL import Image
+ims = [Image.open(f) for f in sys.argv[1:]]
+assert all(i.size == (477, 729) and i.mode == \"L\" for i in ims)
+assert len(set(i.tobytes() for i in ims)) == len(ims)
+" "$TMP_BASE"/q-*.png'
+    check "the quick action tiles keep the places of the library marks white" 'python3 -I -c "
+import sys
+from PIL import Image
+for f in sys.argv[1:]:
+    im = Image.open(f)
+    # check mark x 19-105 y 624-710, menu dots x 425-456 y 629-711: white
+    for box in ((19, 624, 105, 710), (425, 629, 456, 711)):
+        assert im.crop(box).getextrema()[0] >= 240, (f, box)
+    # the badge at x 329-459, y 480-610 is drawn
+    assert im.crop((329, 480, 459, 610)).getextrema()[0] < 64, f
+" "$TMP_BASE"/q-*.png'
+fi
+# The package archive: member names without "./" (KPM 0.2.2 of jb.sh 2.2.1
+# refuses "./manifest.json"), owner 0/0, the same bytes on a second build.
+if command -v python3 >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU; then
+    B=$TMP_BASE/build
+    DIST=$B/1 sh "$REPO/tools/build.sh" >/dev/null 2>&1
+    DIST=$B/2 sh "$REPO/tools/build.sh" >/dev/null 2>&1
+    KP=$(find "$B/1" -maxdepth 1 -name "kindle-tailscale_*.kpkg" | head -n 1)
+    check "tools/build.sh builds a package and a repository" '[ -s "$KP" ] && [ -s "$B/1/repo/manifest.v2.json" ] && [ -s "$B/1/kts-install.sh" ]'
+    check "no archive member starts with ./ or /" '[ -n "$(tar -tzf "$KP")" ] && ! tar -tzf "$KP" | grep -q "^\.\{0,1\}/"'
+    check "manifest.json and the hooks are members without a folder in front" 'tar -tzf "$KP" | grep -qx manifest.json && tar -tzf "$KP" | grep -qx install.sh && tar -tzf "$KP" | grep -qx launch.sh && tar -tzf "$KP" | grep -qx kmod/4.1.15-lab126_a45d9def/tun.ko'
+    check "every member has owner 0/0" '! tar -tvzf "$KP" | awk "{print \$2}" | grep -qv "^0/0$"'
+    check "two builds give the same archive" 'cmp -s "$KP" "$B/2/${KP##*/}"'
+    check "the package version is the one of manifest.json" 'v=$(python3 -I -c "import json,sys; print(\".\".join(map(str, json.load(open(sys.argv[1]))[\"version\"])))" "$REPO/package/manifest.json"); [ "${KP##*/}" = "kindle-tailscale_$v.kpkg" ]'
 fi
 check "the GPL text ships next to tun.ko" 'grep -q "GNU GENERAL PUBLIC LICENSE" "$REPO/package/kmod/LICENSE-GPL-2.0" && grep -q "Version 2, June 1991" "$REPO/package/kmod/LICENSE-GPL-2.0"'
 check "the build adds the legal files to the package" '[ -f "$REPO/LICENSE" ] && [ -f "$REPO/NOTICE.md" ] && [ -f "$REPO/THIRD_PARTY.md" ] && grep -qF "cp \"\$REPO/LICENSE\" \"\$REPO/NOTICE.md\" \"\$REPO/THIRD_PARTY.md\" \"\$STAGE/\"" "$REPO/tools/build.sh"'

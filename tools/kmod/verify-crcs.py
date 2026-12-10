@@ -12,6 +12,11 @@
 
   verify-crcs.py vermagic MODULE
       print the vermagic string of MODULE
+
+  verify-crcs.py imports MODULE
+      print the symbols MODULE imports with their CRCs, as the field
+      "imports" of the module index: name:crc,name:crc,... in the order of
+      __versions (crc: 8 lowercase hex digits)
 """
 import collections, glob, os, struct, subprocess, sys
 
@@ -66,6 +71,9 @@ def main():
         return 0
     if sys.argv[1] == "vermagic":
         print(vermagic(sys.argv[2]))
+        return 0
+    if sys.argv[1] == "imports":
+        print(",".join("%s:%08x" % (n, c) for n, c in versions(sys.argv[2]).items()))
         return 0
     module, report, build = sys.argv[2:5]
     refs = glob.glob(os.path.join(report, "modules", "**", "*.ko"), recursive=True)

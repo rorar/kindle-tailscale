@@ -12,7 +12,12 @@
 #
 # The output is deterministic: no time stamps, modules sorted by
 # proc_version_sha256. The format is described in docs/en/development.md,
-# "Module index".
+# "Module index". Format 2 adds to each module of format 1 its "vermagic"
+# and "imports" (the symbols tun.ko imports with their CRCs), so that a
+# Kindle with another build of the same kernel finds a module that fits.
+# Readers of format 2 also read format 1. Needs python3 for the ELF part
+# (tools/kmod/verify-crcs.py); a tun.ko that is no ELF file (the test
+# fixtures) gets empty values.
 
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -57,11 +62,20 @@ for d in "$DIR"/*/; do
     [ ! -f "$d/firmware" ] || firmware=$(head -n 1 "$d/firmware")
     [[ $firmware =~ ^[A-Za-z0-9._+\ -]*$ ]] || die "$name: firmware has special characters"
 
+    vermagic=
+    imports=
+    if [ "$(head -c 4 "$d/tun.ko")" = $'\x7fELF' ]; then
+        vermagic=$(python3 -I "$HERE/verify-crcs.py" vermagic "$d/tun.ko") || die "$name: cannot read vermagic"
+        imports=$(python3 -I "$HERE/verify-crcs.py" imports "$d/tun.ko") || die "$name: cannot read __versions"
+    fi
+    [[ $vermagic =~ ^[A-Za-z0-9._+\ -]*$ ]] || die "$name: vermagic has special characters"
+    [[ $imports =~ ^[A-Za-z0-9_.:,]*$ ]] || die "$name: imports have special characters"
+
     asset=tun-$name.ko
     url=
     [ -z "$BASE_URL" ] || url=$(printf ',\n      "url": "%s/%s"' "$BASE_URL" "$asset")
-    entries+=("$(printf '%s\t    {\n      "proc_version_sha256": "%s",\n      "uname_r": "%s",\n      "firmware": "%s",\n      "asset": "%s",\n      "sha256": "%s",\n      "size": %s%s\n    }' \
-        "$pv_sha" "$pv_sha" "$uname_r" "$firmware" "$asset" "$ko_sha" "$size" "$url")")
+    entries+=("$(printf '%s\t    {\n      "proc_version_sha256": "%s",\n      "uname_r": "%s",\n      "firmware": "%s",\n      "vermagic": "%s",\n      "imports": "%s",\n      "asset": "%s",\n      "sha256": "%s",\n      "size": %s%s\n    }' \
+        "$pv_sha" "$pv_sha" "$uname_r" "$firmware" "$vermagic" "$imports" "$asset" "$ko_sha" "$size" "$url")")
     [ -z "$OUTDIR" ] || cp "$d/tun.ko" "$OUTDIR/$asset"
 done
 
@@ -69,7 +83,7 @@ dups=$(printf '%s\n' "${entries[@]}" | awk -F '\t' 'NF > 1 { print $1 }' | LC_AL
 [ -z "$dups" ] || die "two modules for the same /proc/version: $dups"
 
 index() {
-    printf '{\n  "format": 1,\n  "modules": ['
+    printf '{\n  "format": 2,\n  "modules": ['
     local first=1
     while IFS= read -r -d '' e; do
         [ $first -eq 1 ] && printf '\n' || printf ',\n'

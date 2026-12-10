@@ -21,25 +21,25 @@
 
     function pencil() { return '<img class="eicon" src="icons/edit.svg" alt="">'; }
 
+    function settingsIcon() { return '<img class="picon" src="icons/settings.svg" alt="">'; }
+
     function chrome() { AK.chrome(t("title")); }
 
-    function closeOverlay() { AK.closeDialog(); }
-
     // subDialog(fn) opens a dialog on top of another one (the assistant, the
-    // folder dialog). The kit has one dialog at a time: when the sub-dialog
-    // closes, fn draws the first one again.
-    function subDialog(fn) {
-        back = fn;
-        AK.schedule("back", watchBack, 300);
-    }
+    // folder dialog, the settings). The kit has one dialog at a time: when
+    // the sub-dialog closes (its own buttons call closeOverlay, the kit's
+    // dialogs call goBack from onPick, onSave and onCancel), fn draws the
+    // first one again.
+    function subDialog(fn) { back = fn; }
 
-    function watchBack() {
-        if (!back) { return; }
-        if (AK.dialogOpen()) { AK.schedule("back", watchBack, 300); return; }
+    // goBack() draws the dialog a sub-dialog returns to, if there is one.
+    function goBack() {
         var fn = back;
         back = null;
-        fn();
+        if (fn) { fn(); }
     }
+
+    function closeOverlay() { AK.closeDialog(); goBack(); }
 
     function qrInto(box, url, px) {
         if (box.getAttribute("data-url") === url) { return; }
@@ -72,8 +72,9 @@
         setText("state-text", t(s.state || "unknown"));
         AK.setIcon($("dot"), stateIcon(s));
 
-        var lines = [];
-        if (!s.kernel_ok) { lines.push(t("oldKernel")); }
+        var lines = [], usable = kernelUsable(s);
+        if (s.kernel_level === "old" && usable) { lines.push(t("oldKernelAllowed", s.kernel_short || "?")); }
+        else if (!s.kernel_ok && s.kernel_level !== "old") { lines.push(t("oldKernel", s.kernel_short || s.kernel || "?")); }
         else if (!s.binaries) { lines.push(t("noBinaries")); }
         if (s.ip) { lines.push(t("address") + ": " + s.ip); }
         lines.push(t("device") + ": " + s.hostname);
@@ -104,7 +105,7 @@
             setActive("main", false);
         } else {
             setText("main", isConnectedOrTrying(s) ? t("disconnect") : t("connect"));
-            setActive("main", s.kernel_ok && s.binaries);
+            setActive("main", usable && s.binaries);
         }
 
         // While a job runs: its name and last lines. Afterwards: only results
@@ -129,23 +130,33 @@
         AK.setHtml("b-tddir", esc(t("change")) + pencil());
 
         // Installs before 0.8.0 receive into documents/. Once, the app offers
-        // the folder of new installs.
+        // to choose another folder (the folder dialog of "Change", with the
+        // folder of new installs filled in).
         var tdNote = s.taildrop_dir === TAILDROP_OLD_DIR && s.taildrop_note === "show" && s.onboarding === "done";
         setText("tdnote-text", tdNote ? t("tdNote", TAILDROP_NEW_DIR) : "");
-        setText("b-tdnote-use", t("tdNoteUse"));
+        AK.setHtml("b-tdnote-use", esc(t("tdNoteUse")) + pencil());
         show("tdnote", tdNote);
 
         // TUN: no module for this kernel build, or it did not load. Proxy
         // mode works; the note offers the module index and a device report.
+        // An own module (Settings > Advanced) that is missing or did not load
+        // points to the settings instead.
         var tunBad = s.mode_setting !== "userspace" &&
-            (s.tun_reason === "no_match" || s.tun_reason === "checksum" || s.tun_reason === "insmod_failed");
+            (s.tun_reason === "no_match" || s.tun_reason === "checksum" || s.tun_reason === "insmod_failed" ||
+             s.tun_reason === "custom_missing");
+        var tunOwn = s.tun_module === "custom";
         show("tunnote", tunBad);
         if (tunBad) {
-            setText("tunnote-text", s.tun_reason === "no_match" ? t("tunNote") : t("tunNoteBad", s.tun_reason));
-            setText("tunnote-help", (s.tun_reason === "no_match" ? t("tunFetchHelp") + " " : "") + t("tunReportHelp"));
+            setText("tunnote-text", s.tun_reason === "no_match" ? t("tunNote") :
+                    (s.tun_reason === "custom_missing" ? t("tr.custom_missing") : t("tunNoteBad", s.tun_reason)));
+            setText("tunnote-help", tunOwn ? t("tunOwnHelp") :
+                    (s.tun_reason === "no_match" ? t("tunFetchHelp") + " " : "") + t("tunReportHelp"));
             setText("b-tun-fetch", t("tunFetch"));
             setText("b-tun-report", t("tunReport"));
-            show("b-tun-fetch", s.tun_reason === "no_match");
+            AK.setHtml("b-tun-settings", settingsIcon() + '<span class="lname">' + esc(t("settings")) + "</span>");
+            show("b-tun-fetch", s.tun_reason === "no_match" && !tunOwn);
+            show("b-tun-report", !tunOwn);
+            show("b-tun-settings", tunOwn);
             setActive("b-tun-fetch", !s.job_running);
             setActive("b-tun-report", !s.job_running);
         }
@@ -173,7 +184,16 @@
         setText("s-update", (s.ts_version || t("missing")) +
             (s.auto_update === "weekly" ? " · " + t("autoUpdateOn") : " · " + t("autoUpdateOff")));
         setText("b-update", t("versions"));
-        setActive("b-update", !s.job_running && s.kernel_ok);
+        setActive("b-update", !s.job_running && (usable || s.kernel_level === "old"));
+
+        // Linux 3.0 and 3.1: experimental. Tailscale starts only after the
+        // user allowed it once (two steps, like sign out).
+        var oldAsk = s.kernel_level === "old" && !usable;
+        show("oknote", oldAsk);
+        if (oldAsk) {
+            setText("oknote-text", t("oldKernelNote", s.kernel_short || "3.0"));
+            setText("b-oknote", t("oldKernelAllow"));
+        }
 
         setText("l-ko", t("koreader"));
         var koSub = t("koreaderSub");
@@ -218,6 +238,9 @@
 
         setText("l-lang", t("lang"));
         AK.langButton("c-lang", s.lang, s.lang_setting, t("langAuto"), openLangDialog);
+
+        // The open settings show the TUN state of the last status.
+        if ($("set-tun-now")) { setText("set-tun-now", t("tunNow", t("tr." + (s.tun_reason || "not_tried")))); }
 
         setText("b-ob", t("ob.start"));
         setText("b-info", t("info"));
@@ -265,6 +288,134 @@
         });
     }
 
+    // ---------------------------------------------------------- settings
+    //
+    // The gear top right opens the settings. Section "Advanced": which tun
+    // module (tun.ko) the package may load for TUN mode, if the Kindle has
+    // no TUN of its own: the one of the package (auto), the user's own file
+    // (custom), or none (off). The own file is checked on the Kindle before
+    // it is taken: a kernel module whose vermagic and symbol CRCs fit this
+    // kernel.
+
+    var TUN_MODULES = ["auto", "custom", "off"];
+    var koFolder = "", koSeq = 0;
+
+    function tunModule() {
+        var m = status && status.tun_module;
+        return (m === "custom" || m === "off") ? m : "auto";
+    }
+
+    function openSettings() {
+        if (!status) { return; }
+        var s = status, cur = tunModule(), html, i, m, sub;
+        html = '<div class="dtitle">' + esc(t("settings")) + "</div>" +
+            '<div class="dsub">' + esc(t("advanced")) + "</div>" +
+            '<div class="dline"><b>' + esc(t("tunModule")) + "</b></div>" +
+            '<div class="dinfo">' + esc(t("tunModuleHelp")) + "</div>" +
+            '<div class="dline" id="set-tun-now">' + esc(t("tunNow", t("tr." + (s.tun_reason || "not_tried")))) + "</div>";
+        for (i = 0; i < TUN_MODULES.length; i++) {
+            m = TUN_MODULES[i];
+            sub = m === "custom" && s.custom_ko ? t("tm.custom.file", s.custom_ko) : t("tm." + m + ".sub");
+            html += AK.button("tm:" + m, '<span class="lname">' + esc(t("tm." + m)) + '</span><span class="lsub">' +
+                esc(sub) + "</span>", "two" + (m === cur ? " sel" : ""), "set-tm-" + m);
+        }
+        if (s.custom_ko) {
+            html += '<div class="dinfo">' + esc(t("customVermagic", s.custom_vermagic || "?")) +
+                (s.custom_same_kernel ? "" : " " + esc(t("customOther"))) + "</div>";
+        }
+        html += AK.button("pick", esc(t("customPick")) + pencil(), "", "set-ko-pick");
+        html += '<div class="dinfo">' + esc(t("settingsNext")) + "</div>";
+        html += AK.button("close", esc(t("close")), "cancel", "set-close");
+        AK.dialog(html, function (a) {
+            if (!a || a === "close") { closeOverlay(); return; }
+            if (a === "pick") { pickKoFolder(); return; }
+            if (a.indexOf("tm:") === 0) {
+                m = a.substring(3);
+                if (m === "custom" && !status.custom_ko) { pickKoFolder(); return; }
+                if (m === tunModule()) { return; }
+                setTunModule(m);
+            }
+        });
+    }
+
+    // setTunModule(m) stores the setting; like the network mode it takes
+    // effect when Tailscale connects again, so a running Tailscale does.
+    function setTunModule(m) {
+        var wasRunning = status && status.running && !status.job_running && status.mode_setting !== "userspace";
+        AK.api("set?k=tun_module&v=" + m, function (d) {
+            took(d);
+            if (d && d.ok && wasRunning) { run("start"); }
+            openSettings();
+        });
+    }
+
+    // pickKoFolder lets the user choose the folder with the tun.ko file
+    // (the kit's folder picker), then lists the .ko files in it.
+    function pickKoFolder() {
+        AK.folderPicker(koFolder || "/mnt/us", function (path) { koFolder = path; openKoFiles(path); },
+                        { title: t("customFolderTitle"), onCancel: openSettings });
+    }
+
+    function fitText(fit) { return t("fit." + (fit === "ok" || fit === "notelf" || fit === "vermagic" || fit === "crc" ? fit : "failed")); }
+
+    // openKoFiles(path) lists the .ko files of a folder with the result of
+    // the check. The first check on a Kindle reads the modules of the
+    // system and can take some seconds.
+    function openKoFiles(path) {
+        var mine = ++koSeq;
+        AK.dialog('<div class="dtitle">' + esc(t("customFilesTitle")) + '</div><div class="dline fpath">' + esc(path) +
+                  "</div><p>" + esc(t("customChecking")) + "</p>" + AK.button("back", esc(t("back")), "cancel", "ko-back"),
+                  function (a) { if (a === "back") { koSeq++; openSettings(); } });
+        AK.api("kofiles?p=" + AK.hex(path), function (d) {
+            if (mine !== koSeq || !AK.dialogOpen()) { return; }
+            var html = '<div class="dtitle">' + esc(t("customFilesTitle")) + '</div><div class="dline fpath">' + esc(path) + "</div>", i, f;
+            var files = (d && d.ok && d.files) || [];
+            if (!d || !d.ok) { html += '<div class="dline">' + esc(t("customError")) + "</div>"; }
+            else if (!files.length) { html += '<div class="dline">' + esc(t("customNone")) + "</div>"; }
+            for (i = 0; i < files.length; i++) {
+                f = files[i];
+                html += AK.button("ko:" + i, '<span class="lname">' + esc(f.name) + '</span><span class="lsub">' +
+                    esc(fitText(f.fit)) + "</span>", "two", "ko-file-" + i);
+            }
+            html += AK.buttonPair(AK.button("back", esc(t("back")), "cancel", "ko-back"),
+                                  AK.button("folder", esc(t("customOtherFolder")), "mid", "ko-folder"));
+            AK.dialog(html, function (a) {
+                if (a === "back") { openSettings(); return; }
+                if (a === "folder") { pickKoFolder(); return; }
+                if (a && a.indexOf("ko:") === 0) { openKoConfirm(path, files[parseInt(a.substring(3), 10)], d.kernel_vermagic || ""); }
+            });
+        });
+    }
+
+    // openKoConfirm shows what the file was built for and what this Kindle
+    // runs; only a file that fits can be taken.
+    function openKoConfirm(path, f, kernelMagic) {
+        if (!f) { return; }
+        var ok = f.fit === "ok";
+        var html = '<div class="dtitle">' + esc(f.name) + "</div>" +
+            '<div class="dline">' + esc(t("customVermagic", f.vermagic || "?")) + "</div>" +
+            '<div class="dline">' + esc(t("customKernel", kernelMagic || (status && status.kernel) || "?")) + "</div>" +
+            '<div class="dline"><b>' + esc(ok ? t("customFits") : t("customRefused", fitText(f.fit))) + "</b></div>" +
+            '<div class="dinfo">' + esc(t(ok ? "customUseHelp" : "customFitHelp")) + "</div>" +
+            '<div class="dline" id="ko-err"></div>';
+        html += ok ? AK.buttonPair(AK.button("back", esc(t("back")), "cancel", "ko-back"),
+                                   AK.button("use", esc(t("customUse")), "ok", "ko-use"))
+                   : AK.button("back", esc(t("back")), "cancel", "ko-back");
+        AK.dialog(html, function (a) {
+            if (a === "back") { openKoFiles(path); return; }
+            if (a !== "use" || !ok) { return; }
+            var wasRunning = status && status.running && !status.job_running && status.mode_setting !== "userspace";
+            AK.api("kouse?p=" + AK.hex(path + "/" + f.name), function (d) {
+                if (!d || !d.ok) { setText("ko-err", t("customRefused", fitText(d && d.error))); return; }
+                took(d);
+                note = t("customStoredNote", f.name);
+                noteUntil = new Date().getTime() + 120000;
+                if (wasRunning) { run("start"); }
+                openSettings();
+            });
+        });
+    }
+
     // ---------------------------------------------------------- info
 
     function openInfoDialog() {
@@ -287,7 +438,8 @@
         if (!status) { return; }
         AK.langDialog({ setting: status.lang_setting, systemLang: status.system_lang, title: t("langTitle"),
                         autoLabel: t("langAutoLong"), cancel: t("cancel"),
-                        onPick: function (code) { AK.api("set?k=lang&v=" + code, took); } });
+                        onPick: function (code) { AK.api("set?k=lang&v=" + code, took); goBack(); },
+                        onCancel: goBack });
     }
 
     // ---------------------------------------------------------- quick actions
@@ -311,7 +463,8 @@
             note = t("quickNote");
             noteUntil = new Date().getTime() + 120000;
             AK.api("quick?v=" + (pick.length ? pick.join(",") : "off"), took);
-        }, { title: t("quickTitle"), hint: t("quickSub"), save: t("save"), cancel: t("cancel") });
+            goBack();
+        }, { title: t("quickTitle"), hint: t("quickSub"), save: t("save"), cancel: t("cancel"), onCancel: goBack });
     }
 
     // ---------------------------------------------------------- status icon
@@ -332,6 +485,29 @@
         if (s.job_running || s.state === "Starting" || s.state === "NoState") { return "wait"; }
         if (s.state === "NeedsLogin" || s.state === "NeedsMachineAuth") { return "login"; }
         return "off";
+    }
+
+    // ---------------------------------------------------------- old kernel
+
+    // kernelUsable(s): Tailscale may start: Linux 3.2 or newer, or 3.0/3.1
+    // after the user allowed it (old_kernel=allow).
+    function kernelUsable(s) {
+        return s.kernel_usable !== undefined ? !!s.kernel_usable : !!s.kernel_ok;
+    }
+
+    // The confirm button is not where the first tap was (like sign out).
+    function openOldKernelDialog() {
+        if (!status) { return; }
+        var v = status.kernel_short || "3.0";
+        AK.dialog('<div class="dtitle">' + esc(t("oldKernelTitle", v)) + "</div>" +
+            '<div class="dhint">' + esc(t("oldKernelText1", v)) + "</div>" +
+            '<div class="dhint">' + esc(t("oldKernelText2")) + "</div>" +
+            AK.buttonPair(AK.button("cancel", esc(t("cancel")), "ok", "oldk-cancel"),
+                          AK.button("allow", esc(t("oldKernelConfirm")), "danger", "oldk-ok")),
+            function (a) {
+                closeOverlay();
+                if (a === "allow") { AK.api("set?k=old_kernel&v=allow", took); }
+            });
     }
 
     // ---------------------------------------------------------- sign out
@@ -401,10 +577,13 @@
                 var v = $("tddirin").value.replace(/^\s+|\s+$/g, "").replace(/\/+$/, "");
                 if (a === "cancel") { closeOverlay(); return; }
                 if (a === "pick") {
+                    // The kit's picker, with New folder and Rename. Choose and
+                    // Cancel come back to this dialog.
                     tddirValue = v;
-                    subDialog(function () { openTaildropDirDialog(tddirValue); });
-                    AK.folderPicker(validTaildropDir(v) ? v : "/mnt/us", function (path) { tddirValue = path; },
-                                    { title: t("tddirTitle") });
+                    var again = function () { openTaildropDirDialog(tddirValue); };
+                    AK.folderPicker(validTaildropDir(v) ? v : "/mnt/us",
+                                    function (path) { tddirValue = path; again(); },
+                                    { title: t("tddirTitle"), edit: true, onCancel: again });
                     return;
                 }
                 if (!validTaildropDir(v)) { setText("tddirerr", t("tddirBad")); return; }
@@ -507,10 +686,10 @@
             acts += obButton("pick-lang", esc(t("langTitle")));
             done = true;
         } else if (key === "check") {
-            html += obCheck(s.kernel_ok, t("ob.kernel"));
+            html += obCheck(kernelUsable(s), t("ob.kernel"));
             html += obCheck(s.binaries, t("ob.binaries"));
             html += obCheck(s.koreader !== "missing", t("ob.hasKoreader"));
-            done = s.kernel_ok;
+            done = kernelUsable(s);
         } else if (key === "programs") {
             html += '<div class="dline">' + (s.ts_version ? esc(t("installedVersion")) + ": <b>" + esc(s.ts_version) + "</b>" : esc(t("missing"))) + "</div>";
             if (!s.binaries) { acts += obButton("run:update", esc(t("update_btn")), "ok"); }
@@ -704,11 +883,16 @@
         if (!status || !status.key_expiry) { return; }
         AK.api("set?k=expiry_note&v=" + status.key_expiry.substring(0, 10), took);
     });
-    // The Taildrop note: keep documents/, or use the folder of new installs.
+    // The Taildrop note: keep documents/ (close), or choose a folder: the
+    // same dialog as "Change" at "Target folder", with the folder of new
+    // installs filled in. Saving a folder answers the note.
     AK.bindPress("b-tdnote-close", function () { AK.api("set?k=taildrop_note&v=done", took); });
-    AK.bindPress("b-tdnote-use", function () { saveTaildropDir(TAILDROP_NEW_DIR, function () {}); });
+    AK.bindPress("b-tdnote-use", function () { openTaildropDirDialog(TAILDROP_NEW_DIR); });
     AK.bindPress("b-tun-fetch", function () { run("kmod-fetch"); });
     AK.bindPress("b-tun-report", function () { run("report"); });
+    AK.bindPress("b-tun-settings", openSettings);
+    AK.bindPress("b-settings", openSettings);
+    AK.bindPress("b-oknote", openOldKernelDialog);
     AK.bindPress("b-update", openVersionsDialog);
     AK.bindPress("b-ob", startOnboarding);
     AK.bindPress("b-info", openInfoDialog);

@@ -1,3 +1,4 @@
 .check-docs.fail
 dist/
 tools/kmod/work/
+__pycache__/
