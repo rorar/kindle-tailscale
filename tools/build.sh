@@ -14,7 +14,7 @@
 set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-DIST=$REPO/dist
+DIST=${DIST:-$REPO/dist}
 PKG=$REPO/package
 
 VERSION=$(python3 -I -c 'import json,sys; print(".".join(str(x) for x in json.load(open(sys.argv[1]))["version"]))' "$PKG/manifest.json")
@@ -32,19 +32,29 @@ cp -R "$PKG/." "$STAGE/"
 cp "$REPO/LICENSE" "$REPO/NOTICE.md" "$REPO/THIRD_PARTY.md" "$STAGE/"
 
 # Pack. The file list is sorted and the times are fixed, so two builds of
-# the same tree give the same archive.
-tar --sort=name --owner=0 --group=0 --numeric-owner \
-    --mtime='2026-01-01 00:00:00Z' --mode='u+rwX,go+rX,go-w' \
-    -C "$STAGE" -cf - . | gzip -n -9 >"$DIST/$NAME"
+# the same tree give the same archive. Member names have no leading "./"
+# ("manifest.json", not "./manifest.json"): KPM 0.2.2, which jb.sh 2.2.1
+# installs, refuses "./manifest.json" ("Could not load manifest ... (8)");
+# KPM 0.2.3 and later accept both.
+(cd "$STAGE" && find . -mindepth 1 | sed 's,^\./,,' | LC_ALL=C sort |
+    tar --no-recursion --owner=0 --group=0 --numeric-owner \
+        --mtime='2026-01-01 00:00:00Z' --mode='u+rwX,go+rX,go-w' \
+        -T - -cf -) | gzip -n -9 >"$DIST/$NAME"
 rm -rf "$STAGE"
 
-# Check the archive: owner 0/0 only, and the hooks are present.
+# Check the archive: owner 0/0 only, no member name with "./" or "/" in
+# front, and the hooks are present.
 if tar -tvzf "$DIST/$NAME" | awk '{print $2}' | grep -qv '^0/0$'; then
     echo "error: archive has an owner other than 0/0" >&2
     exit 1
 fi
-for f in ./manifest.json ./install.sh ./uninstall.sh ./launch.sh ./lib.sh \
-         ./LICENSE ./NOTICE.md ./THIRD_PARTY.md ./kmod/LICENSE-GPL-2.0; do
+if tar -tzf "$DIST/$NAME" | grep -q '^\.\{0,1\}/'; then
+    echo "error: archive has member names that start with ./ or /" >&2
+    exit 1
+fi
+for f in manifest.json install.sh uninstall.sh launch.sh lib.sh \
+         appkit/appkit.sh appkit/server.sh app/api.sh app/waf/index.html \
+         scriptlets/kts-app.sh LICENSE NOTICE.md THIRD_PARTY.md kmod/LICENSE-GPL-2.0; do
     tar -tzf "$DIST/$NAME" | grep -qx "$f" || { echo "error: $f missing" >&2; exit 1; }
 done
 

@@ -366,7 +366,8 @@ var AK = (function () {
     }
 
     // langDialog(o) lets the user choose a language.
-    // o: { setting, systemLang, title, autoLabel, cancel, onPick(code) }
+    // o: { setting, systemLang, title, autoLabel, cancel, onPick(code), onCancel() }
+    // onCancel (optional) runs after Cancel closed the dialog.
     function langDialog(o) {
         var codes = languages(), html, i;
         html = '<div class="dtitle">' + esc(o.title) + "</div>";
@@ -379,7 +380,7 @@ var AK = (function () {
         html += button("", esc(o.cancel), "cancel", "ak-lang-cancel");
         dialog(html, function (a) {
             closeDialog();
-            if (a) { o.onPick(a); }
+            if (a) { o.onPick(a); } else if (o.onCancel) { o.onCancel(); }
         });
     }
 
@@ -397,7 +398,8 @@ var AK = (function () {
     // quick actions on and off: one checkbox row per name in list, labels
     // {name: text}, selected the names that are on. Save calls
     // onSave(names that are on, in the order of list); Cancel closes.
-    // o (optional): {title, hint, save, cancel} replaces the kit texts.
+    // o (optional): {title, hint, save, cancel} replaces the kit texts;
+    // o.onCancel() runs after Cancel closed the dialog.
     // Ids: ak-quick-NAME, ak-quick-ok, ak-quick-cancel.
     function quickDialog(list, labels, selected, onSave, o) {
         var chosen = {}, i;
@@ -416,7 +418,7 @@ var AK = (function () {
                                button("#ok", esc(o.save || kt("save")), "ok", "ak-quick-ok"));
             dialog(html, function (a) {
                 var pick = [], k;
-                if (a === "#cancel") { closeDialog(); return; }
+                if (a === "#cancel") { closeDialog(); if (o.onCancel) { o.onCancel(); } return; }
                 if (a === "#ok") {
                     for (k = 0; k < list.length; k++) { if (chosen[list[k]]) { pick.push(list[k]); } }
                     closeDialog();
@@ -432,19 +434,48 @@ var AK = (function () {
         draw();
     }
 
+    // A folder name has at most NAME_MAX characters (ak_valid_name in
+    // appkit.sh: the same count, and at most 4 bytes per character, 160).
+    var NAME_MAX = 40;
+
+    // nameChars(text) counts characters as people see them: a character
+    // outside the basic plane (two UTF-16 units) counts once, like the
+    // server, which counts UTF-8 characters.
+    function nameChars(v) { return String(v).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, "_").length; }
+
+    // folderNameError(name) checks a new folder name like ak_valid_name in
+    // appkit.sh and returns the key of a kit text, or "" if it is valid.
+    function folderNameError(v) {
+        if (v === "") { return "folderNameEmpty"; }
+        if (nameChars(v) > NAME_MAX) { return "folderNameLong"; }
+        if (/[\/\\:*?"<>|\x00-\x1f\x7f]/.test(v) || /^[. ]/.test(v) || /[. ]$/.test(v)) { return "folderNameBad"; }
+        return "";
+    }
+
     // folderPicker(start, onPick, o) lets the user choose a folder below
     // /mnt/us: the path, "one level up", a list of the subfolders (tap one
     // to open it; the list scrolls with the finger), Cancel and "Choose
     // this folder", which calls onPick(path). It asks the app server
     // "dirs?p=HEX" (reply_dirs in server.sh); a start folder that cannot be
-    // read falls back to /mnt/us. o (optional): {action, title} replaces
-    // the action name "dirs" and the title.
-    // Ids: ak-folder-up, ak-folder-N (N = row), ak-folder-ok, ak-folder-cancel.
+    // read falls back to /mnt/us.
+    // o (optional):
+    //   action, title   replace the action name "dirs" and the title
+    //   onCancel()      runs after Cancel closed the picker
+    //   edit: true      adds "New folder" and "Rename" (the shown folder).
+    //                   The app routes "mkdir" (reply_mkdir) and "rename"
+    //                   (reply_rename); mkdirAction and renameAction
+    //                   replace these names.
+    // Ids: ak-folder-up, ak-folder-N (N = row), ak-folder-new,
+    // ak-folder-rename, ak-folder-ok, ak-folder-cancel; in the name
+    // dialog ak-folder-name (text field), ak-folder-name-ok,
+    // ak-folder-name-cancel.
     function folderPicker(start, onPick, o) {
-        var cur = null, closed = false, error = false, seq = 0;
+        var cur = null, closed = false, error = false, seq = 0, ask = null;
         o = o || {};
         function close() { closed = true; closeDialog(); }
-        function listHeight() { return Math.max(240, (window.innerHeight || 1200) - 600); }
+        function listHeight() { return Math.max(240, (window.innerHeight || 1200) - (o.edit ? 720 : 600)); }
+        function baseName(p) { return p.substring(p.lastIndexOf("/") + 1); }
+        function canRename() { return !!(cur && cur.parent && !cur.fixed); }
         function draw() {
             var html = '<div class="dtitle">' + esc(o.title || kt("folderTitle")) + "</div>", rows = "", i;
             if (cur) {
@@ -456,19 +487,94 @@ var AK = (function () {
                 if (!cur.dirs.length) { rows = '<div class="dhint">' + esc(kt("folderEmpty")) + "</div>"; }
                 html += '<div id="ak-folder-list" class="ak-scroll flist" style="height:' + listHeight() + 'px">' + rows + "</div>";
                 if (cur.more) { html += '<div class="dhint">' + esc(kt("folderMore", cur.dirs.length)) + "</div>"; }
+                if (o.edit) {
+                    html += buttonPair(
+                        button("#new", '<img class="ficon" src="icons/folder-new.svg" alt="">' + esc(kt("folderNew")), "fedit", "ak-folder-new"),
+                        button("#rename", '<img class="ficon" src="icons/edit.svg" alt="">' + esc(kt("folderRename")),
+                               "fedit" + (canRename() ? "" : " inactive"), "ak-folder-rename"));
+                }
             }
             if (error) { html += '<div class="dline">' + esc(kt("folderError")) + "</div>"; }
             else if (!cur) { html += '<div class="dline">' + esc(kt("loading")) + "</div>"; }
             html += buttonPair(button("#cancel", esc(kt("cancel")), "cancel", "ak-folder-cancel"),
                                button("#ok", esc(kt("folderChoose")), "ok" + (cur ? "" : " inactive"), "ak-folder-ok"));
             dialog(html, function (a) {
-                if (a === "#cancel") { close(); return; }
+                if (a === "#cancel") { close(); if (o.onCancel) { o.onCancel(); } return; }
                 if (!cur) { return; }
                 if (a === "#ok") { close(); onPick(cur.path); return; }
                 if (a === "#up") { if (cur.parent) { load(cur.parent); } return; }
+                if (a === "#new" && o.edit) { ask = { mode: "new", value: "", error: "" }; drawName(); return; }
+                if (a === "#rename" && o.edit && canRename()) {
+                    ask = { mode: "rename", value: baseName(cur.path), error: "" };
+                    drawName();
+                    return;
+                }
                 if (a && a.indexOf("d:") === 0) {
                     load(cur.path + "/" + cur.dirs[parseInt(a.substring(2), 10)]);
                 }
+            });
+        }
+        // drawName() shows the name dialog for a new folder in the shown
+        // folder, or for a new name of the shown folder.
+        function drawName() {
+            var isNew = ask.mode === "new";
+            var html = '<div class="dtitle">' + esc(kt(isNew ? "folderNewTitle" : "folderRenameTitle")) + "</div>" +
+                '<div class="dline fpath">' + esc(cur.path) + "</div>" +
+                '<input type="text" id="ak-folder-name" class="textin" value="' + esc(ask.value) + '">' +
+                '<div id="ak-folder-count" class="' + countClass(ask.value) + '">' + esc(countText(ask.value)) + "</div>" +
+                '<div class="dhint">' + esc(kt("folderNameHint")) + "</div>" +
+                (ask.error ? '<div class="dline">' + esc(ask.error) + "</div>" : "") +
+                buttonPair(button("#ncancel", esc(kt("cancel")), "cancel", "ak-folder-name-cancel"),
+                           button("#nok", esc(kt(isNew ? "folderCreate" : "folderRenameOk")), "ok", "ak-folder-name-ok"));
+            dialog(html, function (a) {
+                if (a === "#ncancel") { ask = null; draw(); return; }
+                if (a === "#nok") { submit(); }
+            });
+            // The counter follows the field: on "input" and "keyup" (the
+            // Kindle keyboard sends both into mesquite), and every 500 ms
+            // as a fallback. It changes the page only when the count changes.
+            var field = $("ak-folder-name");
+            if (field && field.addEventListener) {
+                field.addEventListener("input", count, false);
+                field.addEventListener("keyup", count, false);
+            }
+            schedule("ak-count", countTick, 500);
+        }
+        function countText(v) { return kt("folderCount", nameChars(v), NAME_MAX); }
+        function countClass(v) {
+            var n = nameChars(v);
+            return "fcount" + (n >= NAME_MAX ? " full" : "") + (n > NAME_MAX ? " over" : "");
+        }
+        // count() shows the number of characters in the name field; at the
+        // limit the counter turns black, above it the text is struck out.
+        function count() {
+            var field = $("ak-folder-name"), box = $("ak-folder-count"), v;
+            if (!ask || closed || !field || !box) { return; }
+            v = String(field.value);
+            setText(box, countText(v));
+            if (box.className !== countClass(v)) { box.className = countClass(v); }
+        }
+        function countTick() {
+            if (!ask || closed) { return; }
+            count();
+            schedule("ak-count", countTick, 500);
+        }
+        // submit() checks the name and asks the server; on success the
+        // picker shows the new (or renamed) folder.
+        function submit() {
+            var input = $("ak-folder-name"), v = input ? String(input.value) : ask.value, bad = folderNameError(v), mine, act;
+            ask.value = v;
+            if (bad) { ask.error = kt(bad, NAME_MAX); drawName(); return; }
+            if (ask.mode === "rename" && v === baseName(cur.path)) { ask = null; draw(); return; }
+            mine = ++seq;
+            act = ask.mode === "new" ? (o.mkdirAction || "mkdir") : (o.renameAction || "rename");
+            api(act + "?p=" + hex(cur.path) + "&n=" + hex(v), function (data) {
+                var e = data && data.error;
+                if (closed || mine !== seq || !ask) { return; }
+                if (data && data.ok && data.path) { ask = null; load(data.path); return; }
+                ask.error = kt(e === "exists" ? "folderExists" : e === "name" ? "folderNameBad" :
+                               e === "long" ? "folderNameLong" : e === "fixed" ? "folderFixed" : "folderFailed", NAME_MAX);
+                drawName();
             });
         }
         // load(path) asks for the subfolders of path ("" for /mnt/us). Only
@@ -546,20 +652,29 @@ var AK = (function () {
     // It is a normal block, and the class ak-busy on <body> hides everything
     // else: WebKit 534 on the Kindle did not paint a fixed overlay shown
     // while the page loads (the page showed through).
+    // A page that has the loading screen in its HTML (body class ak-busy,
+    // #ak-loading with #ak-dots; see docs/appkit.md) shows it from the
+    // first paint, before any script runs. The kit then keeps that block
+    // as it is (no second paint) and only sets the name if it differs.
     function loading(o) {
         var box = $("ak-loading"), d = "", i, h = Math.max(400, (window.innerHeight || 1200) - 60);
-        if (!box) {
-            box = document.createElement("div");
-            box.id = "ak-loading";
-            box.className = "loading";
-            document.body.appendChild(box);
+        if (box && $("ak-dots")) {
+            if (o.name && $("ak-ltitle")) { setText("ak-ltitle", o.name); }
+            $("ak-dots").className = "ldots step0";
+        } else {
+            if (!box) {
+                box = document.createElement("div");
+                box.id = "ak-loading";
+                box.className = "loading";
+                document.body.appendChild(box);
+            }
+            for (i = 0; i < 3; i++) { d += '<td><span class="ldot ldot' + i + '"></span></td>'; }
+            box.innerHTML = '<table class="lbox" style="height:' + h + 'px"><tr><td>' +
+                (o.icon ? '<img class="licon" src="' + esc(o.icon) + '" alt="">' : "") +
+                '<div id="ak-ltitle" class="ltitle">' + esc(o.name || "") + "</div>" +
+                '<table id="ak-dots" class="ldots step0"><tr>' + d + "</tr></table>" +
+                "</td></tr></table>";
         }
-        for (i = 0; i < 3; i++) { d += '<td><span class="ldot ldot' + i + '"></span></td>'; }
-        box.innerHTML = '<table class="lbox" style="height:' + h + 'px"><tr><td>' +
-            (o.icon ? '<img class="licon" src="' + esc(o.icon) + '" alt="">' : "") +
-            '<div class="ltitle">' + esc(o.name || "") + "</div>" +
-            '<table id="ak-dots" class="ldots step0"><tr>' + d + "</tr></table>" +
-            "</td></tr></table>";
         show(box, true);
         addClass(document.body, "ak-busy");
         link.state = "loading";
@@ -614,14 +729,16 @@ var AK = (function () {
 
     // init({appId, prefix, onShow, name, icon, lostAfter, onLost}) sets up
     // the kit. onShow runs when the app comes to the front again. With name
-    // or icon, the loading screen shows until the app calls online().
+    // or icon, or when the page starts with the loading screen in its HTML
+    // (body class ak-busy), the loading screen shows until the app calls
+    // online().
     function init(o) {
         cfg.appId = o.appId || "";
         if (o.prefix !== undefined) { cfg.prefix = o.prefix; }
         try {
             kindle.appmgr.ongo = function () { if (o.onShow) { o.onShow(); } };
         } catch (e) { /* outside the Kindle */ }
-        if (o.name || o.icon) { loading(o); }
+        if (o.name || o.icon || hasClass(document.body, "ak-busy")) { loading(o); }
         autotest();
     }
 
@@ -634,7 +751,7 @@ var AK = (function () {
         api: api, hex: hex, chrome: chrome, segmented: segmented, iconImg: iconImg, setIcon: setIcon,
         dialog: dialog, closeDialog: closeDialog, dialogOpen: dialogOpen, button: button,
         buttonPair: buttonPair, langDialog: langDialog, langButton: langButton,
-        quickDialog: quickDialog, folderPicker: folderPicker,
+        quickDialog: quickDialog, folderPicker: folderPicker, folderNameError: folderNameError, NAME_MAX: NAME_MAX,
         schedule: schedule, press: press,
         loading: loading, online: online, offline: offline, isLoading: isLoading,
         TAP_SLOP: TAP_SLOP

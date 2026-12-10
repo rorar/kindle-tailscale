@@ -48,6 +48,9 @@ AK_NO_AUTOSTART=${AK_NO_AUTOSTART:-$AK_DATA_DIR/NO_AUTOSTART}
 AK_QUICK_ACTIONS=${AK_QUICK_ACTIONS:-}
 AK_QUICK_SETTING=${AK_QUICK_SETTING:-quick_actions}
 AK_US_ROOT=${AK_US_ROOT:-/mnt/us}
+# Folders directly in AK_US_ROOT that the folder picker never renames:
+# folders of the Kindle, of the jailbreak and of common packages.
+AK_FIXED_DIRS=${AK_FIXED_DIRS:-"documents system kmc extensions jobman libkh koreader audible fonts screensaver linkss linkfonts mrpackages backups"}
 SYSTEM_LOCALE_FILE=$KT_ROOT/var/local/system/locale
 
 WAF_DIR=$KT_ROOT/var/local/mesquite/$AK_WAF_NAME
@@ -69,6 +72,33 @@ sys() {
     else
         "$@"
     fi
+}
+
+# ak_spawn CMD [ARG ...] starts CMD in its own session (setsid) in the
+# background, detached from the caller: stdin, stdout and stderr are
+# /dev/null, and no other descriptor of the caller stays open in it. A
+# program that runs on after an action (a watcher, a keeper) must start this
+# way. Two traps of busybox ash make the obvious forms keep the caller's
+# output open, so a library tile, whose launcher reads the output to the
+# end, does not finish while the program runs:
+#   - "sys setsid CMD ... &": a function in the background runs in a forked
+#     shell that waits for CMD with a saved copy of the caller's output.
+#   - busybox 1.28 (firmware 5.12, 5.13) saves descriptors for every
+#     redirection without close-on-exec, also in the forked child, so even
+#     "setsid CMD </dev/null >/dev/null 2>&1 &" passes copies to CMD.
+# So the child closes descriptors 3 to 19 itself and then replaces itself
+# with setsid (or the stand-in in KT_STUBS). $! is the PID of CMD.
+ak_spawn() {
+    _ak_sid=setsid
+    [ -n "${KT_STUBS:-}" ] && [ -x "$KT_STUBS/setsid" ] && _ak_sid=$KT_STUBS/setsid
+    command -v "$_ak_sid" >/dev/null 2>&1 || _ak_sid=""
+    (
+        for _ak_fd in 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do
+            eval "exec $_ak_fd>&-"
+        done
+        exec </dev/null >/dev/null 2>&1
+        exec ${_ak_sid:+"$_ak_sid"} "$@"
+    ) &
 }
 
 # log TEXT appends one line to the app log in tmpfs.
@@ -161,12 +191,16 @@ msg() {
     [ -z "$_ak_t" ] && _ak_t=$_ak_key
     _ak_i=1
     for _ak_a in "$@"; do
+        # The placeholder goes into a variable first: busybox ash 1.28
+        # (firmware 5.12 and 5.13: Paperwhite 2 and 3, Voyage, Kindle 7)
+        # misreads "{$_ak_i}" inside ${...%%...} and printed the raw text.
+        _ak_p="{$_ak_i}"
         _ak_out=""
         while :; do
             case "$_ak_t" in
-                *"{$_ak_i}"*)
-                    _ak_out=$_ak_out${_ak_t%%"{$_ak_i}"*}$_ak_a
-                    _ak_t=${_ak_t#*"{$_ak_i}"} ;;
+                *"$_ak_p"*)
+                    _ak_out=$_ak_out${_ak_t%%"$_ak_p"*}$_ak_a
+                    _ak_t=${_ak_t#*"$_ak_p"} ;;
                 *) break ;;
             esac
         done
@@ -459,7 +493,9 @@ app_open() {
     sys lipc-set-prop com.lab126.appmgrd start "app://$AK_WAF_ID" >/dev/null 2>&1
     log "app: open on port $_ak_port"
 
-    sys setsid sh "$AK_LAUNCH" app-watch "$(cat "$APP_SERVER_PID")" "$_ak_port" </dev/null >/dev/null 2>&1 &
+    # ak_spawn, not "sys setsid ... &": the library launcher reads the
+    # output of the tile to the end, and the watcher must not hold it.
+    ak_spawn sh "$AK_LAUNCH" app-watch "$(cat "$APP_SERVER_PID")" "$_ak_port"
 
     # Stay until the app is in front. The scriptlet launcher returns to the
     # home screen as soon as this script ends.
@@ -708,34 +744,56 @@ ak_remove_upstart_job() {
 
 # ---------------------------------------------------------------- folders
 
-# ak_list_dirs PATH prints the subfolders of PATH as one line of JSON:
-#   {"ok":true,"path":"/mnt/us/documents","parent":"/mnt/us","dirs":[...],"more":false}
-# PATH is a path on the Kindle and must lie in AK_US_ROOT (/mnt/us), also
-# after resolving symbolic links. Refused (return 1, no output): other
-# paths, "." or ".." parts and other hidden parts (starting with "."),
-# "//", control characters, more than 512 bytes. Listed: folders only, no
-# hidden ones, no symbolic links, no names with control characters; sorted
-# by bytes, at most AK_LIST_MAX (200); "more" is true if there were more.
-ak_list_dirs() {
+# _ak_cc: the control characters 01-1f and 7f (NUL never reaches the shell).
+_ak_cc=$(printf '\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177_')
+_ak_cc=${_ak_cc%_}
+
+# ak_resolve PATH sets _ak_real (the folder on disk, with KT_ROOT and
+# symbolic links resolved) and _ak_shown (the same path as the page sees
+# it, without KT_ROOT). PATH must be a folder in AK_US_ROOT (/mnt/us), also
+# after resolving symbolic links. Refused (return 1): other paths, "." or
+# ".." parts and other hidden parts (starting with "."), "//", control
+# characters, more than 512 bytes.
+ak_resolve() {
     _ak_p=$1
-    [ "${#_ak_p}" -le 512 ] || return 1
+    [ "$(printf '%s' "$_ak_p" | wc -c)" -le 512 ] || return 1
     case "$_ak_p" in
         "$AK_US_ROOT"|"$AK_US_ROOT"/*) ;;
         *) return 1 ;;
     esac
     case "$_ak_p" in */.*|*//*) return 1 ;; esac
-    _ak_cc=$(printf '\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037\177_')
-    _ak_cc=${_ak_cc%_}
     case "$_ak_p" in *["$_ak_cc"]*) return 1 ;; esac
     _ak_p=${_ak_p%/}
     _ak_base=$(cd "$KT_ROOT$AK_US_ROOT" 2>/dev/null && pwd -P) || return 1
     _ak_real=$(cd "$KT_ROOT$_ak_p" 2>/dev/null && pwd -P) || return 1
     case "$_ak_real" in "$_ak_base"|"$_ak_base"/*) ;; *) return 1 ;; esac
-    # The path the caller sees is the resolved one, without KT_ROOT.
-    _ak_p=$AK_US_ROOT${_ak_real#"$_ak_base"}
+    _ak_shown=$AK_US_ROOT${_ak_real#"$_ak_base"}
+    return 0
+}
+
+# ak_is_fixed SHOWN_PATH returns 0 for a folder the picker does not
+# rename: AK_US_ROOT itself and the AK_FIXED_DIRS directly in it.
+ak_is_fixed() {
+    [ "$1" = "$AK_US_ROOT" ] && return 0
+    [ "${1%/*}" = "$AK_US_ROOT" ] || return 1
+    for _ak_f in $AK_FIXED_DIRS; do
+        [ "${1##*/}" = "$_ak_f" ] && return 0
+    done
+    return 1
+}
+
+# ak_list_dirs PATH prints the subfolders of PATH as one line of JSON:
+#   {"ok":true,"path":"/mnt/us/documents","parent":"/mnt/us","fixed":true,"dirs":[...],"more":false}
+# PATH is checked by ak_resolve (return 1, no output if refused). Listed:
+# folders only, no hidden ones, no symbolic links, no names with control
+# characters; sorted by bytes, at most AK_LIST_MAX (200); "more" is true
+# if there were more. "fixed" is true if ak_rename refuses PATH.
+ak_list_dirs() {
+    ak_resolve "$1" || return 1
     _ak_parent=null
-    [ "$_ak_p" = "$AK_US_ROOT" ] || _ak_parent=$(json_str "${_ak_p%/*}")
-    printf '{"ok":true,"path":%s,"parent":%s,"dirs":[' "$(json_str "$_ak_p")" "$_ak_parent"
+    [ "$_ak_shown" = "$AK_US_ROOT" ] || _ak_parent=$(json_str "${_ak_shown%/*}")
+    printf '{"ok":true,"path":%s,"parent":%s,"fixed":%s,"dirs":[' "$(json_str "$_ak_shown")" "$_ak_parent" \
+        "$(json_bool ak_is_fixed "$_ak_shown")"
     for _ak_d in "$_ak_real"/*; do
         [ -d "$_ak_d" ] && [ ! -L "$_ak_d" ] || continue
         _ak_n=${_ak_d##*/}
@@ -747,4 +805,70 @@ ak_list_dirs() {
           gsub(/\\/, "\\\\"); gsub(/"/, "\\\"")
           printf "%s\"%s\"", (n > 1 ? "," : ""), $0 }
         END { printf "],\"more\":%s}\n", (more ? "true" : "false") }'
+}
+
+# AK_NAME_MAX: most characters of a folder name (AK.folderPicker counts
+# the same). A UTF-8 character has at most 4 bytes, so a name has at most
+# 4 * 40 = 160 bytes, well below the 255 of FAT and of the Kindle's FUSE.
+AK_NAME_MAX=40
+
+# ak_name_chars TEXT prints the number of UTF-8 characters (bytes that are
+# not continuation bytes 80-bf).
+ak_name_chars() {
+    printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '
+}
+
+# ak_valid_name NAME returns 0 for a name of a new folder: 1 to AK_NAME_MAX
+# (40) characters and at most 160 bytes, no control characters, none of
+# / \ : * ? " < > | (FAT on /mnt/us), no dot or space at the start or at
+# the end (so no ".", ".." or hidden names, and nothing that FAT would cut
+# off). UTF-8 letters pass. Returns 1 for a bad name, 2 for a name that is
+# too long.
+ak_valid_name() {
+    [ -n "$1" ] || return 1
+    [ "$(ak_name_chars "$1")" -le "$AK_NAME_MAX" ] || return 2
+    [ "$(printf '%s' "$1" | wc -c)" -le $((AK_NAME_MAX * 4)) ] || return 2
+    case "$1" in
+        *["$_ak_cc"]*) return 1 ;;
+        */*|*\\*|*:*|*\**|*\?*|*\"*|*\<*|*\>*|*\|*) return 1 ;;
+        .*|" "*|*.|*" ") return 1 ;;
+    esac
+    return 0
+}
+
+# ak_mkdir PARENT NAME creates the folder NAME in PARENT (checked by
+# ak_resolve) and prints its path as JSON {"ok":true,"path":"..."}.
+# Return: 1 bad PARENT, 2 bad NAME, 3 NAME exists, 4 mkdir failed, 6 NAME
+# too long. Nothing is overwritten.
+ak_mkdir() {
+    ak_resolve "$1" || return 1
+    ak_valid_name "$2"
+    case $? in 0) ;; 2) return 6 ;; *) return 2 ;; esac
+    if [ -e "$_ak_real/$2" ] || [ -L "$_ak_real/$2" ]; then return 3; fi
+    mkdir "$_ak_real/$2" 2>/dev/null || return 4
+    log "folder created: $_ak_shown/$2"
+    printf '{"ok":true,"path":%s}\n' "$(json_str "$_ak_shown/$2")"
+}
+
+# ak_rename PATH NAME gives the folder PATH (checked by ak_resolve) the
+# name NAME in the same parent folder and prints the new path as JSON.
+# Return: 1 bad PATH, 2 bad NAME, 3 NAME exists, 4 rename failed,
+# 5 PATH is fixed (AK_US_ROOT or one of AK_FIXED_DIRS), 6 NAME too long.
+# Nothing is
+# overwritten. /mnt/us ignores case, so a change of case only gives 3.
+ak_rename() {
+    ak_resolve "$1" || return 1
+    ak_valid_name "$2"
+    case $? in 0) ;; 2) return 6 ;; *) return 2 ;; esac
+    ak_is_fixed "$_ak_shown" && return 5
+    _ak_from=$_ak_real
+    _ak_to=${_ak_real%/*}/$2
+    [ "$_ak_from" = "$_ak_to" ] && { printf '{"ok":true,"path":%s}\n' "$(json_str "$_ak_shown")"; return 0; }
+    # /mnt/us ignores case: "books" -> "Books" finds the folder itself and
+    # is refused (3) like any existing name. A detour over a temporary name
+    # failed on the Kindle's FUSE file system (fsp).
+    if [ -e "$_ak_to" ] || [ -L "$_ak_to" ]; then return 3; fi
+    mv "$_ak_from" "$_ak_to" 2>/dev/null || return 4
+    log "folder renamed: $_ak_shown -> ${_ak_shown%/*}/$2"
+    printf '{"ok":true,"path":%s}\n' "$(json_str "${_ak_shown%/*}/$2")"
 }
