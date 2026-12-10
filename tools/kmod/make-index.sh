@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# tools/kmod/make-index.sh - write kmod-index.json for the release assets.
+#
+# usage: tools/kmod/make-index.sh [-o OUTDIR] [-u BASE_URL] [DIR]
+#
+#   DIR          folder with one subfolder per module, as package/kmod/
+#                (the default) or the unpacked artifact of build-tun.yml.
+#                A subfolder counts if it has tun.ko, proc_version and sha256.
+#   -o OUTDIR    copy each tun.ko as OUTDIR/tun-<folder>.ko and write
+#                OUTDIR/kmod-index.json. Without -o the index goes to stdout.
+#   -u BASE_URL  also write "url": "BASE_URL/<asset>" for each module.
+#
+# The output is deterministic: no time stamps, modules sorted by
+# proc_version_sha256. The format is described in docs/en/development.md,
+# "Module index".
+
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+OUTDIR=
+BASE_URL=
+while getopts "o:u:" opt; do
+    case $opt in
+        o) OUTDIR=$OPTARG ;;
+        u) BASE_URL=${OPTARG%/} ;;
+        *) echo "usage: make-index.sh [-o OUTDIR] [-u BASE_URL] [DIR]" >&2; exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+DIR=${1:-$HERE/../../package/kmod}
+
+die() { echo "make-index: $*" >&2; exit 1; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+[ -d "$DIR" ] || die "no folder $DIR"
+[ -z "$BASE_URL" ] || [[ $BASE_URL =~ ^https://[A-Za-z0-9._~:/%+-]+$ ]] || die "BASE_URL must be https:// without special characters"
+[ -z "$OUTDIR" ] || mkdir -p "$OUTDIR"
+
+entries=()
+for d in "$DIR"/*/; do
+    d=${d%/}
+    name=$(basename "$d")
+    [ -f "$d/tun.ko" ] && [ -f "$d/proc_version" ] && [ -f "$d/sha256" ] || continue
+
+    # proc_version_sha256 is the SHA-256 of the bytes of /proc/version: the
+    # text with exactly one newline at the end.
+    pv=$(cat "$d/proc_version")
+    pv_sha=$(printf '%s\n' "$pv" | sha256sum | cut -d' ' -f1)
+    uname_r=$(printf '%s\n' "$pv" | awk 'NR == 1 && $1 == "Linux" && $2 == "version" { print $3 }')
+    [[ $uname_r =~ ^[A-Za-z0-9._+-]+$ ]] || die "$name: proc_version does not start with \"Linux version <release>\""
+    [ "$name" = "${uname_r}_${pv_sha:0:8}" ] || die "$name: folder name must be ${uname_r}_${pv_sha:0:8}"
+
+    ko_sha=$(sha "$d/tun.ko")
+    [ "$ko_sha" = "$(tr -d ' \n\r' <"$d/sha256")" ] || die "$name: sha256 does not match tun.ko"
+    size=$(wc -c <"$d/tun.ko" | tr -d ' ')
+
+    firmware=
+    [ ! -f "$d/firmware" ] || firmware=$(head -n 1 "$d/firmware")
+    [[ $firmware =~ ^[A-Za-z0-9._+\ -]*$ ]] || die "$name: firmware has special characters"
+
+    asset=tun-$name.ko
+    url=
+    [ -z "$BASE_URL" ] || url=$(printf ',\n      "url": "%s/%s"' "$BASE_URL" "$asset")
+    entries+=("$(printf '%s\t    {\n      "proc_version_sha256": "%s",\n      "uname_r": "%s",\n      "firmware": "%s",\n      "asset": "%s",\n      "sha256": "%s",\n      "size": %s%s\n    }' \
+        "$pv_sha" "$pv_sha" "$uname_r" "$firmware" "$asset" "$ko_sha" "$size" "$url")")
+    [ -z "$OUTDIR" ] || cp "$d/tun.ko" "$OUTDIR/$asset"
+done
+
+dups=$(printf '%s\n' "${entries[@]}" | awk -F '\t' 'NF > 1 { print $1 }' | LC_ALL=C sort | uniq -d)
+[ -z "$dups" ] || die "two modules for the same /proc/version: $dups"
+
+index() {
+    printf '{\n  "format": 1,\n  "modules": ['
+    local first=1
+    while IFS= read -r -d '' e; do
+        [ $first -eq 1 ] && printf '\n' || printf ',\n'
+        first=0
+        printf '%s' "${e#*$'\t'}"
+    done < <(for e in "${entries[@]}"; do printf '%s\0' "$e"; done | LC_ALL=C sort -z)
+    [ $first -eq 1 ] && printf ']\n}\n' || printf '\n  ]\n}\n'
+}
+
+if [ -n "$OUTDIR" ]; then
+    index >"$OUTDIR/kmod-index.json"
+    echo "written: $OUTDIR/kmod-index.json (${#entries[@]} module(s))" >&2
+else
+    index
+fi

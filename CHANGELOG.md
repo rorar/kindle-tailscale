@@ -13,6 +13,9 @@ All notable changes to this project are listed here. The format follows
 - The app server takes a parameter only if all its characters are allowed (before: cut at the first other one); `probe` decodes the address as UTF-8 hex with the kit's checks.
 - Library entry **Tailscale**: a portrait tile with the symbol and the name "Tailscale", like the entry of Jobman, made by `tools/make-icon.py` from `tools/icons/tailscale.svg`. The symbol (three connected nodes) stays; it is not the Tailscale logo. The loading screen uses the same symbol as a square `app.png`.
 - Test hooks: `KTS_AUTOTEST` is now `AK_AUTOTEST` (a comma list of element ids, or `scroll-N`), `KTS_WATCH_WAIT` is `AK_WATCH_WAIT`. The page reads `AK_SESSION` and `AK_I18N`.
+- The module folder of the Paperwhite 4 is now `package/kmod/4.1.15-lab126_a45d9def/`, named like `build-tun.sh` names new folders: kernel release and the first 8 hex digits of the SHA-256 of `proc_version`. It also has a file `firmware`. The package finds modules by `proc_version` and `sha256`, not by folder name.
+- `build-tun.sh` accepts the report file `version` (first line of `/etc/version.txt`). With `firmware` and `version` in the report, it refuses a source key of another build.
+- `build-tun.sh` takes a key from `sources.tsv` instead of URL and MD5, refuses reports with unexpected files or links, runs docker with the user ID of the caller, and builds the module in `/tunext` in the container. With this, it builds the shipped Paperwhite 4 module byte-identically from the device report.
 
 ### Added
 
@@ -24,6 +27,14 @@ All notable changes to this project are listed here. The format follows
 - Module index: after the tap, the app loads `kmod-index.json` (format 1 of `tools/kmod/make-index.sh`) from the release of the installed version, or from the new setting `kmod_url` (`https://` or `file:///`), takes the entry for the SHA-256 of `/proc/version`, downloads the module, checks size and SHA-256, and stores it in `/var/local/kindle-tailscale/kmod/<name>/`, where the normal loader finds it. A wrong module is deleted, nothing is stored. A failed download (for example HTTP 404 while the project is not public) shows the address and changes nothing.
 - The device report has a new file `version` (first line of `/etc/version.txt`, the firmware build number that names Amazon's source archive).
 - Tests: the autostart job is byte for byte the job of 0.7 (`tests/fixtures/kts-autostart.conf`), an upgrade from 0.7.1 keeps settings, job and quick actions byte for byte, Taildrop folder rules and server actions, `tests/kit-web.js` (the kit's tests of `appkit.js`) and `tests/app-web.js` (the Tailscale page on the kit in a stand-in page), TUN reasons, the module index with a fake `/proc/version`, a `file://` index, a good and a bad module. 421 tests.
+- GitHub workflow `build-tun.yml`: builds `tun.ko` from a device report on `ubuntu-latest`, checks the symbol versions against the device, and uploads the module folder as an artifact. A maintainer starts it by hand with the report from the branch `kmod-reports` and a key from `tools/kmod/sources.tsv`.
+- `tools/kmod/sources.tsv`: Amazon GPL source archives with direct URL, MD5, and size. First line: firmware 5.18.1, build 4417610025 (Paperwhite 4).
+- `tools/kmod/make-index.sh`: writes `kmod-index.json` and the release assets `tun-<folder>.ko`, sorted and without time stamps. The format is in `docs/en/development.md`, "Module index".
+- `verify-crcs.py vermagic MODULE` prints the vermagic of a module.
+- `tools/kmod/report-from-firmware.sh` and `tools/kmod/kimage.py`: make the device report from Amazon's firmware update package `update_kindle_*.bin`, so a module can be built before anybody sends a report. KindleTool unpacks the package; `tools/kmod/build-kindletool.sh` builds it at a fixed commit (external program, GPL-3.0, not part of the repository). For the Paperwhite 4 with 5.18.1 the report equals the device report, and the built `tun.ko` is byte-identical to the shipped one.
+- `tools/kmod/firmware.tsv`: firmware packages with URL, SHA-256, size, and the key of the GPL source. Lines: Paperwhite 4 with 5.18.1 and 5.18.1.1.1.
+- `sources.tsv`: firmware 5.18.1.1.1, build 4769680023 (Paperwhite 4).
+- `build-tun.yml` takes the report from a firmware package as well (`from=firmware`, `firmware=<key>`).
 
 ## [0.7.1] - 2026-12-09
 

@@ -1,0 +1,21 @@
+# tools/kmod/sources.tsv - Amazon GPL source archives for building tun.ko.
+#
+# One line per firmware build, columns separated by one TAB:
+#   key       firmware version and build number, e.g. 5.18.1_4417610025.
+#             The build number is in /etc/version.txt of the Kindle:
+#             "025-juno_1801_moonshine_rex-441761" -> 441761 + 0025.
+#   firmware  firmware version as Amazon names it
+#   url       direct download from Amazon's S3 bucket fireos-eink-src
+#   md5       MD5 of the archive; Amazon's S3 ETag for the URL
+#   size      size of the archive in bytes
+#   devices   devices of this build (Amazon code name in brackets)
+#
+# Amazon lists the archives on
+# https://www.amazon.com/gp/help/customer/display.html/?nodeId=200203720
+# (frame https://fireos-eink-src.s3.amazonaws.com/sOWZpneAqEhkBzj4AMF7W8OvtS/index.html).
+# Check a new line before you add it:
+#   curl -sI URL    -> ETag equals md5 and Content-Length equals size
+# build-tun.sh and the workflow build-tun.yml check the MD5 again after the download.
+#key	firmware	url	md5	size	devices
+5.18.1_4417610025	5.18.1	https://fireos-eink-src.s3.amazonaws.com/HmwTAskcJF6nS7EvpaaQf6h1KQ/Kindle_src_5.18.1_4417610025.tar.gz	cb8b18f2e43472792610a248905ad726	393773608	Kindle Paperwhite 4, 10th generation (moonshine)
+5.18.1.1.1_4769680023	5.18.1.1.1	https://fireos-eink-src.s3.amazonaws.com/l8R5vPfowoV3tAY4vxqLsD2hEd/Kindle_src_5.18.1.1.1_4769680023.tar.gz	8cc017ba50800687a598929a0812c647	393771851	Kindle Paperwhite 4, 10th generation (moonshine)

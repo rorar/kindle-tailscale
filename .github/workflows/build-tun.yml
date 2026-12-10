@@ -1,0 +1,253 @@
+# Build tun.ko for one Kindle kernel build, from a device report or from
+# Amazon's firmware update package.
+#
+# Device report: a maintainer commits it to the branch kmod-reports (issue
+# attachments of a private repository cannot be downloaded with the
+# GITHUB_TOKEN). Firmware: a line of tools/kmod/firmware.tsv; the workflow
+# downloads the package, checks its SHA-256 and makes the report with
+# tools/kmod/report-from-firmware.sh (KindleTool, built at a fixed commit).
+# Then a maintainer starts this workflow by hand. The result is an artifact
+# with the module folder; a maintainer tests it on a device and takes it
+# over with a pull request. See docs/en/development.md.
+name: build-tun
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Source of the report"
+        required: true
+        type: choice
+        options:
+          - kmod-reports
+          - firmware
+        default: kmod-reports
+      report:
+        description: "kmod-reports: device report in the branch kmod-reports, e.g. reports/4.1.15-lab126_a45d9def.tar.gz"
+        required: false
+        type: string
+      firmware:
+        description: "firmware: key of the package in tools/kmod/firmware.tsv, e.g. pw4_5.18.1"
+        required: false
+        type: string
+      source:
+        description: "Key of the Amazon source archive in tools/kmod/sources.tsv, e.g. 5.18.1_4417610025 (firmware: leave empty, firmware.tsv names it)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FROM: ${{ inputs.from }}
+      REPORT_PATH: ${{ inputs.report }}
+      FIRMWARE_KEY: ${{ inputs.firmware }}
+      SOURCE_INPUT: ${{ inputs.source }}
+    steps:
+      - name: Check the inputs
+        run: |
+          case $FROM in
+            kmod-reports)
+              [[ $REPORT_PATH =~ ^reports/[A-Za-z0-9._+-]+\.tar\.gz$ ]] || { echo "::error::report must be reports/<name>.tar.gz"; exit 1; }
+              [[ $SOURCE_INPUT =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::source must be a key of sources.tsv"; exit 1; }
+              [ -z "$FIRMWARE_KEY" ] || { echo "::error::firmware is only for from = firmware"; exit 1; } ;;
+            firmware)
+              [[ $FIRMWARE_KEY =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::firmware must be a key of firmware.tsv"; exit 1; }
+              [[ -z $SOURCE_INPUT || $SOURCE_INPUT =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::source must be a key of sources.tsv"; exit 1; }
+              [ -z "$REPORT_PATH" ] || { echo "::error::report is only for from = kmod-reports"; exit 1; } ;;
+            *) echo "::error::unknown source of the report: $FROM"; exit 1 ;;
+          esac
+
+      - name: Check out the build scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the device report
+        if: inputs.from == 'kmod-reports'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: kmod-reports
+          path: _reports
+          sparse-checkout: ${{ inputs.report }}
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Look up the firmware package
+        id: fw
+        if: inputs.from == 'firmware'
+        run: |
+          line=$(sh tools/kmod/firmware-of.sh "$FIRMWARE_KEY")
+          IFS=$'\t' read -r url sha256 size source firmware <<<"$line"
+          if [ -n "$SOURCE_INPUT" ] && [ "$SOURCE_INPUT" != "$source" ]; then
+            echo "::error::firmware.tsv names the source $source for $FIRMWARE_KEY, not $SOURCE_INPUT"
+            exit 1
+          fi
+          {
+            echo "url=$url"
+            echo "sha256=$sha256"
+            echo "size=$size"
+            echo "image=${ImageOS:-unknown}"
+          } >>"$GITHUB_OUTPUT"
+          echo "SOURCE_KEY=$source" >>"$GITHUB_ENV"
+          echo "REPORT_FILE=$RUNNER_TEMP/report.tar.gz" >>"$GITHUB_ENV"
+          echo "firmware $firmware: $url (SHA-256 $sha256, $size bytes), source $source"
+
+      - name: Restore KindleTool from the cache
+        if: inputs.from == 'firmware'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/kmod/work/kindletool
+          key: kindletool-${{ steps.fw.outputs.image }}-${{ hashFiles('tools/kmod/build-kindletool.sh') }}
+
+      - name: Build KindleTool
+        if: inputs.from == 'firmware'
+        run: |
+          kt=tools/kmod/work/kindletool/KindleTool/Release/kindletool
+          pkgs=
+          "$kt" version >/dev/null 2>&1 || pkgs="libarchive-dev nettle-dev zlib1g-dev pkg-config"
+          command -v lzop >/dev/null || pkgs="$pkgs lzop"
+          command -v debugfs >/dev/null || pkgs="$pkgs e2fsprogs"
+          if [ -n "$pkgs" ]; then
+            sudo apt-get update -q
+            # shellcheck disable=SC2086 # a list of package names
+            sudo apt-get install -y -q --no-install-recommends $pkgs
+          fi
+          sh tools/kmod/build-kindletool.sh
+          "$kt" version
+
+      - name: Download the firmware package and make the report
+        if: inputs.from == 'firmware'
+        env:
+          URL: ${{ steps.fw.outputs.url }}
+          SHA256: ${{ steps.fw.outputs.sha256 }}
+          SIZE: ${{ steps.fw.outputs.size }}
+        run: |
+          bin=$RUNNER_TEMP/fw/${URL##*/}
+          mkdir -p "$RUNNER_TEMP/fw"
+          curl -fL --retry 3 --proto '=https' -o "$bin" "$URL"
+          got_size=$(stat -c %s "$bin")
+          got_sha=$(sha256sum "$bin" | cut -d' ' -f1)
+          echo "size $got_size, SHA-256 $got_sha"
+          if [ "$got_size" != "$SIZE" ] || [ "$got_sha" != "$SHA256" ]; then
+            rm -f "$bin"
+            echo "::error::firmware package has the wrong size or SHA-256"
+            exit 1
+          fi
+          TMPDIR=$RUNNER_TEMP sh tools/kmod/report-from-firmware.sh "$bin" "$REPORT_FILE"
+          rm -rf "$RUNNER_TEMP/fw"
+          df -h "$RUNNER_TEMP" | tail -n 1
+          {
+            echo "### Report from the firmware package"
+            echo
+            echo "- package: \`${URL##*/}\`, SHA-256 \`$got_sha\`"
+            echo "- report: SHA-256 \`$(sha256sum "$REPORT_FILE" | cut -d' ' -f1)\`, $(tar -tzf "$REPORT_FILE" | grep -c '\.ko$') modules"
+            echo "- version: \`$(tar -xzOf "$REPORT_FILE" ./version)\`"
+            echo
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Use the device report
+        if: inputs.from == 'kmod-reports'
+        run: |
+          echo "SOURCE_KEY=$SOURCE_INPUT" >>"$GITHUB_ENV"
+          echo "REPORT_FILE=_reports/$REPORT_PATH" >>"$GITHUB_ENV"
+
+      - name: Look up the source archive
+        id: src
+        run: |
+          line=$(sh tools/kmod/source-of.sh "$SOURCE_KEY")
+          IFS=$'\t' read -r url md5 size firmware <<<"$line"
+          {
+            echo "url=$url"
+            echo "md5=$md5"
+            echo "size=$size"
+            echo "archive=tools/kmod/work/src/${url##*/}"
+          } >>"$GITHUB_OUTPUT"
+          echo "source: $url (MD5 $md5, $size bytes, firmware $firmware)"
+          echo "report: $(sha256sum "$REPORT_FILE")"
+
+      - name: Restore the source archive from the cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.src.outputs.archive }}
+          key: kindle-src-${{ steps.src.outputs.md5 }}
+
+      - name: Download the source archive and check its MD5
+        env:
+          URL: ${{ steps.src.outputs.url }}
+          MD5: ${{ steps.src.outputs.md5 }}
+          SIZE: ${{ steps.src.outputs.size }}
+          ARCHIVE: ${{ steps.src.outputs.archive }}
+        run: |
+          mkdir -p "$(dirname "$ARCHIVE")"
+          if [ -f "$ARCHIVE" ]; then
+            echo "from the cache"
+          else
+            curl -fL --retry 3 --proto '=https' -o "$ARCHIVE" "$URL"
+          fi
+          got_size=$(stat -c %s "$ARCHIVE")
+          got_md5=$(md5sum "$ARCHIVE" | cut -d' ' -f1)
+          echo "size $got_size, MD5 $got_md5"
+          if [ "$got_size" != "$SIZE" ] || [ "$got_md5" != "$MD5" ]; then
+            rm -f "$ARCHIVE"
+            echo "::error::source archive has the wrong size or MD5"
+            exit 1
+          fi
+
+      - name: Build tun.ko
+        env:
+          KMOD_OUT: ${{ runner.temp }}/out
+        run: sh tools/kmod/build-tun.sh "$REPORT_FILE" "$SOURCE_KEY"
+
+      - name: Check the symbol versions against the device
+        id: check
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          name=$(basename "$(ls -d "$OUT"/*/)")
+          echo "name=$name" >>"$GITHUB_OUTPUT"
+          W=tools/kmod/work
+          python3 -I tools/kmod/verify-crcs.py check "$OUT/$name/tun.ko" "$W/report" "$W/build" | tee "$OUT/$name/verify-crcs.txt"
+          {
+            echo "### tun.ko for $(cat "$OUT/$name/proc_version")"
+            echo
+            echo "- folder: \`$name\`"
+            echo "- SHA-256: \`$(cat "$OUT/$name/sha256")\`"
+            echo "- size: $(stat -c %s "$OUT/$name/tun.ko") bytes"
+            echo
+            echo '```'
+            cat "$OUT/$name/verify-crcs.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with the module in the repository
+        env:
+          OUT: ${{ runner.temp }}/out
+          NAME: ${{ steps.check.outputs.name }}
+        run: |
+          shipped=package/kmod/$NAME
+          if [ ! -f "$shipped/tun.ko" ]; then
+            echo "- no module for this kernel in the repository yet" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          vm_new=$(python3 -I tools/kmod/verify-crcs.py vermagic "$OUT/$NAME/tun.ko")
+          vm_old=$(python3 -I tools/kmod/verify-crcs.py vermagic "$shipped/tun.ko")
+          if cmp -s "$OUT/$NAME/tun.ko" "$shipped/tun.ko"; then same="byte-identical"; else same="different bytes"; fi
+          {
+            echo "- module in the repository: $same"
+            echo "- vermagic built: \`$vm_new\`"
+            echo "- vermagic in the repository: \`$vm_old\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$vm_new" = "$vm_old" ] || { echo "::error::vermagic differs from the module in the repository"; exit 1; }
+
+      - name: Upload the module folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tun-${{ steps.check.outputs.name }}
+          path: ${{ runner.temp }}/out/${{ steps.check.outputs.name }}/
+          if-no-files-found: error
+          retention-days: 30

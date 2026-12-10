@@ -1,0 +1,22 @@
+# tools/kmod/firmware.tsv - Amazon firmware update packages for report-from-firmware.sh.
+#
+# One line per package, columns separated by one TAB:
+#   key       name of the line, <model>_<firmware>, e.g. pw4_5.18.1
+#   model     device, as Amazon names it (code name in brackets)
+#   firmware  firmware version as Amazon names it
+#   url       direct download from Amazon's server (https)
+#   sha256    SHA-256 of the package, computed from a full download
+#   size      size of the package in bytes
+#   source    key of the matching GPL source archive in sources.tsv
+#
+# Amazon offers the current package of each device on its help page
+# "Kindle E-Reader Software Updates". Older packages often answer on the same
+# host under the same name with another version number.
+# Add a line only after you downloaded the package and checked it:
+#   sha256sum and stat -c %s of the download; then
+#   sh tools/kmod/report-from-firmware.sh PACKAGE.bin report.tar.gz
+#   must name the build of the source key (e.g. "build 4417610025").
+# The workflow build-tun.yml checks SHA-256 and size again after the download.
+#key	model	firmware	url	sha256	size	source
+pw4_5.18.1	Kindle Paperwhite 4, 10th generation (moonshine)	5.18.1	https://s3.amazonaws.com/firmwaredownloads/update_kindle_all_new_paperwhite_v2_5.18.1.bin	159d3f1a72181504df73a587b9f5f8d0c29cad4efb5c34e5175cf1a290582412	352154191	5.18.1_4417610025
+pw4_5.18.1.1.1	Kindle Paperwhite 4, 10th generation (moonshine)	5.18.1.1.1	https://s3.amazonaws.com/firmwaredownloads/update_kindle_all_new_paperwhite_v2_5.18.1.1.1.bin	84b259779a49d77a324abe8d50ee8842cf27ba79229a3bf6db3881a341d95e8f	352619865	5.18.1.1.1_4769680023

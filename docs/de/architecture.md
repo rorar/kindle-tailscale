@@ -156,11 +156,15 @@ package/kmod/<Kernel-Release>_<Kennung>/
   tun.ko         das Modul, ohne Debug-Daten (strip --strip-debug)
   proc_version   der genaue Text von /proc/version des Kernel-Builds
   sha256         SHA-256 von tun.ko, 64 Hex-Zeichen
+  config.gz      Kernel-Konfiguration, mit der das Modul gebaut wurde
+  firmware       Firmware-Version aus tools/kmod/sources.tsv (optional)
   SOURCE.txt     Quellarchiv und seine MD5, Konfiguration, Compiler, Prüfungen, Lizenz
 package/kmod/LICENSE-GPL-2.0   voller Text der GPL-2.0, für jedes tun.ko
 ```
 
-Das Paket bringt `kmod/4.1.15-lab126_2025-03-14/` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. `load_bundled_tun` vergleicht den ganzen Text von `/proc/version`, nicht nur das Kernel-Release. Der Text enthält auch die Build-Nummer und die Build-Zeit. `tools/kmod/build-tun.sh` schreibt neue Ordner, siehe [development.md](development.md).
+`<Kennung>` sind die ersten 8 Hex-Zeichen der SHA-256 von `proc_version`. `load_bundled_tun` liest den Ordnernamen nicht; es vergleicht `proc_version` und `sha256`.
+
+Das Paket bringt `kmod/4.1.15-lab126_a45d9def/` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. `load_bundled_tun` vergleicht den ganzen Text von `/proc/version`, nicht nur das Kernel-Release. Der Text enthält auch die Build-Nummer und die Build-Zeit. `tools/kmod/build-tun.sh` schreibt neue Ordner, siehe [development.md](development.md).
 
 ### DNS-Wächter
 
