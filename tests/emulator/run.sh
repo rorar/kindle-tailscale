@@ -146,6 +146,7 @@ grep " /mnt/us " /proc/mounts; ls /var/local/kmc/'
     info "KPM in the guest: ${GUEST_KPM:-unknown}; scenarios install from $(ts_repo)"
     check "KPM present (jailbreak)" "test -x $KPM"
     check "/mnt/us executable (jailbreak)" 'grep " /mnt/us " /proc/mounts | grep -qv noexec'
+    vm_ssh 'grep " /mnt/us " /proc/mounts | grep -qv noexec' || fact jailbreak "incomplete: /mnt/us is noexec"
     check "sh_integration launcher present" 'test -x /var/local/kmc/bin/sh_integration_launcher'
     check "guest has no Internet (restrict=on)" '! curl -s -m 5 -o /dev/null https://pkgs.tailscale.com/'
 }
@@ -225,9 +226,20 @@ sc_ts_tun() {
             check "stop ends tailscaled" '! pidof tailscaled'
             # Information for the module matching (not a check): does the
             # module of the other build load into this kernel?
-            g "ko=\$(ls $TS_PKG/kmod/*/tun.ko | head -1); insmod \$ko; echo insmod_exit=\$?; dmesg | tail -3; grep -w tun /proc/misc; rmmod tun 2>/dev/null; true"
+            g "ko=\$(ls $TS_PKG/kmod/*/tun.ko | head -1); insmod \$ko; echo insmod_exit=\$?; dmesg | tail -3; grep -w tun /proc/misc; true"
             info "$(grep -o 'insmod_exit=[0-9]*' "$SC_LOG" | tail -1) for the bundled tun.ko on this kernel (details in $VM_ROW/ts_tun.log)"
             fact foreign_tun_ko "$(grep -o 'insmod_exit=[0-9]*' "$SC_LOG" | tail -1)"
+            # If it loaded: does tailscaled get a working TUN with it?
+            if vm_ssh 'grep -q "^tun " /proc/modules'; then
+                pkg_set mode tun
+                g "cd /tmp; sh $TS_PKG/launch.sh start >/dev/null 2>&1; cat $TS_RUN/mode $TS_RUN/tun_reason; ip link show tailscale0"
+                local fm
+                fm=$(vm_ssh "cat $TS_RUN/mode; ip link show tailscale0 2>/dev/null | grep -q UP && echo tailscale0_up")
+                info "with the foreign module loaded by hand: $(echo $fm)"
+                fact foreign_tun_ko_tailscaled "$(echo $fm)"
+                g "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; rmmod tun; true"
+                pkg_set mode auto
+            fi
             return
             ;;
     esac

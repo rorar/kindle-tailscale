@@ -90,7 +90,7 @@ Auf dem Kindle nutzen die KOReader-Tests `/mnt/us/koreader/luajit`, wenn es kein
 
 ```sh
 tests/emulator/setup.sh       # einmal, etwa 20 min
-tests/emulator/run.sh         # etwa 20 min, Exit 0 = alles bestanden
+tests/emulator/run.sh         # etwa 30 min, Exit 0 = alles bestanden
 ```
 
 Voraussetzungen, Szenarien, die Firmware-Matrix (`tests/emulator/matrix.py`) und die Laufzeiten stehen in `tests/emulator/README.md` (Englisch).

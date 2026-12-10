@@ -90,7 +90,7 @@ On the Kindle, the KOReader tests use `/mnt/us/koreader/luajit` if no other `lua
 
 ```sh
 tests/emulator/setup.sh       # once, about 20 min
-tests/emulator/run.sh         # about 20 min, exit 0 = all passed
+tests/emulator/run.sh         # about 30 min, exit 0 = all passed
 ```
 
 Requirements, scenarios, the firmware matrix (`tests/emulator/matrix.py`) and the run times are in `tests/emulator/README.md`.
