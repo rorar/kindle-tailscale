@@ -9,34 +9,42 @@
 Tap on "Tailscale" (documents/kts-app.sh)
   → sh_integration_launcher (jailbreak) runs the scriptlet as root
   → /var/local/kmc/bin/kpm launch kindle-tailscale app 2>/dev/null
-  → launch.sh loads lib.sh and calls do_app:
-      register_waf    copies app/waf/* to /var/local/mesquite/kindle-tailscale/,
-                      writes i18n.js from package/i18n/*.txt (write_i18n_js),
+  → launch.sh loads lib.sh (and with it the app kit appkit/appkit.sh) and calls do_app,
+    which runs app_open of the kit:
+      register_waf    copies appkit/web/* and then app/waf/* to
+                      /var/local/mesquite/kindle-tailscale/, writes i18n.js from
+                      appkit/i18n/*.txt and package/i18n/*.txt (write_i18n_js),
                       and registers io.github.rorar.kindletailscale in /var/local/appreg.db
       stops an old app server, deletes the results of old jobs if no job runs
       writes session.js with port (40000-49999) and token (32 hex digits)
-      starts tcpsvd -c 4 -E 127.0.0.1 <port> sh app/server.sh
+      starts tcpsvd -c 4 -E 127.0.0.1 <port> sh appkit/server.sh
       lipc-set-prop com.lab126.appmgrd stop, then start app://io.github.rorar.kindletailscale
       starts the watcher: launch.sh app-watch <server PID> <port>
       waits up to 15 s until the app is in front, then the scriptlet ends
-  → mesquite shows index.html. It loads session.js, i18n.js, qrcode.js, app.js.
-    Until the first status: loading screen (icons/app.png, 3 dots, a step every 600 ms),
-    app.js requests /api/status every 2 s. No answer for 10 s: "no connection".
+  → mesquite shows index.html. It loads appkit.css, app.css, session.js, i18n.js,
+    appkit.js, qrcode.js, app.js.
+    Until the first status: loading screen of the kit (icons/app.png, the name, 3 dots,
+    a step every 600 ms); app.js requests /api/status every second.
+    No answer for 10 s: "no connection".
     Then app.js requests /api/status every 10 s, every 2.5 s during an action or a login.
     If the status has onboarding other than done, app.js opens the setup assistant.
-  → do_app_watch reads com.lab126.appmgrd activeApp every 2 s.
+  → app_watch (kit) reads com.lab126.appmgrd activeApp every 2 s.
     App no longer in front or 30 minutes over: stop the server, delete session.js.
     If session.js has a different port, a newer session runs. The watcher then
     stops only its own server and leaves session.js alone.
 ```
 
-`viewState(hadStatus, hasStatus, since, now)` in `app.js` decides what the page shows: `status` when a status is there, `loading` before the first status for `LOST_AFTER` (10000 ms) after the page loaded, else `lost`. The loading screen is the element `#loading` above the page. A timer changes the class of `#ldots` to `ld1`, `ld2`, `ld3`, so the dots appear one after another. E-ink has no smooth animation, so each step is one class change. `render` hides the loading screen at the end of the first complete status, or when `viewState` returns `lost`. After a first status, a failed request shows the text `app.lost` at once.
-
 No part runs continuously, except tailscaled itself. The app server runs only while the app is open.
 
-`config.xml` turns on no Kindle gestures. With a `kindle:gestures` block and no gesture handler in the page, a real finger tap crashed mesquite on a Paperwhite 4. Without the block, the touch screen sends normal mouse events. The app prevents the default action of `mousedown` and never disables a button, see [CHANGELOG.md](../../CHANGELOG.md) 0.2.3.
+### The app kit
 
-WebKit does not scroll the page for these mouse events. For a swipe, the touch driver sends one more event: one tick of the mouse wheel. WebKit scrolls 40 px for one tick, however far the finger moves. So `app.js` scrolls the page itself: between `mousedown` and `mouseup` the page follows the finger, and the wheel tick is not used. A press that moves less than 30 px is a tap and runs the button on `mouseup`. A press that moves further scrolls and runs nothing.
+The parts that do not depend on Tailscale come from the app kit of [kindle-devkit](https://github.com/rorar/kindle-devkit), folder `package/appkit/`: the session (`app_open`, `app_watch`), the HTTP server with its checks (`appkit/server.sh`), settings, texts, JSON, the registry entry, autostart and quick actions (`appkit/appkit.sh`), and in the page the touch handling, the buttons, the loading screen, the dialogs, the language and quick action dialogs and the folder picker (`appkit/web/appkit.js`, `appkit.css`). The kit's own documentation is `docs/appkit.md` in kindle-devkit.
+
+The package uses the kit unchanged. `tools/sync-appkit.sh` copies it from a kindle-devkit commit and writes `tools/appkit.sha256`; `tests/run.sh` fails if a vendored file differs. A fix to the kit belongs in kindle-devkit. `lib.sh` sets the kit's names (`AK_APP`, `AK_WAF_ID`, `AK_DEFAULTS`, `AK_QUICK_ACTIONS`, `AK_AUTOSTART_NOTE`) and checks the Tailscale settings in `app_valid_setting`. `app/api.sh` holds the actions of the app (`app_route`), `app.js` only the Tailscale page.
+
+**Loading screen:** `app.js` calls `AK.init` with the name and `icons/app.png`. The kit shows a normal block and hides the page with the class `ak-busy` on `<body>`. Up to 0.7, the app showed a fixed overlay; WebKit 534 did not paint it while the page loaded, and the page showed through. Each good answer calls `AK.online()`; a failed one asks `AK.offline()`, which returns `false` during the first 10 s, so the app tries again and shows no error yet.
+
+**Touch:** `config.xml` turns on no Kindle gestures. With a `kindle:gestures` block and no gesture handler in the page, a real finger tap crashed mesquite on a Paperwhite 4. Without the block, the touch screen sends normal mouse events. WebKit does not scroll the page for them; for a swipe, the touch driver sends one tick of the mouse wheel, and WebKit scrolls only 40 px for it. So the kit scrolls the page itself: between `mousedown` and `mouseup` the page follows the finger, and the wheel tick is not used. Buttons are bound with `AK.bindPress`: a press that moves less than 30 px is a tap and runs the button after `mouseup`; a press that moves further scrolls and runs nothing. No button is ever `disabled`, see [CHANGELOG.md](../../CHANGELOG.md) 0.2.3. `app.js` has no event handlers of its own; a test checks this.
 
 ## Sequence of a quick action
 
@@ -57,7 +65,7 @@ A button in the app runs the same function. For this, the app server starts `lau
 
 ```text
 Tap on "Receive" in the app
-  → app.js calls /api/taildrop, server.sh starts launch.sh taildrop as a job
+  → app.js calls /api/taildrop, app/api.sh starts launch.sh taildrop as a job
   → do_taildrop:
       BackendState is not "Running": "Tailscale is not connected", end
       self_tagged (tailscale status --json --peers=false contains "tag:"):
@@ -68,17 +76,26 @@ Tap on "Receive" in the app
       a timer kills this PID after 300 s (KTS_TAILDROP_WAIT)
       wait for the PID, then stop the timer and delete taildrop.pid
       taildrop.cancel exists: delete it, "Waiting for files was cancelled."
-      exit code 0: read the library again, "Files received."
+      exit code 0, taildrop_dir in /mnt/us/documents: read the library again, "Files received."
+      exit code 0, another folder: "Files received in <folder>." (no library scan)
       otherwise (timer or error): "No files waiting."
   → while the job runs, the app shows "Cancel" on the button
 Tap on "Cancel"
   → app.js calls /api/cancel
-  → server.sh: only if a job runs and job.name is "taildrop":
+  → app/api.sh: only if a job runs and job.name is "taildrop":
       touch taildrop.cancel, kill the PID from taildrop.pid, wait 1 s
   → answer: the state as JSON
 ```
 
 The status field `tagged` is `true` when tailscaled runs and `self_tagged` succeeds. The app then shows the text `app.taildropTagged` and does not activate **Receive**.
+
+### Taildrop folder
+
+The setting `taildrop_dir` is the folder for received files. New installs use `/mnt/us/taildrop` (from `settings.default`). Installs before 0.8.0 have `taildrop_dir=/mnt/us/documents` in their `settings.txt` and keep it; `install.sh` writes this line if it is missing in an existing `settings.txt`, so a missing line never moves the files of an old install.
+
+- `valid_taildrop_dir` in `lib.sh` allows only paths below `/mnt/us/` with `A-Z a-z 0-9 . _ - /`, without `..` and `//`, at most 200 characters.
+- The app row **Target folder** shows the path and whether the library shows the files (`taildrop_in_library`: the folder is `/mnt/us/documents` or below it). The dialog has a text field and **Choose a folder …**, the folder picker of the kit (`AK.folderPicker`, server action `dirs`). It sends the path hex-encoded (`AK.hex`): `set?k=taildrop_dir&v=<hex>`. The server decodes it with `param_hex`, removes a last `/`, checks it with `valid_taildrop_dir`, refuses a file (`notdir`), stores it and sets `taildrop_note=done`.
+- `taildrop_note` (`show` or `done`): while it is `show` and the folder is `/mnt/us/documents`, the app shows a note once, with **Use own folder** (sets `/mnt/us/taildrop`) and a close button (sets `done`, the folder stays).
 
 ## TUN mode
 
@@ -175,7 +192,7 @@ Two starts at the same time can leave a PID file that names a process that no lo
 
 ## Rules of the app server
 
-`tcpsvd` starts `app/server.sh` one time for each connection, with a maximum of 4 connections at the same time. The script reads the request from stdin and writes the answer to stdout. It checks in this sequence:
+`tcpsvd` starts `appkit/server.sh` (the server of the app kit) one time for each connection, with a maximum of 4 connections at the same time. The script reads the request from stdin and writes the answer to stdout. It sources `app/api.sh`, which loads `lib.sh` and defines `app_route`. It checks in this sequence:
 
 | Check | On failure |
 | --- | --- |
@@ -183,10 +200,10 @@ Two starts at the same time can leave a PID file that names a process that no lo
 | `Host` is exactly `127.0.0.1:<port>` | 403 |
 | no header `Origin` | 403 |
 | Parameter t is the token of the session | 403 |
-| Path starts with `/api/` | 404 |
-| Action is on the fixed list | 404 |
+| Path starts with `/api/`, the action has only `a-z 0-9 -` | 404 |
+| `app_route` in `app/api.sh` knows the action | 404 |
 
-The function `param` reads a parameter value only up to the first character that is not in `A-Za-z0-9._,-`.
+The function `param` returns a parameter value only if all its characters are in `A-Za-z0-9._,-`; otherwise it returns nothing, and the action answers 400. Up to 0.7, it cut the value at the first other character. Paths and addresses come hex-encoded and are read with `param_hex`, which refuses odd lengths, other characters, more than 512 bytes and control characters.
 
 | Action | Parameters | Answer | Effect |
 | --- | --- | --- | --- |
@@ -196,10 +213,12 @@ The function `param` reads a parameter value only up to the first character that
 | `rollback` | v: version | 202, 409, or 400 if v is not digits and dots | `launch.sh rollback <version>` as a background job |
 | `versions` | none | 200 with JSON | `current`, `latest`, `kept`, `remote`, `auto_update`, and the last 5 lines of `update.log`. `remote_versions` runs with a limit of 20 s. |
 | `catalogs` | none | 200 with JSON | OPDS addresses from KOReader (`koreader-proxy.lua catalogs`), each checked with `valid_probe_url` |
-| `probe` | u: address, hex-encoded | 200 with JSON, 400 for an invalid address | `hex_decode`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, only the status code |
+| `probe` | u: address, hex-encoded | 200 with JSON, 400 for an invalid address | `param_hex`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, only the status code |
+| `dirs` | p: folder, hex-encoded (default `/mnt/us`) | 200 with JSON, 400 for a path outside `/mnt/us` | `reply_dirs` of the kit: the subfolders for the folder picker, without hidden folders and links, at most 200 |
 | `done` | none | 200 with JSON | `set_setting onboarding done` |
-| `quick` | v: `on`, `off`, or a list | 200 with JSON, 400 for an invalid value | `set_setting quick_actions`, `install_scriptlets`, read the library again |
-| `set` | k: `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, or `mode`, v: value | 200 with JSON, 400 for a different name or an invalid value | `set_setting`. For `hostname`, `valid_setting` permits only `A-Za-z0-9-`, no `-` at the start or end, at most 63 characters. For `mode`: `auto`, `tun`, `userspace`. The app starts the job `start` after `hostname` or `mode` if tailscaled ran. |
+| `quick` | v: `on`, `off`, or a list | 200 with JSON, 400 for an invalid value | `set_setting quick_actions`, `install_scriptlets kts-` with the chosen actions, read the library again |
+| `set` | k: `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, `mode`, or `taildrop_note`, v: value | 200 with JSON, 400 for a different name or an invalid value | `set_from_query` of the kit, then `set_setting`. For `hostname`, `valid_setting` permits only `A-Za-z0-9-`, no `-` at the start or end, at most 63 characters. For `mode`: `auto`, `tun`, `userspace`. The app starts the job `start` after `hostname` or `mode` if tailscaled ran. |
+| `set` with k=`taildrop_dir` | v: folder, hex-encoded | 200 with JSON, 400 `value` or `notdir` | see "Taildrop folder" above |
 
 Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see [security.md](security.md).
 
@@ -208,10 +227,11 @@ Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see 
 | File | Task |
 | --- | --- |
 | `manifest.json` | KPM metadata: ID, version, platforms |
-| `install.sh` | KPM hook after unpacking. Creates folders, copies the app entry and, depending on `quick_actions`, the quick actions, registers the app page, installs the Tailscale programs. After an upgrade, starts Tailscale again if it was running before. Always ends with 0. |
+| `install.sh` | KPM hook after unpacking. Creates folders, copies the app entry and, depending on `quick_actions`, the quick actions, registers the app page, installs the Tailscale programs. In an existing `settings.txt` without `taildrop_dir`, it writes `/mnt/us/documents`. After an upgrade, starts Tailscale again if it was running before. Always ends with 0. |
 | `uninstall.sh` | KPM hook before deletion. Stops Tailscale and the app server. With `upgrade`, it records if Tailscale was running, and everything stays except the package folder. Without `upgrade`, it removes scriptlets, the app page and its registration, the programs in `bin/`, and the autostart job. Always ends with 0. |
 | `launch.sh` | All actions: `app`, `app-watch`, `quick-on`, `quick-off`, `quick`, `koreader-proxy-on`, `koreader-proxy-off`, `start`, `stop`, `status`, `taildrop`, `update`, `rollback`, `logout`, `auto-update`, `autostart-on`, `autostart-off`, `autostart-run`, `dns-keeper`, `report` |
-| `lib.sh` | Paths, settings with `set_setting`, languages with `msg`, checks, downloads, versions, KOReader functions, the test of an address, app registration with `register_waf` and `unregister_waf`, quick actions, helper functions |
+| `lib.sh` | Sets the names of the app kit and loads `appkit/appkit.sh`. Paths, the Tailscale settings (`app_valid_setting`, `valid_taildrop_dir`), checks, downloads, versions, KOReader functions, the test of an address |
+| `appkit/` | The app kit of kindle-devkit, unchanged: `appkit.sh` (settings, texts, JSON, app registration, session, autostart, quick actions), `server.sh` (HTTP checks, jobs), `web/` (`appkit.js`, `appkit.css`, status and action icons, flags), `i18n/` (texts `kit.*`) |
 | `tailscale.version` | Pinned Tailscale version with SHA-256 |
 | `settings.default` | Template for `settings.txt` |
 | `kmod/<name>/` | `tun.ko` for one Kindle kernel build, with `proc_version`, `sha256`, and `SOURCE.txt`. See "TUN mode" above. |
@@ -220,9 +240,9 @@ Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see 
 | `i18n/<code>.txt` | One language file for each language: texts of the scripts and of the app |
 | `scriptlets/kts-app.sh` | Library entry **Tailscale** with an icon. Opens the app. |
 | `scriptlets/kts-*.sh` | the 7 quick actions, one for each action |
-| `app/server.sh` | App server: answers one HTTP request of the app |
+| `app/api.sh` | The actions of the app (`app_route`), see "Rules of the app server" |
 | `app/koreader-proxy.lua` | Reads and changes the proxy in the KOReader settings. Runs with the luajit of KOReader. |
-| `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), the folder `flags/` with one SVG flag for each language and `none.svg`, and the folder `icons/` with the 4 status icons `state-ok.svg`, `state-off.svg`, `state-wait.svg`, `state-login.svg` and the app icon `app.png` |
+| `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), and the app icon `icons/app.png`. Flags and the status and pencil icons come from `appkit/web/`. |
 
 ## Legal files
 
@@ -246,6 +266,7 @@ The app shows a short version: the button **Info** at the foot opens `openInfoDi
 | Kept versions | `/mnt/us/kindle-tailscale/versions/<version>/` | for a rollback without download. They stay during an upgrade and after the uninstallation. |
 | KOReader backups | `/mnt/us/kindle-tailscale/koreader-backup/` | next to the original KOReader settings, readable over USB. They stay after the uninstallation. |
 | Settings | `/mnt/us/kindle-tailscale/settings.txt` | can be edited over USB |
+| Taildrop files | `taildrop_dir`: `/mnt/us/taildrop` (new installs) or `/mnt/us/documents` (installs before 0.8.0) | readable over USB; only files in `documents/` show in the library |
 | State | `/var/local/tailscale/` | not readable over USB, stays after restarts |
 | Update log and time of the last check | `/var/local/tailscale/update.log`, `update.checked` | stays after restarts, so that the weekly rhythm works |
 | App page, `i18n.js`, and `session.js` | `/var/local/mesquite/kindle-tailscale/` | mesquite loads the page from there. Not in the system area. |
@@ -253,11 +274,11 @@ The app shows a short version: the button **Info** at the foot opens `openInfoDi
 | Logs, PID, mode, app server PID, job files, Taildrop PID and cancel marker, update lock, list of versions, DNS keeper PID (`dns.pid`), Wi-Fi DNS file (`resolv.wifi`) | `/tmp/kindle-tailscale/` | tmpfs, so that `/var/local` does not become full |
 | DNS of the Kindle in TUN mode | `/var/run/resolv.conf` | tmpfs. `/etc/resolv.conf` points to it. Changed only with `tun_dns=on`. |
 | Device report | `/mnt/us/kindle-tailscale/device-report.tar.gz` | only after `launch.sh report`. The user copies it over USB. |
-| Autostart job | `/etc/upstart/kindle-tailscale.conf` | only after Autostart **On** |
+| Autostart job | `/etc/upstart/kindle-tailscale.conf` | only after Autostart **On**. Written by `ak_autostart_on` of the kit; the text is byte for byte the job of 0.7 and earlier (`tests/fixtures/kts-autostart.conf`), and a job that exists is not written again. |
 
 ## Status icons
 
-The folder `app/waf/icons/` has 4 SVG files, 56 × 56 pixels, black and white for e-ink. `stateIcon(s)` in `app.js` chooses one name:
+The folder `appkit/web/icons/` of the kit has 4 status icons, 56 × 56 pixels, black and white for e-ink. `stateIcon(s)` in `app.js` chooses one name:
 
 | Name | Condition, checked in this sequence | Image |
 | --- | --- | --- |
@@ -266,11 +287,23 @@ The folder `app/waf/icons/` has 4 SVG files, 56 × 56 pixels, black and white fo
 | `login` | `state` is `NeedsLogin` or `NeedsMachineAuth` | circle with an exclamation mark |
 | `off` | all other cases, also without a status | circle with an X |
 
-`iconImg(name)` returns the tag `<img class="sicon" src="icons/state-<name>.svg">`. The main screen shows it next to the state, the setup assistant in step `login`. `setIcon` changes the image only when the name changes, so the e-ink screen does not redraw it at each status.
+`AK.iconImg(name)` returns the tag `<img class="sicon" src="icons/state-<name>.svg">`. The main screen shows it next to the state, the setup assistant in step `login`. `AK.setIcon` changes the image only when the name changes, so the e-ink screen does not redraw it at each status.
 
-`icons/app.png` is the icon of the loading screen, 240 × 240 pixels, grayscale. It is the same image as the line `# Icon:` in `scriptlets/kts-app.sh`. A test checks that both are equal.
+The pencil `icons/edit.svg` of the kit marks the buttons that open an edit dialog: the device name, the Taildrop folder, and **Change device name** in the setup assistant. The Kindle font has no pencil character (U+270E), so it is an SVG.
 
-`register_waf` copies the folder with the rest of `app/waf/`.
+**App icon:** `tools/make-icon.py` (from kindle-devkit) draws both app pictures from one symbol, `tools/icons/tailscale.svg` (three connected nodes in a frame; own work, not the Tailscale logo, see [NOTICE.md](../../NOTICE.md)):
+
+```sh
+python3 tools/make-icon.py --symbol tools/icons/tailscale.svg --name Tailscale \
+    --scriptlet package/scriptlets/kts-app.sh --square package/app/waf/icons/app.png
+```
+
+- the library tile in the line `# Icon:` of `scriptlets/kts-app.sh`: 477 × 729 pixels, the symbol and the name "Tailscale" in DejaVu Serif Bold, like the tile of Jobman
+- `icons/app.png` for the loading screen: 240 × 240 pixels, the symbol only
+
+Both are grayscale with the 16 levels of the screen. The same symbol and tool versions give byte-identical files; `tests/run.sh` checks this when Pillow, `rsvg-convert` and DejaVu Serif are there.
+
+`register_waf` copies `appkit/web/` first, then `app/waf/`, into the page folder.
 
 ## Languages
 
@@ -278,20 +311,22 @@ Each language is one file `package/i18n/<code>.txt`. The code has 2 lowercase le
 
 - Each line has a key, the sign `=`, and the text, for example `app.connect=Connect`. Lines that start with `#` are comments.
 - `{1}`, `{2}`, and so on are placeholders.
-- `_name` is the name of the language in this language. `_flag` is the name of the flag image in `app/waf/flags/`, without `.svg`.
+- `_name` is the name of the language in this language. `_flag` is the name of the flag image in `appkit/web/flags/`, without `.svg`.
 - Keys without a prefix are messages of the scripts. Keys with `app.` are texts of the app.
 
 **Which language:** `lang` reads the setting `lang`. With `lang=auto`, `system_lang` reads the line `LANG=` from `/var/local/system/locale`, for example `de_DE`. `resolve_lang` then takes the first file that exists: `de_DE.txt`, `de.txt`, `en.txt`.
 
 **Scripts:** `msg KEY ARG …` prints one message. It reads the text from the language in use, then from `en.txt`, then it uses the key itself. It replaces `{1}`, `{2}` with the arguments.
 
-**App:** At each start of the app, `register_waf` writes all language files with `write_i18n_js` into one file `i18n.js`:
+The kit brings its own texts in `appkit/i18n/<code>.txt` (keys `kit.*`, for example the folder picker). A key that the app lacks comes from there; a key in the app's file wins.
+
+**App:** At each start of the app, `register_waf` writes all language files with `write_i18n_js` into one file `i18n.js`, the kit texts first:
 
 ```text
-var KTS_I18N = {"de":{"_name":"Deutsch",…},"en":{"_name":"English",…}};
+var AK_I18N = {"de":{"kit.cancel":"Abbrechen",…,"_name":"Deutsch",…},"en":{…}};
 ```
 
-`write_i18n_js` escapes backslashes and quotation marks. The function `t(key)` in `app.js` reads `app.<key>` from the language in `status.lang`, then from `en`, then it uses the key. `status.lang` comes from `lang` on the server. Thus the app and the scripts always use the same language. The language dialog lists all languages in `KTS_I18N`, sorted by `_name`, each with the image `flags/<_flag>.svg`.
+`write_i18n_js` escapes backslashes and quotation marks. `AK.t(key, …)` in the page reads `app.<key>` from the language in `status.lang` (`AK.setLang`), then from `en`, then it uses the key, and fills `{1}`, `{2}`. `status.lang` comes from `lang` on the server. Thus the app and the scripts always use the same language. The language dialog of the kit lists all languages in `AK_I18N`, sorted by `_name`, each with the image `flags/<_flag>.svg`.
 
 `tests/check-i18n.sh` checks the files, see [development.md](development.md).
 
@@ -371,12 +406,12 @@ The script sets `package.path` to `frontend/?.lua;common/?.lua`. Thus `require("
 The setup assistant is the section "onboarding" in `app.js`. It runs completely in the app page and uses only actions of the app server.
 
 - `OB_STEPS` has 9 steps: `lang`, `check`, `programs`, `login`, `mode`, `koreader`, `test`, `quick`, `autostart`.
-- The assistant draws itself into the overlay. It draws again at each new status, so that the login and the jobs update while it is open.
+- The assistant draws itself into the dialog of the kit (`AK.dialog`). It draws again at each new status, so that the login and the jobs update while it is open; the same HTML is not drawn again.
 - It opens one time for each page load if `status.onboarding` is not `done`. **Close** in step 1 and **Finish** in step 9 call `done`. The server then sets `onboarding` to `done`.
-- The language dialog, the device name dialog, the network mode dialog, and the quick actions dialog return to the assistant when they close.
+- The language dialog, the device name dialog, the network mode dialog, and the quick actions dialog return to the assistant when they close. The kit has one dialog at a time, so `subDialog` in `app.js` waits until the other dialog is closed and then draws the assistant again. The Taildrop folder dialog comes back the same way after the folder picker.
 - Step `mode` shows the setting (`mode_setting`) and the mode in use (`mode`) with the button **Choose network mode**. It is always complete. The dialog `openModeDialog` is the same as in the main screen: a different choice calls `set?k=mode`, and if tailscaled ran, the job `start`.
-- Step `login` shows the status icon, the device name with the button **Change device name**, and the text `app.qrMaking` while the job `start` runs without a login link.
-- Step `test` calls `catalogs` one time. For each test, the function `hex` encodes the address and calls `probe?u=<hex>`. For a character above code 126, `hex` returns nothing, and the app shows the code 000 without a request. A code other than 000 that does not start with 5 counts as success.
+- Step `login` shows the status icon, the device name with the button **Change device name** (with the pencil), and the text `app.qrMaking` while the job `start` runs without a login link.
+- Step `test` calls `catalogs` one time. For each test, `AK.hex` encodes the address as UTF-8 and calls `probe?u=<hex>`. The server refuses an address with characters outside `valid_probe_url` (400), and the app shows the code 000. A code other than 000 that does not start with 5 counts as success.
 
 ## Lifecycle with KPM
 
@@ -395,7 +430,7 @@ qingshan/tailscale also shows a web interface (WAF). A WAF cannot run shell comm
 This package solves this differently:
 
 - **Only while the app is open:** The scriptlet that you tap starts the app server. The scriptlet already runs as root. It needs no job in the system area and no continuous service. The watcher stops the app server when you leave the app, after 30 minutes at the latest. The Tailscale connection (tailscaled) keeps running. Only the buttons of the app need the app server.
-- **Fixed actions:** The server knows 17 actions. It checks values like the values from `settings.txt`. There is no general command channel.
+- **Fixed actions:** The server knows 19 actions. It checks values like the values from `settings.txt`. There is no general command channel.
 - **Token and checks:** Random port, random token, only `127.0.0.1`, check of `Host` and `Origin`, no CORS header.
 
 For the remaining limit, see [security.md](security.md): A program that runs on the Kindle can read `session.js` while the app is open.

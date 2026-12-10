@@ -12,7 +12,9 @@
 | `python3` | Create the repository manifest. In the tests: check the JSON of the app server. |
 | GNU `tar`, `gzip` | Pack the package |
 | optional: `luajit` | Tests of the KOReader proxy |
-| optional: `node` | Test that `i18n.js` is valid JavaScript |
+| optional: `node` | Tests of the app page (`tests/kit-web.js`, `tests/app-web.js`), and that `i18n.js` is valid JavaScript |
+| optional: Python `Pillow`, `rsvg-convert`, DejaVu Serif | Draw the app icon with `tools/make-icon.py`, and the test that the icon is made from its symbol |
+| optional: a kindle-devkit checkout | Update the app kit with `tools/sync-appkit.sh` |
 | optional: a Kindle with SSH | Test on real hardware |
 | optional: `docker` or `podman`, `curl`, `python3`, GNU `nm` | Build `tun.ko` for a new kernel, see below |
 
@@ -23,14 +25,15 @@
 - All absolute paths start with `$KT_ROOT`. The tests set this variable to a test folder.
 - The scripts never read `settings.txt` with `.`, only through `setting` and `get`.
 - `install.sh` and `uninstall.sh` always end with 0.
-- The app page in `package/app/waf/` uses only ES5. The Kindle shows it with WebKit 534. Its texts are in the language files, with the prefix `app.`. `app.js` reads them with `t("key")`.
-- The app prevents the default action of `mousedown`, runs a button on `mouseup` and never disables a button. It scrolls the page itself when the finger moves. `config.xml` has no `kindle:gestures` block. See [architecture.md](architecture.md).
-- The app server `app/server.sh` accepts only actions from its fixed list. A new action needs an entry there and a test.
+- The app page in `package/app/waf/` uses only ES5. The Kindle shows it with WebKit 534. Its texts are in the language files, with the prefix `app.`. `app.js` reads them with `t("key")` (`AK.t` of the kit). Use only literal keys, so `tests/check-i18n.sh` sees them.
+- Touch: buttons only with `AK.bindPress` of the app kit, never own `click`, `mousedown` or `touchstart` handlers; never `disabled` (`AK.setActive`); no `kindle:gestures` block in `config.xml`. The kit scrolls the page with the finger and runs a button on `mouseup`. Characters that the Kindle font lacks (for example the pencil U+270E) are SVG images. See [architecture.md](architecture.md).
+- The app server `appkit/server.sh` accepts only the actions that `app_route` in `app/api.sh` knows. A new action needs an entry there and a test. Paths and other text come hex-encoded (`AK.hex` in the page, `param_hex` on the server).
+- The app kit in `package/appkit/` is not changed here. A fix belongs in kindle-devkit; then copy the kit with `sh tools/sync-appkit.sh <kindle-devkit checkout> [commit]`. The script also copies `tools/make-icon.py` and `tests/kit-web.js` and writes `tools/appkit.sha256`; `tests/run.sh` checks the copy against it (`sh tools/sync-appkit.sh --check`).
 
 ## Check and test
 
 ```sh
-shellcheck -s sh -x package/*.sh package/app/server.sh package/scriptlets/*.sh tools/build.sh
+shellcheck -s sh -x package/*.sh package/app/api.sh package/appkit/*.sh package/scriptlets/*.sh tools/build.sh tools/sync-appkit.sh
 sh tests/run.sh
 sh tests/check-i18n.sh
 sh tests/check-docs.sh
@@ -45,27 +48,29 @@ The tests are sorted in groups:
 | lib | Reading settings, checks, kernel check |
 | install | Installation, app entry, registration of the app page, download and checksum |
 | start | Start, stop, status, login link, auth key, mode selection |
-| autostart | Autostart job and emergency stop |
+| autostart | Autostart job and emergency stop; the job is byte for byte `tests/fixtures/kts-autostart.conf` (the job of 0.7), and a job that exists is not written again |
+| upgrade from 0.7.1 | With `tests/fixtures/settings-0.7.1.txt`, the 0.7 job and two quick actions: settings, job and scriptlets stay byte for byte; Taildrop stays in `documents/`; a new install uses `/mnt/us/taildrop`; accepted and refused Taildrop folders |
 | uninstall | Uninstallation, upgrade, restart of Tailscale after the upgrade |
 | stale PID file | `daemon_pid` finds the running tailscaled and repairs the PID file |
 | TUN module and DNS | A module loads only for the exact `/proc/version` and with the right SHA-256, the shipped Paperwhite 4 module matches its `sha256` file, `dns_apply` puts `100.100.100.100` first and keeps the Wi-Fi server, `dns_restore` puts the Wi-Fi file back, `mode=auto` is the default |
-| taildrop and device name | Taildrop waits with `--wait`, refusal with an ACL tag, accepted and refused device names |
+| taildrop and device name | Taildrop waits with `--wait`, reads the library again only for a folder in `documents/`, refusal with an ACL tag, accepted and refused device names |
 | settings | `set_setting` and `json_str` |
 | updates | Update, health check, automatic return after a failed version, rollback without download, pause of the automatic update, 2 kept versions, automatic update once a week and with `auto_update=off` |
 | KOReader proxy | Refusal while KOReader runs, set and restore of the proxy, other settings stay, backup with time stamp, 5 backups, damaged settings file, OPDS addresses without passwords, KOReader not installed |
 | languages | `lang=auto` with and without a matching language file, placeholders, fallback to the key, `write_i18n_js`, `tests/check-i18n.sh` |
 | quick actions | `quick-on`, `quick-off`, lists such as `start,status`, refused lists, upgrade with hidden quick actions |
-| app server | `app/server.sh`: token, `Host`, `Origin`, method, fixed actions, jobs and 409, quick action lists, `probe`, `done`, `catalogs`, `set` with `hostname` and `mode`, `cancel` of a Taildrop job |
+| app server | `appkit/server.sh` with `app/api.sh`: token, `Host`, `Origin`, method, fixed actions, jobs and 409, quick action lists, `probe`, `done`, `catalogs`, `set` with `hostname`, `mode` and `taildrop_note`, `set` of `taildrop_dir` with a hex path, `dirs`, `cancel` of a Taildrop job |
 | app launch | `launch.sh app` and `app-watch`: session, port, token, start and end of the server, a newer session stays |
-| app page | `viewState` in `app.js` (loading screen for 10 s, then "no connection"), `app.js` is valid JavaScript, step `mode` in the setup assistant, app icon equals the icon of the library entry, GPL text next to `tun.ko`, legal files in the build, no `kindle:gestures`, no `disabled` |
+| app page | `app.js` is valid JavaScript; `tests/kit-web.js` (the kit's tests of `appkit.js`: taps, swipes, wheel tick, text fields, dialogs, loading screen, folder picker); `tests/app-web.js` (the Tailscale page on top of the kit in a stand-in page: loading screen, pencil at the device name and the Taildrop folder, Taildrop folder dialog with text field and folder picker, the note for old installs, setup assistant with **Change device name**, quick actions, mode, language, sign out, versions, login card, "no connection" after 10 s); the vendored kit matches `tools/appkit.sha256`; no own event handlers in `app.js`; step `mode` in the setup assistant; library tile 477 × 729 and app icon 240 × 240, made from `tools/icons/tailscale.svg`; GPL text next to `tun.ko`; legal files in the build; no `kindle:gestures`; no `disabled` |
 
-The group app page and the tests of `set` with `mode` are new in 0.7.0. The suite has 225 tests. Some tests need optional tools. Without them, the suite skips these tests:
+The groups upgrade from 0.7.1 and the tests of the Taildrop folder are new in 0.8.0. The suite has 386 tests, 119 of them from `tests/kit-web.js` and `tests/app-web.js`. Some tests need optional tools. Without them, the suite skips these tests:
 
 - without `luajit`: the 15 tests of the KOReader proxy that need KOReader's tools
 - without `python3`: the JSON check of the app server
-- without `node`: the JavaScript check of `i18n.js`, the test of `viewState`, and the JavaScript check of `app.js`
+- without `node`: the JavaScript check of `i18n.js`, `tests/kit-web.js`, `tests/app-web.js`, and the JavaScript check of `app.js`
+- without Pillow: the size check of the icons; without `rsvg-convert` or DejaVu Serif: the check that the icons are made from the symbol
 
-The server tests send a complete HTTP request through stdin to `app/server.sh`. They need no network.
+The server tests send a complete HTTP request through stdin to `appkit/server.sh`. They need no network.
 
 `tests/check-i18n.sh` checks the language files, see "Languages" below. `tests/check-docs.sh` checks that all scriptlet names, settings, and package files in the documentation exist.
 
@@ -89,7 +94,7 @@ Each language is one file in `package/i18n/`. The scripts and the app use the sa
 3. Keep each placeholder `{1}`, `{2}` in the translated text.
 4. Set `_name` to the name of the language in this language, for example `Français`.
 5. Set `_flag` to the name of the flag image without `.svg`, for example `fr`.
-6. Add the flag image as `package/app/waf/flags/<flag>.svg`.
+6. The flag images are part of the app kit, in `package/appkit/web/flags/`. If the flag is missing there, add it in kindle-devkit and copy the kit again (`tools/sync-appkit.sh`). The kit also needs a file `package/appkit/i18n/<code>.txt` with its texts; without it, the kit texts stay English, and `tests/check-i18n.sh` reports it.
 7. Run `sh tests/check-i18n.sh`.
 8. Correct each line that starts with `FAIL`. Repeat step 7 until the script prints "check-i18n: 0 problem(s)".
 
@@ -101,6 +106,7 @@ After the next installation, the language dialog of the app shows the new langua
 - Each key of `en.txt` exists in each other language file, with the same placeholders.
 - No other language file has a key that is not in `en.txt`.
 - Each key in `msg KEY` in the scripts and in `t("KEY")` in `app.js` exists in `en.txt`.
+- The texts of the app kit (`package/appkit/i18n/`): each kit file has each key of the kit's `en.txt` with the same placeholders, each language of the app has a kit file, and each `kt("KEY")` in `appkit.js` exists.
 
 A missing translation is an error in the check. On the Kindle, a missing text falls back to English.
 

@@ -58,7 +58,7 @@ KindleModding legt fest, dass Paket-Hooks nicht in den Systembereich (rootfs) sc
 
 ## Der App-Server
 
-Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum startet das Paket beim Öffnen der App einen kleinen HTTP-Server: busybox `tcpsvd` mit dem Skript `app/server.sh`. Der Server läuft mit den Rechten des Scriptlets, also als root.
+Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum startet das Paket beim Öffnen der App einen kleinen HTTP-Server: busybox `tcpsvd` mit dem Skript `appkit/server.sh` des App-Bausatzes, das jede Anfrage an `app/api.sh` weitergibt. Der Server läuft mit den Rechten des Scriptlets, also als root.
 
 **Was er annimmt:**
 
@@ -69,9 +69,9 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 - Die Kopfzeile `Host` muss genau `127.0.0.1:<port>` lauten. Sonst antwortet er mit 403. Das wehrt DNS-Rebinding ab.
 - Anfragen mit einer Kopfzeile `Origin` lehnt er mit 403 ab. Web-Seiten im Browser des Kindle senden diese Kopfzeile bei Skript-Anfragen an fremde Adressen.
 - Seine Antworten haben keine CORS-Kopfzeile. Eine Web-Seite aus dem Internet kann eine Antwort deshalb nicht lesen.
-- Der Server liest einen Parameterwert nur bis zum ersten Zeichen, das kein Buchstabe, keine Ziffer und keines von `. _ , -` ist.
+- Der Server nimmt einen Parameterwert nur, wenn alle seine Zeichen Buchstaben, Ziffern oder eines von `. _ , -` sind; sonst ist der Wert leer, und die Aktion antwortet 400. Pfade und Adressen kommen hex-kodiert; der Server lehnt ungerade Längen, andere Zeichen, mehr als 512 Bytes und Steuerzeichen wie einen Zeilenumbruch ab.
 
-**Was er tut:** Er kennt nur eine feste Liste von 17 Aktionen. Jede andere Anfrage bekommt 404.
+**Was er tut:** Er kennt nur eine feste Liste von 19 Aktionen. Jede andere Anfrage bekommt 404.
 
 | Aktion | Wirkung |
 | --- | --- |
@@ -85,7 +85,9 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 | `probe` mit u=Adresse | Ruft eine Adresse über den Proxy auf und liefert den HTTP-Statuscode. Siehe unten. |
 | `done` | Setzt `onboarding` auf `done`. |
 | `quick` mit v=on, v=off oder einer Liste | Setzt `quick_actions` und blendet die Quick Actions ein oder aus. |
-| `set` mit k=lang, k=ssh, k=auto_update, k=hostname, k=expiry_note oder k=mode | Setzt `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note` oder `mode`. Für `mode` sind nur `auto`, `tun` und `userspace` erlaubt. Jeder andere Name oder Wert bekommt 400. |
+| `set` mit k=lang, k=ssh, k=auto_update, k=hostname, k=expiry_note, k=mode oder k=taildrop_note | Setzt `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, `mode` oder `taildrop_note`. Für `mode` sind nur `auto`, `tun` und `userspace` erlaubt. Jeder andere Name oder Wert bekommt 400. |
+| `set` mit k=taildrop_dir und v=Ordner (hex) | Setzt den Taildrop-Ordner. Nur ein Pfad unter `/mnt/us/` mit Buchstaben, Ziffern, `. _ - /`, ohne `..` und `//`, höchstens 200 Zeichen; keine Datei. Jeder andere Wert bekommt 400. |
+| `dirs` mit p=Ordner (hex) | Liefert die Unterordner eines Ordners unter `/mnt/us` für die Ordnerwahl, auch nach dem Auflösen von Links; keine versteckten Ordner, keine Links, höchstens 200. Ein Pfad außerhalb von `/mnt/us` bekommt 400. Es liest nur Namen, keine Dateiinhalte. |
 
 Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein Wert aus einer Anfrage wird als Befehl ausgeführt. Der Server ist also kein allgemeiner Befehlskanal.
 
@@ -93,7 +95,7 @@ Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein W
 
 **Die Aktion `probe`:** Der Einrichtungs-Assistent nutzt sie für den Test eines Bücher-Servers.
 
-- Die App schickt die Adresse hex-kodiert, zum Beispiel `687474703a2f2f` für `http://`. Die Anfrage braucht so kein Escaping. Der Server nimmt in diesem Parameter nur die Ziffern 0 bis 9 und die Buchstaben a bis f an.
+- Die App schickt die Adresse hex-kodiert, zum Beispiel `687474703a2f2f` für `http://`. Die Anfrage braucht so kein Escaping. Der Server nimmt in diesem Parameter nur die Ziffern 0 bis 9 und die Buchstaben a bis f (auch A bis F) an.
 - Nach dem Dekodieren muss die Adresse mit `http://` oder `https://` beginnen. Sie darf höchstens 300 Zeichen haben. Sie darf nur Buchstaben, Ziffern und die Zeichen `. _ ~ : / ? # @ ! & * + , = % -` enthalten. Leerzeichen, Anführungszeichen, `;`, `$` und Klammern sind nicht erlaubt. Jede andere Adresse bekommt 400.
 - Der Server ruft `curl` mit der Adresse als einem einzigen Argument auf, über den lokalen Proxy von Tailscale, mit einer Grenze von 15 Sekunden. Keine Shell liest die Adresse.
 - Die Antwort enthält nur den HTTP-Statuscode, nicht den Inhalt der Seite.

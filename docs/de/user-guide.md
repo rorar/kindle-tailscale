@@ -7,7 +7,7 @@
 
 Tippe in der Bibliothek auf den Eintrag **Tailscale**. Nach einigen Sekunden zeigt der Kindle die App. Auf einem Kindle Paperwhite 4 dauert das etwa 4 Sekunden.
 
-**Ladebildschirm:** Bis die App den ersten Zustand hat, zeigt sie das App-Symbol in der Mitte des Bildschirms und darunter 3 schwarze Punkte. Die Punkte erscheinen nacheinander, 1, 2, 3, und dann wieder ab 1. Ist der erste Zustand da, zeigt die App den Hauptbildschirm. Antwortet der App-Server nicht innerhalb von etwa 10 Sekunden, zeigt die App „Keine Verbindung zur App. App schließen und neu öffnen.“ Diese Meldung zeigt die App auch, wenn der App-Server später nicht mehr antwortet. Antwortet der App-Server wieder, zeigt die App wieder den Zustand.
+**Ladebildschirm:** Bis die App den ersten Zustand hat, zeigt sie das App-Symbol in der Mitte des Bildschirms, den Namen „Tailscale“ und darunter 3 Punkte. Die Punkte werden nacheinander groß. In der Bibliothek hat der Eintrag **Tailscale** eine Kachel mit demselben Symbol und dem Namen, wie der Eintrag von Jobman. Ist der erste Zustand da, zeigt die App den Hauptbildschirm. Antwortet der App-Server nicht innerhalb von etwa 10 Sekunden, zeigt die App „Keine Verbindung zur App. App schließen und neu öffnen.“ Diese Meldung zeigt die App auch, wenn der App-Server später nicht mehr antwortet. Antwortet der App-Server wieder, zeigt die App wieder den Zustand.
 
 Die App fragt den Zustand alle 10 Sekunden ab. Während einer Aktion oder einer Anmeldung fragt sie alle 2,5 Sekunden. Du musst nichts neu laden.
 
@@ -20,12 +20,14 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 | QR-Code und Link | Erscheint, wenn eine Anmeldung nötig ist. Scanne den QR-Code mit dem Handy. Darunter steht derselbe Link als Text. Solange **Verbinden** läuft und noch kein Link da ist, zeigt die Karte „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. |
 | **Verbinden** / **Trennen** | Startet Tailscale und verbindet den Kindle mit dem Tailnet, oder beendet Tailscale. Die Anmeldung bleibt beim Trennen gespeichert. Während einer Aktion steht dort „Bitte warten …“. |
 | Meldungsfeld | Während einer Aktion: der Name der Aktion und die letzten 4 Zeilen ihrer Meldungen. Danach: das Ergebnis, zum Beispiel „Dateien empfangen.“ |
+| Taildrop-Hinweis | Nur auf einem Kindle, der kindle-tailscale schon vor 0.8.0 hatte, einmal: Taildrop legt Dateien nach `/mnt/us/documents`, neue Installationen nutzen einen eigenen Ordner `/mnt/us/taildrop`. **Eigenen Ordner verwenden** stellt auf `/mnt/us/taildrop` um. Das × schließt den Hinweis, und der Ordner bleibt. Siehe „Taildrop-Ordner“ unten. |
 | Taildrop, Knopf **Abholen** / **Abbrechen** | **Abholen** wartet bis zu 5 Minuten auf Dateien, die du mit Taildrop an den Kindle schickst. Während des Wartens zeigt der Knopf **Abbrechen**. **Abbrechen** beendet das Warten. **Abholen** geht nur, wenn die App „Verbunden“ zeigt und der Kindle kein ACL-Tag hat. Siehe „Taildrop“ unten. |
+| Zielordner, Knopf **Ändern** mit Stift | Zeigt den Ordner für Taildrop-Dateien und ob die Bibliothek sie zeigt, zum Beispiel „/mnt/us/taildrop · nicht in der Bibliothek“. Der Knopf öffnet den Dialog „Ordner für Taildrop“. Siehe „Taildrop-Ordner“ unten. |
 | Tailscale-Programme, Knopf **Versionen** | Zeigt die installierte Tailscale-Version und das automatische Update, zum Beispiel „1.106.4 · Auto-Update wöchentlich“. Der Knopf öffnet den Versionen-Dialog. Siehe „Versionen und Updates“ unten. |
 | Proxy in KOReader, **Aus** / **An** | Trägt den Proxy von Tailscale in KOReader ein oder spielt die alten Werte zurück. Siehe „KOReader-Proxy“ unten. Ohne KOReader zeigt die Zeile „KOReader ist nicht installiert“ und hat keine Knöpfe. |
 | Autostart, **Aus** / **An** | Schaltet den Start beim Einschalten des Kindle ein oder aus. **An** braucht ein zweites Tippen innerhalb von 10 Sekunden. Siehe „Autostart“ unten. |
 | Quick Actions, Knopf | Zeigt **Aus**, **Alle** oder eine Anzahl, zum Beispiel „3 von 7“. Der Knopf öffnet einen Dialog mit einem Kästchen pro Quick Action. Siehe „Quick Actions“ unten. |
-| Gerätename, Knopf | Der Knopf zeigt den Namen des Kindle in deinem Tailnet, zum Beispiel „kindle“. Er öffnet den Dialog „Gerätename“. Siehe „Gerätename“ unten. |
+| Gerätename, Knopf mit Stift | Der Knopf zeigt den Namen des Kindle in deinem Tailnet, zum Beispiel „kindle“, und einen Stift. Er öffnet den Dialog „Gerätename“. Siehe „Gerätename“ unten. |
 | Netzwerkmodus, Knopf | Der Knopf zeigt die Einstellung: **Automatisch**, **TUN** oder **Nur Proxy**. Unter dem Namen zeigt die Zeile den Modus in Gebrauch, zum Beispiel „Jetzt in Gebrauch: TUN (alle Programme)“. Wenn Tailscale aus ist: „Tailscale ist aus. Der Modus gilt beim nächsten Verbinden.“ Der Knopf öffnet den Dialog „Netzwerkmodus“. Siehe „Netzwerkmodus“ unten. |
 | Tailscale-SSH, **Aus** / **An** | Setzt `ssh`. Läuft Tailscale, verbindet die App neu, damit die Einstellung wirkt. |
 | Sprache, Knopf | Zeigt Flagge und Namen der benutzten Sprache. Bei der automatischen Sprache steht zusätzlich „Sprache des Kindle“ dort. Der Knopf öffnet den Sprach-Dialog. Siehe „Sprache“ unten. |
@@ -241,11 +243,11 @@ Tailscale zeigt den Namen in Kleinbuchstaben. Verletzt der Name eine Regel, zeig
 **Gerätenamen ändern:**
 
 1. Öffne die App **Tailscale**.
-2. Tippe in der Zeile „Gerätename“ auf den Knopf mit dem Namen.
+2. Tippe in der Zeile „Gerätename“ auf den Knopf mit dem Namen und dem Stift.
 3. Tippe im Dialog „Gerätename“ den neuen Namen ein, zum Beispiel kindle-anna.
 4. Tippe auf **Speichern**.
 
-Die App speichert den Namen als `hostname` in `settings.txt`. Läuft Tailscale, verbindet die App neu, damit der neue Name wirkt. **Abbrechen** schließt den Dialog ohne Änderung. In Schritt 4 des Einrichtungs-Assistenten öffnet **Gerätenamen ändern** denselben Dialog.
+Die App speichert den Namen als `hostname` in `settings.txt`. Läuft Tailscale, verbindet die App neu, damit der neue Name wirkt. **Abbrechen** schließt den Dialog ohne Änderung. In Schritt 4 des Einrichtungs-Assistenten öffnet **Gerätenamen ändern** (mit dem Stift) denselben Dialog.
 
 Ein neuer Name ändert auch den MagicDNS-Namen des Kindle. Die Tailscale-Adresse, zum Beispiel `100.64.0.1`, bleibt gleich. Was das für Tailnet-Regeln heißt, steht in [tailnet-admins.md](tailnet-admins.md).
 
@@ -386,7 +388,7 @@ Danach verschwindet der Hinweis in der App.
 
 ## Einstellungen
 
-Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 7 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname` und `mode`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
+Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 9 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir` und `taildrop_note`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
 
 | Name | Bedeutung | Standard | Erlaubte Werte |
 | --- | --- | --- | --- |
@@ -395,7 +397,8 @@ Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Spe
 | `tun_dns` | Nur im TUN-Modus. `on`: Tailnet-Namen wie bookserver funktionieren in jedem Programm. Das Paket trägt den Resolver von Tailscale als ersten in `/var/run/resolv.conf` ein. `off`: Das Paket ändert diese Datei nicht. | `on` | `on`, `off` |
 | `proxy` | Adresse des lokalen Proxys. SOCKS5 und HTTP teilen sich den Port. | `127.0.0.1:1055` | `127.0.0.1:<port>` |
 | `ssh` | Tailscale-SSH: Geräte im Tailnet dürfen eine root-Shell auf dem Kindle öffnen, wenn deine Tailnet-Regeln das erlauben. Schalter in der App. | `off` | `on`, `off` |
-| `taildrop_dir` | Ordner für Taildrop-Dateien | `/mnt/us/documents` | Pfad unter `/mnt/us` |
+| `taildrop_dir` | Ordner für Taildrop-Dateien. Nur Dateien in `/mnt/us/documents` oder einem Ordner darin zeigt die Kindle-Bibliothek. Dialog in der App, siehe „Taildrop-Ordner“ unten. | `/mnt/us/taildrop`; Installationen vor 0.8.0 behalten `/mnt/us/documents` | Pfad unter `/mnt/us`, nur Buchstaben, Ziffern, `. _ - /`, kein `..` |
+| `taildrop_note` | Der Hinweis zum Taildrop-Ordner von Installationen vor 0.8.0. `done`, nachdem du ihn geschlossen oder einen Ordner gewählt hast. | `show` | `show`, `done` |
 | `no_logs` | `on`: tailscaled schickt keine Logs an Tailscale. Der Tailscale-Support kann dann nicht helfen. | `off` | `on`, `off` |
 | `lang` | Sprache der App und der Meldungen. `auto` folgt der Sprache des Kindle. Dialog in der App. | `auto` | `auto` oder der Name einer Sprachdatei in `package/i18n/`, zum Beispiel `en`, `de` |
 | `quick_actions` | Einzelne Einträge in der Bibliothek. `on`: alle 7. `off`: keiner, nur der Eintrag **Tailscale**. Oder eine Liste, zum Beispiel `start,stop`. Dialog in der App. | `off` | `on`, `off` oder eine Liste aus `start`, `stop`, `status`, `taildrop`, `update`, `autostart-on`, `autostart-off`, durch Kommas getrennt |
@@ -414,13 +417,28 @@ Mit Taildrop schickst du Dateien von anderen Geräten im Tailnet an den Kindle.
 1. Öffne am Kindle die App **Tailscale**.
 2. Tippe in der Zeile „Taildrop“ auf **Abholen**. Die Zeile zeigt „Warte auf Dateien. Schicke sie jetzt von deinem anderen Gerät.“
 3. Schicke die Datei am Handy oder Computer per Taildrop an den Kindle.
-4. Warte, bis das Meldungsfeld „Dateien empfangen. Die Bibliothek aktualisiert sich gleich.“ zeigt.
+4. Warte, bis das Meldungsfeld „Dateien empfangen in /mnt/us/taildrop.“ zeigt. Bei einem Ordner in `documents/` zeigt es „Dateien empfangen. Die Bibliothek aktualisiert sich gleich.“
 
-Die Datei liegt danach im Ordner aus `taildrop_dir`. Dateien, die du vor dem Tippen auf **Abholen** geschickt hast, kommen ebenfalls an. Gibt es schon eine Datei mit demselben Namen, bekommt die neue Datei einen geänderten Namen.
+Die Datei liegt danach im Ordner aus `taildrop_dir`, siehe „Taildrop-Ordner“ unten. Dateien, die du vor dem Tippen auf **Abholen** geschickt hast, kommen ebenfalls an. Gibt es schon eine Datei mit demselben Namen, bekommt die neue Datei einen geänderten Namen.
 
 Die App wartet bis zu 5 Minuten. Kommt in dieser Zeit keine Datei, zeigt das Meldungsfeld „Keine Dateien vorhanden.“ Willst du früher aufhören, tippe in der Zeile „Taildrop“ auf **Abbrechen**. Das Meldungsfeld zeigt dann „Das Warten auf Dateien wurde abgebrochen.“
 
 Mit Quick Actions geht es auch ohne App: Tippe auf **Tailscale Taildrop**. Auch das wartet bis zu 5 Minuten, lässt sich aber nicht abbrechen.
+
+### Taildrop-Ordner
+
+Die Zeile „Zielordner“ zeigt, wohin empfangene Dateien kommen.
+
+- **Neue Installationen:** `/mnt/us/taildrop`, im USB-Speicher neben `documents`. Die Kindle-Bibliothek zeigt Dateien dort nicht. KOReader findet sie mit seinem Dateibrowser.
+- **Installationen vor 0.8.0:** behalten `/mnt/us/documents`, wo die Bibliothek die Dateien zeigt. Die App zeigt einmal einen Hinweis. **Eigenen Ordner verwenden** stellt auf `/mnt/us/taildrop` um; das × schließt den Hinweis und behält `documents`. Dateien, die schon da sind, bleiben, wo sie sind.
+
+**Einen Ordner wählen:**
+
+1. Tippe in der Zeile „Zielordner“ auf **Ändern**.
+2. Tippe den Pfad in das Textfeld, zum Beispiel `/mnt/us/documents/Taildrop`. Oder tippe auf **Ordner wählen …**: Die Ordnerliste zeigt die Ordner des USB-Speichers. Tippe auf einen Ordner, um ihn zu öffnen, auf **Eine Ebene nach oben**, um zurückzugehen, und auf **Diesen Ordner wählen**, um ihn zu nehmen. Der Dialog „Ordner für Taildrop“ zeigt dann den Pfad.
+3. Tippe auf **Speichern**.
+
+Der Ordner muss unter `/mnt/us` liegen. Sein Pfad darf nur Buchstaben, Ziffern, „.“, „_“, „-“ und „/“ enthalten. Ein Ordner mit Leerzeichen oder Umlaut im Namen kann nicht das Ziel sein; der Dialog zeigt dann einen Hinweis und speichert nichts. Der Ordner muss noch nicht existieren: Taildrop legt ihn mit der ersten Datei an. Die Bibliothek liest ihren Inhalt nach Taildrop nur neu ein, wenn der Ordner `/mnt/us/documents` ist oder darin liegt.
 
 ### Taildrop und ACL-Tags
 

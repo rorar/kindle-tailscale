@@ -10,7 +10,7 @@ kindle-tailscale is an unofficial app. It is not made, endorsed, or supported by
 - "Kindle" and "Amazon" are trademarks of Amazon.com, Inc. or its affiliates.
 - Other names and trademarks belong to their owners.
 
-The names are used only to say what the app works with.
+The names are used only to say what the app works with. The app symbol (three connected nodes in a frame, `tools/icons/tailscale.svg`) is own work and not the Tailscale logo.
 
 ## License
 
@@ -38,7 +38,7 @@ kindle-tailscale ist eine inoffizielle App. Sie stammt nicht von Tailscale Inc. 
 - „Kindle“ und „Amazon“ sind Marken von Amazon.com, Inc. oder verbundenen Unternehmen.
 - Andere Namen und Marken gehören ihren Inhabern.
 
-Die Namen stehen nur hier, um zu sagen, womit die App zusammenarbeitet.
+Die Namen stehen nur hier, um zu sagen, womit die App zusammenarbeitet. Das App-Symbol (drei verbundene Knoten in einem Rahmen, `tools/icons/tailscale.svg`) ist eigene Arbeit und nicht das Tailscale-Logo.
 
 ### Lizenz
 

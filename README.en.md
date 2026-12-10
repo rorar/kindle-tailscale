@@ -17,7 +17,7 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 - **Quick actions** if you want them: up to 7 single entries in the library, each one selectable in the app
 - **TUN for every program**, also on the Paperwhite 4 (bundled kernel module). Every program on the Kindle reaches the tailnet and its names, without a proxy setting. You choose the **network mode** (Automatic, TUN, Proxy only) in the app.
 - **Proxy for KOReader** on `127.0.0.1:1055`, SOCKS5 and HTTP. The app enters it in KOReader, with backup and undo.
-- **Taildrop:** send files from your phone to the Kindle. The app waits up to 5 minutes, and you can cancel the wait. Not possible on a Kindle with an ACL tag.
+- **Taildrop:** send files from your phone to the Kindle. The app waits up to 5 minutes, and you can cancel the wait. You choose the target folder in the app (default `/mnt/us/taildrop`). Not possible on a Kindle with an ACL tag.
 - **Update** of the Tailscale programs, with checksum, also offline
 - **Automatic update** once a week, with a check: if the new version does not work, the old one comes back. Go back to one of 2 kept versions, or download an older one.
 - **Languages:** German and English, automatically like the Kindle. A new language is one file and a flag image.

@@ -12,7 +12,9 @@
 | `python3` | Repository-Manifest erzeugen. In den Tests: JSON des App-Servers prüfen. |
 | GNU `tar`, `gzip` | Paket packen |
 | optional: `luajit` | Tests des KOReader-Proxys |
-| optional: `node` | Test, dass `i18n.js` gültiges JavaScript ist |
+| optional: `node` | Tests der App-Seite (`tests/kit-web.js`, `tests/app-web.js`) und dass `i18n.js` gültiges JavaScript ist |
+| optional: Python `Pillow`, `rsvg-convert`, DejaVu Serif | Das App-Symbol mit `tools/make-icon.py` zeichnen, und der Test, dass das Symbol aus seiner Quelle stammt |
+| optional: ein Checkout von kindle-devkit | Den App-Bausatz mit `tools/sync-appkit.sh` erneuern |
 | optional: ein Kindle mit SSH | Test auf echter Hardware |
 | optional: `docker` oder `podman`, `curl`, `python3`, GNU `nm` | `tun.ko` für einen neuen Kernel bauen, siehe unten |
 
@@ -23,14 +25,15 @@
 - Alle absoluten Pfade beginnen mit `$KT_ROOT`. Die Tests setzen diese Variable auf einen Testordner.
 - `settings.txt` wird nie mit `.` eingelesen, nur über `setting` und `get`.
 - `install.sh` und `uninstall.sh` enden immer mit 0.
-- Die App-Seite in `package/app/waf/` nutzt nur ES5. Der Kindle zeigt sie mit WebKit 534. Ihre Texte stehen in den Sprachdateien, mit der Vorsilbe `app.`. `app.js` liest sie mit `t("key")`.
-- Die App verhindert die Standardaktion von `mousedown`, löst einen Knopf bei `mouseup` aus und deaktiviert nie einen Knopf. Sie scrollt die Seite selbst, wenn der Finger sich bewegt. `config.xml` hat keinen `kindle:gestures`-Block. Siehe [architecture.md](architecture.md).
-- Der App-Server `app/server.sh` nimmt nur Aktionen von seiner festen Liste an. Eine neue Aktion braucht einen Eintrag dort und einen Test.
+- Die App-Seite in `package/app/waf/` nutzt nur ES5. Der Kindle zeigt sie mit WebKit 534. Ihre Texte stehen in den Sprachdateien, mit der Vorsilbe `app.`. `app.js` liest sie mit `t("key")` (`AK.t` des Bausatzes). Nur feste Schlüssel nutzen, damit `tests/check-i18n.sh` sie sieht.
+- Touch: Knöpfe nur mit `AK.bindPress` des App-Bausatzes, nie eigene `click`-, `mousedown`- oder `touchstart`-Handler; nie `disabled` (`AK.setActive`); kein `kindle:gestures`-Block in `config.xml`. Der Bausatz scrollt die Seite mit dem Finger und löst einen Knopf bei `mouseup` aus. Zeichen, die der Kindle-Schrift fehlen (zum Beispiel der Stift U+270E), sind SVG-Bilder. Siehe [architecture.md](architecture.md).
+- Der App-Server `appkit/server.sh` nimmt nur die Aktionen an, die `app_route` in `app/api.sh` kennt. Eine neue Aktion braucht einen Eintrag dort und einen Test. Pfade und anderer Text kommen hex-kodiert (`AK.hex` in der Seite, `param_hex` im Server).
+- Der App-Bausatz in `package/appkit/` wird hier nicht geändert. Eine Korrektur gehört nach kindle-devkit; danach den Bausatz mit `sh tools/sync-appkit.sh <kindle-devkit-Checkout> [Commit]` kopieren. Das Skript kopiert auch `tools/make-icon.py` und `tests/kit-web.js` und schreibt `tools/appkit.sha256`; `tests/run.sh` prüft die Kopie dagegen (`sh tools/sync-appkit.sh --check`).
 
 ## Prüfen und testen
 
 ```sh
-shellcheck -s sh -x package/*.sh package/app/server.sh package/scriptlets/*.sh tools/build.sh
+shellcheck -s sh -x package/*.sh package/app/api.sh package/appkit/*.sh package/scriptlets/*.sh tools/build.sh tools/sync-appkit.sh
 sh tests/run.sh
 sh tests/check-i18n.sh
 sh tests/check-docs.sh
@@ -45,27 +48,29 @@ Die Tests sind in Gruppen geordnet:
 | lib | Einstellungen lesen, Prüfungen, Kernel-Check |
 | install | Installation, App-Eintrag, Registrierung der App-Seite, Download und Prüfsumme |
 | start | Start, Stop, Status, Anmelde-Link, Auth-Key, Moduswahl |
-| autostart | Autostart-Job und Notschalter |
+| autostart | Autostart-Job und Notschalter; der Job ist Byte für Byte `tests/fixtures/kts-autostart.conf` (der Job von 0.7), und ein vorhandener Job wird nicht neu geschrieben |
+| upgrade from 0.7.1 | Mit `tests/fixtures/settings-0.7.1.txt`, dem Job von 0.7 und zwei Quick Actions: Einstellungen, Job und Scriptlets bleiben Byte für Byte; Taildrop bleibt in `documents/`; eine neue Installation nutzt `/mnt/us/taildrop`; angenommene und abgelehnte Taildrop-Ordner |
 | uninstall | Deinstallation, Upgrade, Neustart von Tailscale nach dem Upgrade |
 | stale PID file | `daemon_pid` findet das laufende tailscaled und repariert die PID-Datei |
 | TUN module and DNS | Ein Modul lädt nur bei genau gleichem `/proc/version` und richtiger SHA-256, das mitgelieferte Modul des Paperwhite 4 passt zu seiner Datei `sha256`, `dns_apply` setzt `100.100.100.100` an den Anfang und behält den Server des WLANs, `dns_restore` spielt die Datei des WLANs zurück, `mode=auto` ist der Standard |
-| taildrop and device name | Taildrop wartet mit `--wait`, Ablehnung mit ACL-Tag, angenommene und abgelehnte Gerätenamen |
+| taildrop and device name | Taildrop wartet mit `--wait`, liest die Bibliothek nur bei einem Ordner in `documents/` neu ein, Ablehnung mit ACL-Tag, angenommene und abgelehnte Gerätenamen |
 | settings | `set_setting` und `json_str` |
 | updates | Update, Gesundheitsprüfung, automatische Rückkehr nach einer gescheiterten Version, Rollback ohne Download, Pause des automatischen Updates, 2 gespeicherte Versionen, automatisches Update einmal pro Woche und mit `auto_update=off` |
 | KOReader proxy | Ablehnung, solange KOReader läuft, Setzen und Zurückspielen des Proxys, andere Einstellungen bleiben, Sicherung mit Zeitstempel, 5 Sicherungen, beschädigte Einstellungsdatei, OPDS-Adressen ohne Passwörter, KOReader nicht installiert |
 | languages | `lang=auto` mit und ohne passende Sprachdatei, Platzhalter, Rückfall auf den Schlüssel, `write_i18n_js`, `tests/check-i18n.sh` |
 | quick actions | `quick-on`, `quick-off`, Listen wie `start,status`, abgelehnte Listen, Upgrade mit ausgeblendeten Quick Actions |
-| app server | `app/server.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname` und `mode`, `cancel` eines Taildrop-Jobs |
+| app server | `appkit/server.sh` mit `app/api.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname`, `mode` und `taildrop_note`, `set` von `taildrop_dir` mit Hex-Pfad, `dirs`, `cancel` eines Taildrop-Jobs |
 | app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers, eine neuere Sitzung bleibt |
-| app page | `viewState` in `app.js` (Ladebildschirm für 10 s, dann „keine Verbindung“), `app.js` ist gültiges JavaScript, Schritt `mode` im Einrichtungs-Assistenten, App-Symbol gleich dem Symbol des Bibliothekseintrags, GPL-Text neben `tun.ko`, rechtliche Dateien im Build, kein `kindle:gestures`, kein `disabled` |
+| app page | `app.js` ist gültiges JavaScript; `tests/kit-web.js` (die Tests des Bausatzes für `appkit.js`: Tippen, Wischen, Mausrad-Schritt, Textfelder, Dialoge, Ladebildschirm, Ordnerwahl); `tests/app-web.js` (die Tailscale-Seite auf dem Bausatz in einer Ersatz-Seite: Ladebildschirm, Stift am Gerätenamen und am Taildrop-Ordner, Dialog für den Taildrop-Ordner mit Textfeld und Ordnerwahl, der Hinweis für alte Installationen, Einrichtungs-Assistent mit **Gerätenamen ändern**, Quick Actions, Modus, Sprache, Abmelden, Versionen, Anmelde-Karte, „keine Verbindung“ nach 10 s); der kopierte Bausatz passt zu `tools/appkit.sha256`; keine eigenen Ereignis-Handler in `app.js`; Schritt `mode` im Einrichtungs-Assistenten; Bibliothekskachel 477 × 729 und App-Symbol 240 × 240, gemacht aus `tools/icons/tailscale.svg`; GPL-Text neben `tun.ko`; rechtliche Dateien im Build; kein `kindle:gestures`; kein `disabled` |
 
-Neu in 0.7.0 sind die Gruppe app page und die Tests von `set` mit `mode`. Die Suite hat 225 Tests. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
+Neu in 0.8.0 sind die Gruppe upgrade from 0.7.1 und die Tests des Taildrop-Ordners. Die Suite hat 386 Tests, 119 davon aus `tests/kit-web.js` und `tests/app-web.js`. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
 
 - ohne `luajit`: die 15 Tests des KOReader-Proxys, die die Werkzeuge von KOReader brauchen
 - ohne `python3`: die JSON-Prüfung des App-Servers
-- ohne `node`: die JavaScript-Prüfung von `i18n.js`, der Test von `viewState` und die JavaScript-Prüfung von `app.js`
+- ohne `node`: die JavaScript-Prüfung von `i18n.js`, `tests/kit-web.js`, `tests/app-web.js` und die JavaScript-Prüfung von `app.js`
+- ohne Pillow: die Größenprüfung der Symbole; ohne `rsvg-convert` oder DejaVu Serif: die Prüfung, dass die Symbole aus der Quelle stammen
 
-Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `app/server.sh`. Sie brauchen kein Netz.
+Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `appkit/server.sh`. Sie brauchen kein Netz.
 
 `tests/check-i18n.sh` prüft die Sprachdateien, siehe „Sprachen“ unten. `tests/check-docs.sh` prüft, dass alle in der Doku genannten Scriptlet-Namen, Einstellungen und Paketdateien existieren.
 
@@ -89,7 +94,7 @@ Jede Sprache ist eine Datei in `package/i18n/`. Die Skripte und die App nutzen d
 3. Behalte jeden Platzhalter `{1}`, `{2}` im übersetzten Text.
 4. Setze `_name` auf den Namen der Sprache in dieser Sprache, zum Beispiel `Français`.
 5. Setze `_flag` auf den Namen des Flaggenbilds ohne `.svg`, zum Beispiel `fr`.
-6. Lege das Flaggenbild als `package/app/waf/flags/<flag>.svg` ab.
+6. Die Flaggenbilder gehören zum App-Bausatz, in `package/appkit/web/flags/`. Fehlt die Flagge dort, füge sie in kindle-devkit hinzu und kopiere den Bausatz neu (`tools/sync-appkit.sh`). Der Bausatz braucht auch eine Datei `package/appkit/i18n/<code>.txt` mit seinen Texten; ohne sie bleiben die Texte des Bausatzes englisch, und `tests/check-i18n.sh` meldet das.
 7. Führe `sh tests/check-i18n.sh` aus.
 8. Korrigiere jede Zeile, die mit `FAIL` beginnt. Wiederhole Schritt 7, bis das Skript „check-i18n: 0 problem(s)“ ausgibt.
 
@@ -101,6 +106,7 @@ Nach der nächsten Installation zeigt der Sprach-Dialog der App die neue Sprache
 - Jeder Schlüssel aus `en.txt` steht in jeder anderen Sprachdatei, mit denselben Platzhaltern.
 - Keine andere Sprachdatei hat einen Schlüssel, der nicht in `en.txt` steht.
 - Jeder Schlüssel in `msg KEY` in den Skripten und in `t("KEY")` in `app.js` steht in `en.txt`.
+- Die Texte des App-Bausatzes (`package/appkit/i18n/`): Jede Datei des Bausatzes hat jeden Schlüssel seiner `en.txt` mit denselben Platzhaltern, jede Sprache der App hat eine Datei des Bausatzes, und jedes `kt("KEY")` in `appkit.js` existiert.
 
 Eine fehlende Übersetzung ist in der Prüfung ein Fehler. Auf dem Kindle fällt ein fehlender Text auf Englisch zurück.
 

@@ -7,7 +7,7 @@
 
 In the library, tap the entry **Tailscale**. After a few seconds, the Kindle shows the app. On a Kindle Paperwhite 4, this takes approximately 4 seconds.
 
-**Loading screen:** Until the app has the first state, it shows the app icon in the middle of the screen and 3 black dots below it. The dots appear one after another, 1, 2, 3, and then again from 1. When the first state is there, the app shows the main screen. If the app server does not answer within approximately 10 seconds, the app shows "No connection to the app. Close the app and open it again." The app shows this message also if the app server stops answering later. If the app server answers again, the app shows the state again.
+**Loading screen:** Until the app has the first state, it shows the app icon in the middle of the screen, the name "Tailscale" and 3 dots below it. The dots grow one after another. In the library, the entry **Tailscale** has a tile with the same icon and the name, like the entry of Jobman. When the first state is there, the app shows the main screen. If the app server does not answer within approximately 10 seconds, the app shows "No connection to the app. Close the app and open it again." The app shows this message also if the app server stops answering later. If the app server answers again, the app shows the state again.
 
 The app gets the state every 10 seconds. During an action or a login, it gets the state every 2.5 seconds. You do not have to reload anything.
 
@@ -20,12 +20,14 @@ To close the app, tap the close button in the title bar or go to the home screen
 | QR code and link | Appears when a login is necessary. Scan the QR code with your phone. Below it is the same link as text. While **Connect** runs and no link is there yet, the card shows "The QR code is being made. This takes about 10 seconds …". |
 | **Connect** / **Disconnect** | Starts Tailscale and connects the Kindle to the tailnet, or stops Tailscale. The login stays saved when you disconnect. During an action, the button shows "Please wait …". |
 | Message box | During an action: the name of the action and the last 4 lines of its messages. After it: the result, for example "Files received." |
+| Taildrop note | Only on a Kindle that had kindle-tailscale before 0.8.0, once: Taildrop puts files into `/mnt/us/documents`, new installs use their own folder `/mnt/us/taildrop`. **Use own folder** changes to `/mnt/us/taildrop`. The × closes the note, and the folder stays. See "Taildrop folder" below. |
 | Taildrop, button **Receive** / **Cancel** | **Receive** waits up to 5 minutes for files that you send to the Kindle with Taildrop. During the wait, the button shows **Cancel**. **Cancel** ends the wait. **Receive** works only when the app shows "Connected" and the Kindle has no ACL tag. See "Taildrop" below. |
+| Target folder, button **Change** with a pencil | Shows the folder for Taildrop files and whether the library shows them, for example "/mnt/us/taildrop · not in the library". The button opens the dialog "Folder for Taildrop". See "Taildrop folder" below. |
 | Tailscale programs, button **Versions** | Shows the installed Tailscale version and the automatic update, for example "1.106.4 · automatic update weekly". The button opens the versions dialog. See "Versions and updates" below. |
 | Proxy in KOReader, **Off** / **On** | Enters the proxy of Tailscale in KOReader, or puts the old values back. See "KOReader proxy" below. Without KOReader, the row shows "KOReader is not installed" and has no buttons. |
 | Autostart, **Off** / **On** | Turns the start when the Kindle starts on or off. **On** needs a second tap within 10 seconds. See "Autostart" below. |
 | Quick actions, button | Shows **Off**, **All**, or a number, for example "3 of 7". The button opens a dialog with one checkbox for each quick action. See "Quick actions" below. |
-| Device name, button | The button shows the name of the Kindle in your tailnet, for example "kindle". It opens the dialog "Device name". See "Device name" below. |
+| Device name, button with a pencil | The button shows the name of the Kindle in your tailnet, for example "kindle", and a pencil. It opens the dialog "Device name". See "Device name" below. |
 | Network mode, button | The button shows the setting: **Automatic**, **TUN**, or **Proxy only**. Below the name, the row shows the mode in use, for example "In use now: TUN (all programs)". When Tailscale is off: "Tailscale is off. The mode applies at the next connect." The button opens the dialog "Network mode". See "Network mode" below. |
 | Tailscale SSH, **Off** / **On** | Sets `ssh`. If Tailscale runs, the app connects again, so that the setting takes effect. |
 | Language, button | Shows the flag and the name of the language in use. With the automatic language, it also shows "Kindle language". The button opens the language dialog. See "Language" below. |
@@ -241,11 +243,11 @@ Tailscale shows the name in small letters. If the name breaks a rule, the dialog
 **Change the device name:**
 
 1. Open the app **Tailscale**.
-2. In the row "Device name", tap the button with the name.
+2. In the row "Device name", tap the button with the name and the pencil.
 3. In the dialog "Device name", type the new name, for example kindle-anna.
 4. Tap **Save**.
 
-The app saves the name as `hostname` in `settings.txt`. If Tailscale runs, the app connects again, so that the new name takes effect. **Cancel** closes the dialog without a change. In step 4 of the setup assistant, **Change device name** opens the same dialog.
+The app saves the name as `hostname` in `settings.txt`. If Tailscale runs, the app connects again, so that the new name takes effect. **Cancel** closes the dialog without a change. In step 4 of the setup assistant, **Change device name** (with the pencil) opens the same dialog.
 
 A new name also changes the MagicDNS name of the Kindle. The Tailscale address, for example `100.64.0.1`, stays the same. For the effect on tailnet rules, see [tailnet-admins.md](tailnet-admins.md).
 
@@ -386,7 +388,7 @@ After that, the note in the app disappears.
 
 ## Settings
 
-The settings are in the file `kindle-tailscale/settings.txt` in the USB storage. The app sets 7 of them: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, and `mode`. Edit the others on a computer with a text editor. Each line has the form `name=value`. Lines that start with `#` are comments. Changes in the file take effect at the next connect.
+The settings are in the file `kindle-tailscale/settings.txt` in the USB storage. The app sets 9 of them: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir`, and `taildrop_note`. Edit the others on a computer with a text editor. Each line has the form `name=value`. Lines that start with `#` are comments. Changes in the file take effect at the next connect.
 
 | Name | Meaning | Default | Permitted values |
 | --- | --- | --- | --- |
@@ -395,7 +397,8 @@ The settings are in the file `kindle-tailscale/settings.txt` in the USB storage.
 | `tun_dns` | Only in TUN mode. `on`: tailnet names such as bookserver work in every program. The package puts the resolver of Tailscale first into `/var/run/resolv.conf`. `off`: the package does not change this file. | `on` | `on`, `off` |
 | `proxy` | Address of the local proxy. SOCKS5 and HTTP share the port. | `127.0.0.1:1055` | `127.0.0.1:<port>` |
 | `ssh` | Tailscale SSH: devices in the tailnet can open a root shell on the Kindle if your tailnet rules permit it. Switch in the app. | `off` | `on`, `off` |
-| `taildrop_dir` | Folder for Taildrop files | `/mnt/us/documents` | Path below `/mnt/us` |
+| `taildrop_dir` | Folder for Taildrop files. Only files in `/mnt/us/documents` or a folder in it show in the Kindle library. Dialog in the app, see "Taildrop folder" below. | `/mnt/us/taildrop`; installs before 0.8.0 keep `/mnt/us/documents` | Path below `/mnt/us`, only letters, digits, `. _ - /`, no `..` |
+| `taildrop_note` | The note about the Taildrop folder of installs before 0.8.0. `done` after you closed it or chose a folder. | `show` | `show`, `done` |
 | `no_logs` | `on`: tailscaled sends no logs to Tailscale. Then Tailscale support cannot help. | `off` | `on`, `off` |
 | `lang` | Language of the app and of the messages. `auto` follows the language of the Kindle. Dialog in the app. | `auto` | `auto`, or the name of a language file in `package/i18n/`, for example `en`, `de` |
 | `quick_actions` | Single entries in the library. `on`: all 7. `off`: none, only the entry **Tailscale**. Or a list, for example `start,stop`. Dialog in the app. | `off` | `on`, `off`, or a list of `start`, `stop`, `status`, `taildrop`, `update`, `autostart-on`, `autostart-off`, separated by commas |
@@ -414,13 +417,28 @@ With Taildrop, you send files from other devices in the tailnet to the Kindle.
 1. On the Kindle, open the app **Tailscale**.
 2. In the row "Taildrop", tap **Receive**. The row shows "Waiting for files. Send them now from your other device."
 3. On the phone or computer, send the file to the Kindle with Taildrop.
-4. Wait until the message box shows "Files received. The library updates in a moment."
+4. Wait until the message box shows "Files received in /mnt/us/taildrop." With a folder in `documents/`, it shows "Files received. The library updates in a moment."
 
-The file is then in the folder from `taildrop_dir`. Files that you sent before you tapped **Receive** also arrive. If a file with the same name already exists, the new file gets a changed name.
+The file is then in the folder from `taildrop_dir`, see "Taildrop folder" below. Files that you sent before you tapped **Receive** also arrive. If a file with the same name already exists, the new file gets a changed name.
 
 The app waits up to 5 minutes. If no file arrives in this time, the message box shows "No files waiting." To end the wait earlier, tap **Cancel** in the row "Taildrop". The message box then shows "Waiting for files was cancelled."
 
 With quick actions, you can do this without the app: Tap **Tailscale Taildrop**. It also waits up to 5 minutes, but you cannot cancel it.
+
+### Taildrop folder
+
+The row "Target folder" shows where received files go.
+
+- **New installs:** `/mnt/us/taildrop`, in the USB storage next to `documents`. The Kindle library does not show files there. KOReader finds them with its file browser.
+- **Installs before 0.8.0:** keep `/mnt/us/documents`, where the library shows the files. The app shows a note once. **Use own folder** changes to `/mnt/us/taildrop`; the × closes the note and keeps `documents`. Files that are already there stay where they are.
+
+**Choose a folder:**
+
+1. In the row "Target folder", tap **Change**.
+2. Type the path in the text field, for example `/mnt/us/documents/Taildrop`. Or tap **Choose a folder …**: the folder list shows the folders of the USB storage. Tap a folder to open it, **One level up** to go back, and **Choose this folder** to take it. The dialog "Folder for Taildrop" then shows the path.
+3. Tap **Save**.
+
+The folder must be below `/mnt/us`. Its path may have only letters, digits, ".", "_", "-" and "/". A folder with a space or an umlaut in its name cannot be the target; the dialog then shows a note and saves nothing. The folder does not need to exist: Taildrop creates it with the first file. The library reads its content again after Taildrop only if the folder is `/mnt/us/documents` or a folder in it.
 
 ### Taildrop and ACL tags
 

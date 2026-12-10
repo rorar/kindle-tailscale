@@ -4,6 +4,23 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - Unreleased
+
+### Changed
+
+- The app is built on the app kit of kindle-devkit (`package/appkit/`, copied unchanged from kindle-devkit commit c04b4a2 by `tools/sync-appkit.sh`; `tools/appkit.sha256` and a test keep the copy unchanged). Touch handling, buttons, loading screen, dialogs, the language and quick action dialogs, the app server and its checks, the session, settings, texts, the registry entry, autostart and quick actions now come from the kit. kindle-tailscale and kindle-devkit share one touch and server code, so a fix is made in one place. `app/server.sh` became `app/api.sh` with only the actions of the app. About 860 lines less of own code in `lib.sh`, `launch.sh`, the app server, `app.js` and `app.css`.
+- Loading screen: the kit's normal block instead of the fixed overlay. WebKit 534 on the Kindle did not paint the overlay while the page loaded, and the page showed through. The screen also shows the name "Tailscale".
+- The app server takes a parameter only if all its characters are allowed (before: cut at the first other one); `probe` decodes the address as UTF-8 hex with the kit's checks.
+- Library entry **Tailscale**: a portrait tile with the symbol and the name "Tailscale", like the entry of Jobman, made by `tools/make-icon.py` from `tools/icons/tailscale.svg`. The symbol (three connected nodes) stays; it is not the Tailscale logo. The loading screen uses the same symbol as a square `app.png`.
+- Test hooks: `KTS_AUTOTEST` is now `AK_AUTOTEST` (a comma list of element ids, or `scroll-N`), `KTS_WATCH_WAIT` is `AK_WATCH_WAIT`. The page reads `AK_SESSION` and `AK_I18N`.
+
+### Added
+
+- Taildrop target folder: the row "Target folder" shows the folder and whether the library shows its files. **Change** (with a pencil) opens a dialog with a text field and the kit's folder picker. The server takes `set?k=taildrop_dir` with a hex path and checks it like `settings.txt`. New installs receive into `/mnt/us/taildrop`. Installs before 0.8.0 keep `/mnt/us/documents` (`install.sh` writes it if the line is missing) and see a note once with **Use own folder**. The library is read again after Taildrop only if the folder is in `documents/`.
+- New setting `taildrop_note`; the status has the fields `taildrop_dir` and `taildrop_note`; new server action `dirs` for the folder picker.
+- Pencil icon (kit `edit.svg`) at the device name on the main page and on **Change device name** in the setup assistant.
+- Tests: the autostart job is byte for byte the job of 0.7 (`tests/fixtures/kts-autostart.conf`), an upgrade from 0.7.1 keeps settings, job and quick actions byte for byte, Taildrop folder rules and server actions, `tests/kit-web.js` (the kit's tests of `appkit.js`) and `tests/app-web.js` (the Tailscale page on the kit in a stand-in page). 386 tests.
+
 ## [0.7.1] - 2026-12-09
 
 ### Fixed

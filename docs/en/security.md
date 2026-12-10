@@ -58,7 +58,7 @@ KindleModding specifies that package hooks do not write into the system area (ro
 
 ## The app server
 
-The app is a web page. A web page cannot start programs. For this reason, the package starts a small HTTP server when the app opens: busybox `tcpsvd` with the script `app/server.sh`. The server runs with the permissions of the scriptlet, thus as root.
+The app is a web page. A web page cannot start programs. For this reason, the package starts a small HTTP server when the app opens: busybox `tcpsvd` with the script `appkit/server.sh` of the app kit, which hands each request to `app/api.sh`. The server runs with the permissions of the scriptlet, thus as root.
 
 **What it accepts:**
 
@@ -69,9 +69,9 @@ The app is a web page. A web page cannot start programs. For this reason, the pa
 - The header `Host` must be exactly `127.0.0.1:<port>`. If not, it answers with 403. This blocks DNS rebinding.
 - It refuses requests with a header `Origin` with 403. Web pages in the browser of the Kindle send this header with script requests to other addresses.
 - Its answers have no CORS header. For this reason, a web page from the internet cannot read an answer.
-- The server reads a parameter value only up to the first character that is not a letter, a digit, or one of `. _ , -`.
+- The server takes a parameter value only if all its characters are letters, digits, or one of `. _ , -`; otherwise the value is empty and the action answers 400. Paths and addresses come hex-encoded; the server refuses odd lengths, other characters, more than 512 bytes, and control characters such as a new line.
 
-**What it does:** It knows only a fixed list of 17 actions. Each other request gets 404.
+**What it does:** It knows only a fixed list of 19 actions. Each other request gets 404.
 
 | Action | Effect |
 | --- | --- |
@@ -85,7 +85,9 @@ The app is a web page. A web page cannot start programs. For this reason, the pa
 | `probe` with u=address | Requests one address through the proxy and returns the HTTP status code. See below. |
 | `done` | Sets `onboarding` to `done`. |
 | `quick` with v=on, v=off, or a list | Sets `quick_actions` and shows or hides the quick actions. |
-| `set` with k=lang, k=ssh, k=auto_update, k=hostname, k=expiry_note, or k=mode | Sets `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, or `mode`. For `mode`, only `auto`, `tun`, and `userspace` are permitted. Each other name or value gets 400. |
+| `set` with k=lang, k=ssh, k=auto_update, k=hostname, k=expiry_note, k=mode, or k=taildrop_note | Sets `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, `mode`, or `taildrop_note`. For `mode`, only `auto`, `tun`, and `userspace` are permitted. Each other name or value gets 400. |
+| `set` with k=taildrop_dir and v=folder (hex) | Sets the Taildrop folder. Only a path below `/mnt/us/` with letters, digits, `. _ - /`, without `..` and `//`, at most 200 characters; not a file. Each other value gets 400. |
+| `dirs` with p=folder (hex) | Returns the subfolders of a folder below `/mnt/us` for the folder picker, also after resolving links; no hidden folders, no links, at most 200. A path outside `/mnt/us` gets 400. It reads names only, no file contents. |
 
 The values go through the same check as the values from `settings.txt`. The server never runs a value from a request as a command. Thus the server is not a general command channel.
 
@@ -93,7 +95,7 @@ The values go through the same check as the values from `settings.txt`. The serv
 
 **The action `probe`:** The setup assistant uses it for the test of a book server.
 
-- The app sends the address hex-encoded, for example `687474703a2f2f` for `http://`. Thus the request needs no escaping. The server accepts only the digits 0 to 9 and the letters a to f in this parameter.
+- The app sends the address hex-encoded, for example `687474703a2f2f` for `http://`. Thus the request needs no escaping. The server accepts only the digits 0 to 9 and the letters a to f (also A to F) in this parameter.
 - After the decoding, the address must start with `http://` or `https://`. It can have at most 300 characters. It can contain only letters, digits, and the characters `. _ ~ : / ? # @ ! & * + , = % -`. Spaces, quotes, `;`, `$`, and brackets are not permitted. Each other address gets 400.
 - The server calls `curl` with the address as one single argument, through the local proxy of Tailscale, with a limit of 15 seconds. No shell reads the address.
 - The answer contains only the HTTP status code, not the content of the page.

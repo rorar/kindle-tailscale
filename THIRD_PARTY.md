@@ -8,8 +8,11 @@ kindle-tailscale itself is published under the MIT license, see [LICENSE](LICENS
 | `tun.ko` (Linux kernel module) | Maxim Krasnyansky and the Linux kernel authors | GPL-2.0 | Yes, binary in `package/kmod/` |
 | qrcode-generator (`qrcode.js`) | Kazuhiko Arase | MIT | Yes, `package/app/waf/qrcode.js` |
 | tailscale_kual (parts of `launch.sh`) | Mitanshu Sukhwani | MIT | Yes, changed, in `package/launch.sh` |
+| App kit of kindle-devkit (`package/appkit/`), `tools/make-icon.py`, `tests/kit-web.js` | rorar | MIT | Yes, unchanged, in `package/appkit/` |
 | BusyBox, KPM, KOReader | see below | see below | No. Interfaces on the Kindle only. |
 | Flag and icon images | rorar | MIT (own work) | Yes |
+| DejaVu Serif font (used by `tools/make-icon.py`) | Bitstream, Inc.; DejaVu changes public domain | Bitstream Vera license | No. Read from the build machine; only the drawn name "Tailscale" is in the library tile, as a picture. |
+| Pillow, librsvg (used by `tools/make-icon.py`) | see below | see below | No. Tools on the build machine. |
 
 ## Tailscale programs
 
@@ -63,6 +66,25 @@ For at least three years after the last distribution of a package version that c
 - **Source:** <https://github.com/mitanshu7/tailscale_kual>
 - **In the package:** parts of `package/launch.sh` (start of tailscaled in proxy mode, login with an auth key), changed.
 
+## App kit of kindle-devkit
+
+- **What:** the shared part of a Kindle app: touch handling, loading screen, dialogs, folder picker and styles of the page (`web/appkit.js`, `web/appkit.css`), the app server and its request checks (`server.sh`), the session, settings, texts, registry entry, autostart and quick actions (`appkit.sh`), its texts (`i18n/`), and the flag, status and action icons (`web/flags/`, `web/icons/`). It grew out of the app of kindle-tailscale.
+- **Author:** Copyright (c) 2026 rorar, the same author as kindle-tailscale.
+- **License:** MIT.
+- **Source:** <https://github.com/rorar/kindle-devkit>, folder `package/appkit/`. The commit is in `tools/appkit.sha256`.
+- **In the package:** `package/appkit/`, unchanged. In the repository also `tools/make-icon.py` (icon generator) and `tests/kit-web.js` (tests), unchanged; `tools/sync-appkit.sh` copies them.
+
+## Fonts and tools of the icon generator (not in the package)
+
+`tools/make-icon.py` runs on the build machine. It sets the name "Tailscale" on the library tile in a font of that machine. The font file is not part of the repository or the package; the tile in `package/scriptlets/kts-app.sh` contains only the drawn letters of the name, as a picture.
+
+| Component | What the tool uses | Author | License | Source |
+| --- | --- | --- | --- | --- |
+| DejaVu Serif Bold (`DejaVuSerif-Bold.ttf`, default) | the letters of the app name on the tile | Bitstream, Inc. (Bitstream Vera); DejaVu changes are in the public domain | Bitstream Vera Fonts license (permissive; allows use, change and redistribution; the font may not be sold by itself) | <https://dejavu-fonts.github.io/> |
+| Liberation Serif Bold (fallback) | the same, if DejaVu Serif is missing | Google Corporation, Red Hat, Inc. | SIL Open Font License 1.1 | <https://github.com/liberationfonts/liberation-fonts> |
+| Pillow | draws and saves the PNG files | Jeffrey A. Clark and contributors; PIL by Secret Labs AB and Fredrik Lundh | MIT-CMU (HPND) | <https://python-pillow.org/> |
+| librsvg (`rsvg-convert`) | draws the SVG symbol at the final size | GNOME project | LGPL-2.1-or-later | <https://gitlab.gnome.org/GNOME/librsvg> |
+
 ## Interfaces on the Kindle (not in the package)
 
 The package calls these programs on the Kindle. It does not contain them and does not distribute them.
@@ -75,4 +97,4 @@ The package calls these programs on the Kindle. It does not contain them and doe
 
 ## Own work
 
-The flag images in `package/app/waf/flags/`, the status icons in `package/app/waf/icons/`, and the app icon (`package/app/waf/icons/app.png`, also in `package/scriptlets/kts-app.sh`) are own work of rorar, under the MIT license of the package.
+The app symbol `tools/icons/tailscale.svg` (three connected nodes in a frame; it is not the Tailscale logo, see [NOTICE.md](NOTICE.md)), the app icon drawn from it (`package/app/waf/icons/app.png`) and the library tile (in `package/scriptlets/kts-app.sh`) are own work of rorar, under the MIT license of the package. The flag images, status icons and the pencil icon in `package/appkit/web/` are own work of rorar from kindle-devkit, also MIT.
