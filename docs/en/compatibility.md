@@ -65,21 +65,25 @@ Other KOReader versions were not tested. The KOReader proxy needs a KOReader tha
 
 ## Your Kindle has no TUN and no bundled module
 
-The app shows "Mode: userspace", although `mode=auto` is set. Then the kernel has no TUN, and the package has no module for this kernel build. A developer can build a module for it. For this, the developer needs a device report from your Kindle. [development.md](development.md) describes the build.
+The app shows the note "No matching TUN module for this firmware. Proxy mode is active", when `mode` is `auto` or `tun` and TUN could not start. Then the kernel has no TUN, and the package has no module for this kernel build (`/proc/version`). Tailscale works in the mode `userspace`: only programs with the proxy setting, such as KOReader, reach the tailnet.
 
-The package has no scriptlet and no button in the app for the report. Make it over SSH:
+The note has 2 buttons:
 
-1. Open an SSH connection to the Kindle.
-2. Run this command:
-   ```sh
-   /var/local/kmc/bin/kpm launch kindle-tailscale report
-   ```
-3. Wait until the screen shows "Device report written: kindle-tailscale/device-report.tar.gz on USB storage. It holds no serial number."
-4. Connect the Kindle to the computer with USB.
-5. Copy the file `kindle-tailscale/device-report.tar.gz` to the computer.
-6. Open an issue with the title "Device report: <model>".
-7. Attach the file `device-report.tar.gz` to the issue.
-8. Add the model and the firmware version to the issue.
+- **Look for a module** loads the module list (`kmod-index.json`) of the release of your package version from GitHub. If the list has a module for exactly your kernel build, the app downloads it, checks its size and SHA-256, and stores it in `/var/local/kindle-tailscale/kmod/`. If Tailscale runs, it connects again and uses TUN. A module with a wrong checksum is deleted; nothing is stored or loaded. If the list has no module for your Kindle yet, the message says so: then write a device report. While the GitHub project is not public or the release has no list, the download fails with the address in the message, and nothing changes.
+- **Write device report** writes the report, see below. With the report, a developer can build a module for your kernel build, see [development.md](development.md).
+
+**Send the report:**
+
+1. In the note, tap **Write device report**. Wait until the message box shows "Device report written: kindle-tailscale/device-report.tar.gz on USB storage. It holds no serial number." Without the app: run `/var/local/kmc/bin/kpm launch kindle-tailscale report` over SSH.
+2. Connect the Kindle to the computer with USB.
+3. Copy the file `kindle-tailscale/device-report.tar.gz` to the computer.
+4. Open an issue at <https://github.com/rorar/kindle-tailscale/issues> with the title "Device report: <model>".
+5. Attach the file `device-report.tar.gz` to the issue.
+6. Add the model and the firmware version to the issue.
+
+When the module is in a release, update the package and tap **Look for a module**.
+
+If the note says "The TUN module for this firmware did not load (checksum)" or "(insmod_failed)", a module for this kernel build exists, but it is damaged or the kernel refused it. Send a device report and the file `/tmp/kindle-tailscale/kindle-tailscale.log`.
 
 **What the report contains:**
 
@@ -87,6 +91,7 @@ The package has no scriptlet and no button in the app for the report. Make it ov
 - the output of `uname -r` and `uname -m`
 - the kernel configuration `/proc/config.gz`
 - the first line of `/etc/prettyversion.txt`: the firmware version
+- the first line of `/etc/version.txt`: the build number of the firmware, which names Amazon's source archive
 - the TUN state: TUN loaded or not, and the lines `CONFIG_TUN`, `CONFIG_MODULES`, `CONFIG_MODVERSIONS`, and `CONFIG_MODULE_SIG` of the kernel configuration
 - up to 5 kernel modules of the Kindle, each smaller than 200 KB. The build compares the symbol versions of the new module with them.
 

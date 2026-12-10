@@ -65,21 +65,25 @@ Andere KOReader-Versionen sind nicht getestet. Der KOReader-Proxy braucht ein KO
 
 ## Dein Kindle hat kein TUN und kein mitgeliefertes Modul
 
-Die App zeigt „Modus: userspace“, obwohl `mode=auto` gesetzt ist. Dann hat der Kernel kein TUN, und das Paket hat kein Modul für diesen Kernel-Build. Ein Entwickler kann ein Modul dafür bauen. Dazu braucht er einen Geräte-Bericht von deinem Kindle. Den Bau beschreibt [development.md](development.md).
+Die App zeigt den Hinweis „Kein passendes TUN-Modul für diese Firmware. Proxy-Modus aktiv“, wenn `mode` auf `auto` oder `tun` steht und TUN nicht starten konnte. Dann hat der Kernel kein TUN, und das Paket hat kein Modul für diesen Kernel-Build (`/proc/version`). Tailscale läuft im Modus `userspace`: Nur Programme mit Proxy-Einstellung, etwa KOReader, erreichen das Tailnet.
 
-Das Paket hat für den Bericht kein Scriptlet und keinen Knopf in der App. Erstelle ihn per SSH:
+Der Hinweis hat 2 Knöpfe:
 
-1. Öffne eine SSH-Verbindung zum Kindle.
-2. Führe diesen Befehl aus:
-   ```sh
-   /var/local/kmc/bin/kpm launch kindle-tailscale report
-   ```
-3. Warte, bis der Bildschirm „Geräte-Bericht geschrieben: kindle-tailscale/device-report.tar.gz im USB-Speicher. Er enthält keine Seriennummer.“ zeigt.
-4. Verbinde den Kindle per USB mit dem Computer.
-5. Kopiere die Datei `kindle-tailscale/device-report.tar.gz` auf den Computer.
-6. Eröffne ein Issue mit dem Titel „Geräte-Bericht: <Modell>“.
-7. Hänge die Datei `device-report.tar.gz` an das Issue an.
-8. Nenne im Issue das Modell und die Firmware-Version.
+- **Modul suchen** lädt die Modul-Liste (`kmod-index.json`) des Releases deiner Paket-Version von GitHub. Hat die Liste ein Modul für genau deinen Kernel-Build, lädt die App es, prüft Größe und SHA-256 und speichert es in `/var/local/kindle-tailscale/kmod/`. Läuft Tailscale, verbindet es neu und nutzt TUN. Ein Modul mit falscher Prüfsumme wird gelöscht; nichts wird gespeichert oder geladen. Hat die Liste noch kein Modul für deinen Kindle, sagt die Meldung das: Erstelle dann einen Geräte-Bericht. Solange das GitHub-Projekt nicht öffentlich ist oder das Release keine Liste hat, scheitert der Download mit der Adresse in der Meldung, und nichts ändert sich.
+- **Geräte-Bericht erstellen** schreibt den Bericht, siehe unten. Mit dem Bericht kann ein Entwickler ein Modul für deinen Kernel-Build bauen, siehe [development.md](development.md).
+
+**Den Bericht schicken:**
+
+1. Tippe im Hinweis auf **Geräte-Bericht erstellen**. Warte, bis das Meldungsfeld „Geräte-Bericht geschrieben: kindle-tailscale/device-report.tar.gz im USB-Speicher. Er enthält keine Seriennummer.“ zeigt. Ohne App: Führe per SSH `/var/local/kmc/bin/kpm launch kindle-tailscale report` aus.
+2. Verbinde den Kindle per USB mit dem Computer.
+3. Kopiere die Datei `kindle-tailscale/device-report.tar.gz` auf den Computer.
+4. Eröffne ein Issue auf <https://github.com/rorar/kindle-tailscale/issues> mit dem Titel „Geräte-Bericht: <Modell>“.
+5. Hänge die Datei `device-report.tar.gz` an das Issue an.
+6. Nenne im Issue das Modell und die Firmware-Version.
+
+Ist das Modul in einem Release, aktualisiere das Paket und tippe auf **Modul suchen**.
+
+Sagt der Hinweis „Das TUN-Modul für diese Firmware ließ sich nicht laden (checksum)“ oder „(insmod_failed)“, gibt es ein Modul für diesen Kernel-Build, aber es ist beschädigt oder der Kernel lehnt es ab. Schicke einen Geräte-Bericht und die Datei `/tmp/kindle-tailscale/kindle-tailscale.log`.
 
 **Was der Bericht enthält:**
 
@@ -87,6 +91,7 @@ Das Paket hat für den Bericht kein Scriptlet und keinen Knopf in der App. Erste
 - die Ausgabe von `uname -r` und `uname -m`
 - die Kernel-Konfiguration `/proc/config.gz`
 - die erste Zeile von `/etc/prettyversion.txt`: die Firmware-Version
+- die erste Zeile von `/etc/version.txt`: die Build-Nummer der Firmware, die Amazons Quellarchiv benennt
 - den TUN-Zustand: TUN geladen oder nicht, und die Zeilen `CONFIG_TUN`, `CONFIG_MODULES`, `CONFIG_MODVERSIONS` und `CONFIG_MODULE_SIG` der Kernel-Konfiguration
 - bis zu 5 Kernel-Module des Kindle, jedes kleiner als 200 KB. Der Bau vergleicht die Symbol-Versionen des neuen Moduls mit ihnen.
 

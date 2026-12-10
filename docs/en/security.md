@@ -71,13 +71,15 @@ The app is a web page. A web page cannot start programs. For this reason, the pa
 - Its answers have no CORS header. For this reason, a web page from the internet cannot read an answer.
 - The server takes a parameter value only if all its characters are letters, digits, or one of `. _ , -`; otherwise the value is empty and the action answers 400. Paths and addresses come hex-encoded; the server refuses odd lengths, other characters, more than 512 bytes, and control characters such as a new line.
 
-**What it does:** It knows only a fixed list of 19 actions. Each other request gets 404.
+**What it does:** It knows only a fixed list of 21 actions. Each other request gets 404.
 
 | Action | Effect |
 | --- | --- |
 | `status` | Returns the state as JSON. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off` | Starts the same action as the matching scriptlet, as a background job. Only one job runs at a time. A second one gets 409. |
 | `cancel` | Ends the wait for Taildrop files. It acts only when the running job is `taildrop`. Then it creates the marker `taildrop.cancel` and stops the waiting `tailscale file get` with the PID from `taildrop.pid`. Other jobs change files and must finish, so `cancel` does not touch them. It returns the state as JSON. |
+| `report` | Writes the device report (no serial number, no network data) to `kindle-tailscale/device-report.tar.gz`, as a background job. |
+| `kmod-fetch` | Looks for a TUN module for this kernel build in the module list of the release, as a background job. See "Downloaded TUN modules" below. |
 | `koreader-proxy-on`, `koreader-proxy-off` | Enters the proxy in KOReader or puts the old values back, as a background job. |
 | `rollback` with v=version | Installs this Tailscale version, as a background job. The version must contain only digits and dots. If not, the answer is 400. |
 | `versions` | Returns the installed version, the kept versions, the recent versions from GitHub, and the last 5 lines of the update log. |
@@ -158,6 +160,16 @@ The package ships `tun.ko` in `kmod/` for known Kindle kernel builds. The first 
 **Risk:** A module that does not fit the kernel can freeze the Kindle. The checks above make this unlikely, but they cannot exclude it. A restart of the Kindle ends the problem, because the module is only in the memory. After that, set `mode=userspace` and send a device report, see [troubleshooting.md](troubleshooting.md).
 
 **Limit of the checksum:** The SHA-256 protects against a damaged file. It does not protect against a person with USB access: the module and its checksum are in the package folder in the USB storage, like the scripts of the package, which also run as root.
+
+### Downloaded TUN modules
+
+On a Kindle without a matching module, **Look for a module** in the app can download one (`launch.sh kmod-fetch`). Only after this tap, never on its own.
+
+- The list `kmod-index.json` comes from the GitHub release of the installed version, over HTTPS (or from the setting `kmod_url`: `https://` or `file:///` only, without spaces or shell characters). The app takes only the entry whose `proc_version_sha256` equals the SHA-256 of the exact bytes of `/proc/version`.
+- Every value of the entry is checked before use: the file name only `tun-<A-Z a-z 0-9 . _ + ->.ko` (no path), the SHA-256 64 hex digits, the size a number up to 4 MB, an optional URL like `kmod_url`. Another index format stops the search.
+- The module must have exactly this size and SHA-256. Otherwise the file is deleted, nothing is stored, nothing is loaded.
+- It is stored in `/var/local/kindle-tailscale/kmod/<name>/` (not readable over USB) with a copy of `/proc/version` and its SHA-256. From then on, the normal loader treats it like a module of the package, with the same checks before each load.
+- **Trust:** The SHA-256 in the list protects against a broken or changed download, not against a changed list: whoever can change the release can change both. The list comes from the same place as the package itself. A module goes into the list only after an `insmod` test on a device with that kernel build, see [development.md](development.md).
 
 ## DNS in TUN mode
 

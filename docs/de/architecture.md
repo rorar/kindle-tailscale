@@ -105,13 +105,15 @@ Die Einstellung `taildrop_dir` ist der Ordner für empfangene Dateien. Neue Inst
 launch.sh start → do_start → start_daemon
   → kill_daemon: dns_restore, jedes tailscaled beenden
   → Modus auto oder tun: tun_ready
-      tun_loaded: /proc/misc enthält "tun"             → weiter
-      sonst: modprobe tun
+      tun_loaded: /proc/misc enthält "tun"            → Grund ok (/proc/modules nennt tun)
+                                                           oder builtin (TUN im Kernel)
+      sonst: modprobe tun                                → geladen: Grund builtin
       noch nicht geladen: load_bundled_tun
-          für jeden Ordner kmod/<name>/:
+          für jeden Ordner kmod/<name>/ und /var/local/kindle-tailscale/kmod/<name>/:
             proc_version gleicht /proc/version genau
-            SHA-256 von tun.ko gleicht der Datei sha256  (sonst Log "tun.ko checksum wrong")
-            insmod tun.ko                                (sonst Log "insmod failed")
+            SHA-256 von tun.ko gleicht der Datei sha256  (sonst Log, Grund checksum)
+            insmod tun.ko                                → Grund ok (sonst Log, Grund insmod_failed)
+          kein Ordner für diese /proc/version            → Grund no_match
       /dev/net/tun fehlt: mknod /dev/net/tun c 10 200
       /dev/net/tun ist ein Zeichengerät, lesbar und schreibbar → TUN bereit
   → TUN bereit: firewall_open (ACCEPT für tailscale0 in INPUT und OUTPUT),
@@ -120,7 +122,30 @@ launch.sh start → do_start → start_daemon
       läuft nicht:    firewall_close
   → Modus tun ohne TUN: "TUN nicht verfügbar. Nutze Userspace-Modus."
   → tailscaled -tun userspace-networking, Modus-Datei "userspace"
+  (Modus userspace: Grund not_tried)
 ```
+
+Der Grund steht in `/tmp/kindle-tailscale/tun_reason`; das Status-Feld `tun_reason` meldet ihn (`not_tried`, wenn die Datei fehlt). Steht `mode` auf `auto` oder `tun` und ist der Grund `no_match`, `checksum` oder `insmod_failed`, zeigt die App einen Hinweis mit **Geräte-Bericht erstellen** (Job `report`) und, bei `no_match`, **Modul suchen** (Job `kmod-fetch`, siehe „Modul-Index“ unten).
+
+### Modul-Index
+
+`do_kmod_fetch` (`launch.sh kmod-fetch`) läuft nur nach einem Tippen auf **Modul suchen**:
+
+```text
+/proc/version nach /tmp/kindle-tailscale/kmod-fetch/proc_version kopieren, SHA-256 davon
+Basis = Einstellung kmod_url, sonst https://github.com/rorar/kindle-tailscale/releases/download/v<Version>
+fetch <Basis>/kmod-index.json                (file:///… wird kopiert; Fehler: Meldung mit der Adresse)
+kmod_index_entry: "format" muss 1 sein; der Eintrag mit dieser proc_version_sha256
+  kein Eintrag: „Noch kein Modul für diese Firmware …“, Ende
+asset prüfen (tun-<name>.ko, Name nur A-Z a-z 0-9 . _ + -), sha256 (64 Hex), size (≤ 4 MB),
+  url (optional, https:// oder file:///)
+fetch url, sonst <Basis>/<asset>
+Größe oder SHA-256 anders: löschen, „falsche Größe oder Prüfsumme“, nichts gespeichert
+speichern: /var/local/kindle-tailscale/kmod/<name>/ tun.ko, proc_version (die Kopie), sha256
+tailscaled läuft und Modus ist nicht userspace: do_start (tun_ready → load_bundled_tun findet es)
+```
+
+Das Format von `kmod-index.json` (Version 1, geschrieben von `tools/kmod/make-index.sh`) steht in [development.md](development.md), „Modul-Index“. Das gespeicherte Modul bleibt über Neustarts; `load_bundled_tun` behandelt es wie ein Modul des Pakets. `/proc/version` muss weiter genau passen, ein Firmware-Update macht es also unbenutzt.
 
 Beide Modi starten tailscaled mit `--socks5-server` und `--outbound-http-proxy-listen` auf `proxy`. So läuft der Proxy für KOReader auch im TUN-Modus. Im TUN-Modus ergänzt `up_args` die Schalter `--netfilter-mode=off --accept-dns=false`. Das DNS setzt das Paket selbst, siehe „DNS-Wächter“ unten.
 
@@ -169,7 +194,7 @@ Nach einem neuen WLAN-Verbinden schreibt der Kindle eine neue `/var/run/resolv.c
 
 ### Geräte-Bericht
 
-`launch.sh report` (`do_report`) schreibt `kindle-tailscale/device-report.tar.gz` in den USB-Speicher. Kein Scriptlet und keine App-Aktion ruft ihn auf. Er sammelt in `/tmp/kindle-tailscale/report/`:
+`launch.sh report` (`do_report`) schreibt `kindle-tailscale/device-report.tar.gz` in den USB-Speicher. Die App ruft ihn mit **Geräte-Bericht erstellen** im TUN-Hinweis auf (Server-Aktion `report`). Er sammelt in `/tmp/kindle-tailscale/report/`:
 
 | Datei | Inhalt |
 | --- | --- |
@@ -177,6 +202,7 @@ Nach einem neuen WLAN-Verbinden schreibt der Kindle eine neue `/var/run/resolv.c
 | `uname_r`, `uname_m` | `uname -r`, `uname -m` |
 | `config.gz` | `/proc/config.gz` |
 | `firmware` | erste Zeile von `/etc/prettyversion.txt` |
+| `version` | erste Zeile von `/etc/version.txt`: die Build-Nummer, die Amazons Quellarchiv benennt |
 | `tun_state` | „tun loaded“ oder „tun not loaded“ und die Zeilen `CONFIG_TUN`, `CONFIG_MODULES`, `CONFIG_MODVERSIONS`, `CONFIG_MODULE_SIG` der Konfiguration |
 | `modules/` | die ersten 5 `*.ko`-Dateien unter 200 KB in `/lib/modules/<uname -r>` |
 
@@ -208,7 +234,7 @@ Die Funktion `param` liefert einen Parameterwert nur, wenn alle seine Zeichen in
 | Aktion | Parameter | Antwort | Wirkung |
 | --- | --- | --- | --- |
 | `status` | keine | 200 mit JSON | Zustand, Adresse, Einstellungen, Sprache, KOReader-Zustand, Anmelde-Link, laufender Job und dessen letzte 4 Zeilen. `mode` ist der Modus in Gebrauch (`tun` oder `userspace`, leer, wenn tailscaled nicht läuft), `mode_setting` ist die Einstellung `mode`. |
-| `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off` | keine | 202, oder 409 wenn ein Job läuft | `launch.sh <aktion>` als Hintergrund-Job. PID, Name und Ausgabe in `/tmp/kindle-tailscale/job.*` |
+| `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off`, `logout`, `report`, `kmod-fetch` | keine | 202, oder 409 wenn ein Job läuft | `launch.sh <aktion>` als Hintergrund-Job. PID, Name und Ausgabe in `/tmp/kindle-tailscale/job.*` |
 | `cancel` | keine | 200 mit JSON | Nur wenn der laufende Job `taildrop` ist: `touch taildrop.cancel`, PID aus `taildrop.pid` beenden. Andere Jobs laufen weiter. |
 | `rollback` | v: Version | 202, 409, oder 400 wenn v nicht aus Ziffern und Punkten besteht | `launch.sh rollback <version>` als Hintergrund-Job |
 | `versions` | keine | 200 mit JSON | `current`, `latest`, `kept`, `remote`, `auto_update` und die letzten 5 Zeilen von `update.log`. `remote_versions` läuft mit einer Grenze von 20 s. |
@@ -273,7 +299,9 @@ Die App zeigt eine Kurzfassung: Der Knopf **Über** am Fuß öffnet `openInfoDia
 | App-Registrierung | `/var/local/appreg.db` | Register des Kindle-Anwendungsmanagers. Liegt nicht im Systembereich. |
 | Logs, PID, Modus, App-Server-PID, Job-Dateien, Taildrop-PID und Abbruch-Markierung, Update-Sperre, Liste der Versionen, PID des DNS-Wächters (`dns.pid`), DNS-Datei des WLANs (`resolv.wifi`) | `/tmp/kindle-tailscale/` | tmpfs, damit `/var/local` nicht vollläuft |
 | DNS des Kindle im TUN-Modus | `/var/run/resolv.conf` | tmpfs. `/etc/resolv.conf` zeigt darauf. Nur mit `tun_dns=on` geändert. |
-| Geräte-Bericht | `/mnt/us/kindle-tailscale/device-report.tar.gz` | nur nach `launch.sh report`. Der Nutzer kopiert ihn per USB. |
+| Geräte-Bericht | `/mnt/us/kindle-tailscale/device-report.tar.gz` | nur nach `launch.sh report` oder **Geräte-Bericht erstellen**. Der Nutzer kopiert ihn per USB. |
+| Geladene TUN-Module | `/var/local/kindle-tailscale/kmod/<name>/` | nur nach **Modul suchen**; geprüft, bevor es gespeichert wird. Nicht über USB lesbar. |
+| TUN-Grund | `/tmp/kindle-tailscale/tun_reason` | tmpfs, bei jedem Start von tailscaled geschrieben |
 | Autostart-Job | `/etc/upstart/kindle-tailscale.conf` | nur nach Autostart **An**. Geschrieben von `ak_autostart_on` des Bausatzes; der Text ist Byte für Byte der Job von 0.7 und früher (`tests/fixtures/kts-autostart.conf`), und ein vorhandener Job wird nicht neu geschrieben. |
 
 ## Status-Symbole
@@ -430,7 +458,7 @@ qingshan/tailscale zeigt ebenfalls eine Web-Oberfläche (WAF). Eine WAF kann kei
 Dieses Paket löst das anders:
 
 - **Nur solange die App offen ist:** Den App-Server startet das Scriptlet, das du antippst. Das Scriptlet läuft ohnehin als root. Es braucht keinen Job im Systembereich und keinen dauerhaften Dienst. Der Wächter stoppt den App-Server, wenn du die App verlässt, spätestens nach 30 Minuten. Die Tailscale-Verbindung (tailscaled) läuft dabei weiter. Nur die Knöpfe der App brauchen den App-Server.
-- **Feste Aktionen:** Der Server kennt 19 Aktionen. Werte prüft er wie die Werte aus `settings.txt`. Es gibt keinen allgemeinen Befehlskanal.
+- **Feste Aktionen:** Der Server kennt 21 Aktionen. Werte prüft er wie die Werte aus `settings.txt`. Es gibt keinen allgemeinen Befehlskanal.
 - **Token und Prüfungen:** Zufälliger Port, zufälliger Token, nur `127.0.0.1`, Prüfung von `Host` und `Origin`, keine CORS-Kopfzeile.
 
 Die verbleibende Grenze steht in [security.md](security.md): Ein Programm, das auf dem Kindle läuft, kann `session.js` lesen, solange die App offen ist.

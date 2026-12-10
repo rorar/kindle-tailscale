@@ -71,13 +71,15 @@ Die App ist eine Web-Seite. Eine Web-Seite kann keine Programme starten. Darum s
 - Seine Antworten haben keine CORS-Kopfzeile. Eine Web-Seite aus dem Internet kann eine Antwort deshalb nicht lesen.
 - Der Server nimmt einen Parameterwert nur, wenn alle seine Zeichen Buchstaben, Ziffern oder eines von `. _ , -` sind; sonst ist der Wert leer, und die Aktion antwortet 400. Pfade und Adressen kommen hex-kodiert; der Server lehnt ungerade Längen, andere Zeichen, mehr als 512 Bytes und Steuerzeichen wie einen Zeilenumbruch ab.
 
-**Was er tut:** Er kennt nur eine feste Liste von 19 Aktionen. Jede andere Anfrage bekommt 404.
+**Was er tut:** Er kennt nur eine feste Liste von 21 Aktionen. Jede andere Anfrage bekommt 404.
 
 | Aktion | Wirkung |
 | --- | --- |
 | `status` | Liefert den Zustand als JSON. |
 | `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off` | Startet dieselbe Aktion wie das passende Scriptlet, als Hintergrund-Job. Es läuft immer nur ein Job. Ein zweiter bekommt 409. |
 | `cancel` | Beendet das Warten auf Taildrop-Dateien. Sie wirkt nur, wenn der laufende Job `taildrop` ist. Dann legt sie die Markierung `taildrop.cancel` an und beendet das wartende `tailscale file get` mit der PID aus `taildrop.pid`. Andere Jobs ändern Dateien und müssen fertig werden, darum lässt `cancel` sie in Ruhe. Sie liefert den Zustand als JSON. |
+| `report` | Schreibt den Geräte-Bericht (keine Seriennummer, keine Netzwerkdaten) nach `kindle-tailscale/device-report.tar.gz`, als Hintergrund-Job. |
+| `kmod-fetch` | Sucht ein TUN-Modul für diesen Kernel-Build in der Modul-Liste des Releases, als Hintergrund-Job. Siehe „Geladene TUN-Module“ unten. |
 | `koreader-proxy-on`, `koreader-proxy-off` | Trägt den Proxy in KOReader ein oder spielt die alten Werte zurück, als Hintergrund-Job. |
 | `rollback` mit v=Version | Installiert diese Tailscale-Version, als Hintergrund-Job. Die Version darf nur Ziffern und Punkte enthalten. Sonst lautet die Antwort 400. |
 | `versions` | Liefert die installierte Version, die gespeicherten Versionen, die neueren Versionen von GitHub und die letzten 5 Zeilen des Update-Logs. |
@@ -158,6 +160,16 @@ Das Paket bringt in `kmod/` ein `tun.ko` für bekannte Kernel-Builds des Kindle 
 **Risiko:** Ein Modul, das nicht zum Kernel passt, kann den Kindle einfrieren. Die Prüfungen oben machen das unwahrscheinlich, schließen es aber nicht aus. Ein Neustart des Kindle beendet das Problem, weil das Modul nur im Arbeitsspeicher liegt. Setze danach `mode=userspace` und schicke einen Geräte-Bericht, siehe [troubleshooting.md](troubleshooting.md).
 
 **Grenze der Prüfsumme:** Die SHA-256 schützt vor einer beschädigten Datei. Gegen jemanden mit USB-Zugang schützt sie nicht: Modul und Prüfsumme liegen im Paket-Ordner im USB-Speicher, wie die Skripte des Pakets, die ebenfalls als root laufen.
+
+### Geladene TUN-Module
+
+Auf einem Kindle ohne passendes Modul kann **Modul suchen** in der App eines laden (`launch.sh kmod-fetch`). Nur nach diesem Tippen, nie von selbst.
+
+- Die Liste `kmod-index.json` kommt aus dem GitHub-Release der installierten Version, über HTTPS (oder aus der Einstellung `kmod_url`: nur `https://` oder `file:///`, ohne Leerzeichen und Shell-Zeichen). Die App nimmt nur den Eintrag, dessen `proc_version_sha256` der SHA-256 der genauen Bytes von `/proc/version` gleicht.
+- Jeder Wert des Eintrags wird vor dem Gebrauch geprüft: der Dateiname nur `tun-<A-Z a-z 0-9 . _ + ->.ko` (kein Pfad), die SHA-256 64 Hex-Zeichen, die Größe eine Zahl bis 4 MB, eine optionale URL wie `kmod_url`. Ein anderes Format der Liste beendet die Suche.
+- Das Modul muss genau diese Größe und SHA-256 haben. Sonst wird die Datei gelöscht, nichts gespeichert, nichts geladen.
+- Es wird in `/var/local/kindle-tailscale/kmod/<name>/` gespeichert (nicht über USB lesbar), mit einer Kopie von `/proc/version` und seiner SHA-256. Danach behandelt der normale Lader es wie ein Modul des Pakets, mit denselben Prüfungen vor jedem Laden.
+- **Vertrauen:** Die SHA-256 in der Liste schützt gegen einen kaputten oder veränderten Download, nicht gegen eine veränderte Liste: Wer das Release ändern kann, kann beides ändern. Die Liste kommt vom selben Ort wie das Paket selbst. Ein Modul kommt erst nach einem `insmod`-Test auf einem Gerät mit diesem Kernel-Build in die Liste, siehe [development.md](development.md).
 
 ## DNS im TUN-Modus
 

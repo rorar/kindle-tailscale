@@ -105,13 +105,15 @@ The setting `taildrop_dir` is the folder for received files. New installs use `/
 launch.sh start → do_start → start_daemon
   → kill_daemon: dns_restore, stop each tailscaled
   → mode auto or tun: tun_ready
-      tun_loaded: /proc/misc has "tun"                  → go on
-      otherwise: modprobe tun
+      tun_loaded: /proc/misc has "tun"                  → reason ok (/proc/modules lists tun)
+                                                           or builtin (TUN in the kernel)
+      otherwise: modprobe tun                           → loaded: reason builtin
       still not loaded: load_bundled_tun
-          for each folder kmod/<name>/:
+          for each folder kmod/<name>/ and /var/local/kindle-tailscale/kmod/<name>/:
             proc_version equals /proc/version exactly
-            SHA-256 of tun.ko equals the file sha256     (else log "tun.ko checksum wrong")
-            insmod tun.ko                                (else log "insmod failed")
+            SHA-256 of tun.ko equals the file sha256     (else log, reason checksum)
+            insmod tun.ko                                → reason ok (else log, reason insmod_failed)
+          no folder for this /proc/version               → reason no_match
       /dev/net/tun missing: mknod /dev/net/tun c 10 200
       /dev/net/tun is a character device, readable and writable → TUN ready
   → TUN ready: firewall_open (ACCEPT for tailscale0 in INPUT and OUTPUT),
@@ -120,7 +122,30 @@ launch.sh start → do_start → start_daemon
       does not run:   firewall_close
   → mode tun without TUN: "TUN not available. Using userspace mode."
   → tailscaled -tun userspace-networking, mode file "userspace"
+  (mode userspace: reason not_tried)
 ```
+
+The reason is in `/tmp/kindle-tailscale/tun_reason`; the status field `tun_reason` reports it (`not_tried` if the file is missing). With `mode` `auto` or `tun` and the reason `no_match`, `checksum` or `insmod_failed`, the app shows a note with **Write device report** (job `report`) and, for `no_match`, **Look for a module** (job `kmod-fetch`, see "Module index" below).
+
+### Module index
+
+`do_kmod_fetch` (`launch.sh kmod-fetch`) runs only after a tap on **Look for a module**:
+
+```text
+copy /proc/version to /tmp/kindle-tailscale/kmod-fetch/proc_version, SHA-256 of it
+base = setting kmod_url, else https://github.com/rorar/kindle-tailscale/releases/download/v<version>
+fetch <base>/kmod-index.json                 (file:///… is copied; failure: message with the address)
+kmod_index_entry: "format" must be 1; the entry with this proc_version_sha256
+  no entry: "No module for this firmware …", end
+check asset (tun-<name>.ko, name only A-Z a-z 0-9 . _ + -), sha256 (64 hex), size (≤ 4 MB),
+  url (optional, https:// or file:///)
+fetch url, else <base>/<asset>
+size and SHA-256 differ: delete, "wrong size or checksum", nothing stored
+store /var/local/kindle-tailscale/kmod/<name>/ tun.ko, proc_version (the copy), sha256
+tailscaled runs and mode is not userspace: do_start (tun_ready → load_bundled_tun finds it)
+```
+
+The format of `kmod-index.json` (version 1, written by `tools/kmod/make-index.sh`) is in [development.md](development.md), "Module index". The stored module stays across restarts; `load_bundled_tun` treats it like a module of the package. `/proc/version` must still match exactly, so a firmware update makes it unused.
 
 Both modes start tailscaled with `--socks5-server` and `--outbound-http-proxy-listen` on `proxy`. Thus the proxy for KOReader also runs in TUN mode. In TUN mode, `up_args` adds `--netfilter-mode=off --accept-dns=false`. The package sets the DNS itself, see "DNS keeper" below.
 
@@ -169,7 +194,7 @@ After a Wi-Fi reconnect, the Kindle writes a new `/var/run/resolv.conf` without 
 
 ### Device report
 
-`launch.sh report` (`do_report`) writes `kindle-tailscale/device-report.tar.gz` to the USB storage. No scriptlet and no app action calls it. It collects in `/tmp/kindle-tailscale/report/`:
+`launch.sh report` (`do_report`) writes `kindle-tailscale/device-report.tar.gz` to the USB storage. The app calls it with **Write device report** in the TUN note (server action `report`). It collects in `/tmp/kindle-tailscale/report/`:
 
 | File | Content |
 | --- | --- |
@@ -177,6 +202,7 @@ After a Wi-Fi reconnect, the Kindle writes a new `/var/run/resolv.conf` without 
 | `uname_r`, `uname_m` | `uname -r`, `uname -m` |
 | `config.gz` | `/proc/config.gz` |
 | `firmware` | first line of `/etc/prettyversion.txt` |
+| `version` | first line of `/etc/version.txt`: the build number, which names Amazon's source archive |
 | `tun_state` | "tun loaded" or "tun not loaded", and the lines `CONFIG_TUN`, `CONFIG_MODULES`, `CONFIG_MODVERSIONS`, `CONFIG_MODULE_SIG` of the configuration |
 | `modules/` | the first 5 `*.ko` files below 200 KB in `/lib/modules/<uname -r>` |
 
@@ -208,7 +234,7 @@ The function `param` returns a parameter value only if all its characters are in
 | Action | Parameters | Answer | Effect |
 | --- | --- | --- | --- |
 | `status` | none | 200 with JSON | State, address, settings, language, KOReader state, login link, running job and its last 4 lines. `mode` is the mode in use (`tun` or `userspace`, empty when tailscaled does not run), `mode_setting` is the setting `mode`. |
-| `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off` | none | 202, or 409 if a job runs | `launch.sh <action>` as a background job. PID, name, and output in `/tmp/kindle-tailscale/job.*` |
+| `start`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off`, `logout`, `report`, `kmod-fetch` | none | 202, or 409 if a job runs | `launch.sh <action>` as a background job. PID, name, and output in `/tmp/kindle-tailscale/job.*` |
 | `cancel` | none | 200 with JSON | Only if the running job is `taildrop`: `touch taildrop.cancel`, kill the PID from `taildrop.pid`. Other jobs continue. |
 | `rollback` | v: version | 202, 409, or 400 if v is not digits and dots | `launch.sh rollback <version>` as a background job |
 | `versions` | none | 200 with JSON | `current`, `latest`, `kept`, `remote`, `auto_update`, and the last 5 lines of `update.log`. `remote_versions` runs with a limit of 20 s. |
@@ -273,7 +299,9 @@ The app shows a short version: the button **Info** at the foot opens `openInfoDi
 | App registration | `/var/local/appreg.db` | Registry of the Kindle application manager. Not in the system area. |
 | Logs, PID, mode, app server PID, job files, Taildrop PID and cancel marker, update lock, list of versions, DNS keeper PID (`dns.pid`), Wi-Fi DNS file (`resolv.wifi`) | `/tmp/kindle-tailscale/` | tmpfs, so that `/var/local` does not become full |
 | DNS of the Kindle in TUN mode | `/var/run/resolv.conf` | tmpfs. `/etc/resolv.conf` points to it. Changed only with `tun_dns=on`. |
-| Device report | `/mnt/us/kindle-tailscale/device-report.tar.gz` | only after `launch.sh report`. The user copies it over USB. |
+| Device report | `/mnt/us/kindle-tailscale/device-report.tar.gz` | only after `launch.sh report` or **Write device report**. The user copies it over USB. |
+| Downloaded TUN modules | `/var/local/kindle-tailscale/kmod/<name>/` | only after **Look for a module**; checked before it is stored. Not readable over USB. |
+| TUN reason | `/tmp/kindle-tailscale/tun_reason` | tmpfs, written at each start of tailscaled |
 | Autostart job | `/etc/upstart/kindle-tailscale.conf` | only after Autostart **On**. Written by `ak_autostart_on` of the kit; the text is byte for byte the job of 0.7 and earlier (`tests/fixtures/kts-autostart.conf`), and a job that exists is not written again. |
 
 ## Status icons
@@ -430,7 +458,7 @@ qingshan/tailscale also shows a web interface (WAF). A WAF cannot run shell comm
 This package solves this differently:
 
 - **Only while the app is open:** The scriptlet that you tap starts the app server. The scriptlet already runs as root. It needs no job in the system area and no continuous service. The watcher stops the app server when you leave the app, after 30 minutes at the latest. The Tailscale connection (tailscaled) keeps running. Only the buttons of the app need the app server.
-- **Fixed actions:** The server knows 19 actions. It checks values like the values from `settings.txt`. There is no general command channel.
+- **Fixed actions:** The server knows 21 actions. It checks values like the values from `settings.txt`. There is no general command channel.
 - **Token and checks:** Random port, random token, only `127.0.0.1`, check of `Host` and `Origin`, no CORS header.
 
 For the remaining limit, see [security.md](security.md): A program that runs on the Kindle can read `session.js` while the app is open.
