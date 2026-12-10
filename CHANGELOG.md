@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Emulator tests in `tests/emulator/`: the package built from the working tree runs on emulated Kindles (eink-emulator, Amazon's firmware, jb.sh with KPM 0.2.2 and a newer KPM) through install, userspace and TUN mode, the library tiles through the jailbreak's launcher, app, autostart, upgrade and uninstall; `matrix.py` runs the scenarios over the pinned firmware rows of `firmware.tsv`. The emulator and the firmware are fetched into `~/.cache/kindle-emu`, not into the repository.
+
 ## [0.8.0] - Unreleased
 
 ### Changed
