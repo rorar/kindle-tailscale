@@ -13,7 +13,7 @@
 | GNU `tar`, `gzip` | Paket packen |
 | optional: `luajit` | Tests des KOReader-Proxys |
 | optional: `node` | Tests der App-Seite (`tests/kit-web.js`, `tests/app-web.js`) und dass `i18n.js` gültiges JavaScript ist |
-| optional: Python `Pillow`, `rsvg-convert`, DejaVu Serif | Das App-Symbol mit `tools/make-icon.py` zeichnen, und der Test, dass das Symbol aus seiner Quelle stammt |
+| optional: Python `Pillow`, `rsvg-convert`, DejaVu Serif | Das App-Symbol und die Kacheln der Quick Actions mit `sh tools/icons.sh` zeichnen (ruft `tools/make-icon.py` auf; Symbole in `tools/icons/`: `tailscale.svg` und `qa-*.svg`), und der Test, dass die Symbole aus ihren Quellen stammen |
 | optional: ein Checkout von kindle-devkit | Den App-Bausatz mit `tools/sync-appkit.sh` erneuern |
 | optional: ein Kindle mit SSH | Test auf echter Hardware |
 | optional: `docker` oder `podman`, `curl`, `python3`, GNU `nm` | `tun.ko` für einen neuen Kernel bauen, siehe unten |
@@ -39,7 +39,7 @@ sh tests/check-i18n.sh
 sh tests/check-docs.sh
 ```
 
-`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, `setsid`, `insmod`, `mknod` und `pidof`. Für den KOReader-Proxy bauen die Tests einen falschen KOReader-Ordner. Sein `luajit` ruft das `luajit` des Computers auf, und ein kleiner Ersatz vertritt `frontend/dump.lua`. Kein Test verändert das echte System.
+`tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, `setsid`, `insmod`, `rmmod`, `modprobe`, `mknod` und `pidof`. Für den KOReader-Proxy bauen die Tests einen falschen KOReader-Ordner. Sein `luajit` ruft das `luajit` des Computers auf, und ein kleiner Ersatz vertritt `frontend/dump.lua`. Kein Test verändert das echte System.
 
 Die Tests sind in Gruppen geordnet:
 
@@ -52,24 +52,27 @@ Die Tests sind in Gruppen geordnet:
 | upgrade from 0.7.1 | Mit `tests/fixtures/settings-0.7.1.txt`, dem Job von 0.7 und zwei Quick Actions: Einstellungen, Job und Scriptlets bleiben Byte für Byte; Taildrop bleibt in `documents/`; eine neue Installation nutzt `/mnt/us/taildrop`; angenommene und abgelehnte Taildrop-Ordner |
 | uninstall | Deinstallation, Upgrade, Neustart von Tailscale nach dem Upgrade |
 | stale PID file | `daemon_pid` findet das laufende tailscaled und repariert die PID-Datei |
-| TUN module and DNS | Ein Modul lädt nur bei genau gleichem `/proc/version` und richtiger SHA-256, das mitgelieferte Modul des Paperwhite 4 passt zu seiner Datei `sha256`, `dns_apply` setzt `100.100.100.100` an den Anfang und behält den Server des WLANs, `dns_restore` spielt die Datei des WLANs zurück, `mode=auto` ist der Standard; die TUN-Gründe `ok`, `builtin`, `no_match`, `checksum`, `insmod_failed`, `not_tried`; `kmod-fetch` mit falscher `/proc/version` und einem `file://`-Modul-Index von `tools/kmod/make-index.sh`: ein gutes Modul wird gespeichert und dann geladen, ein Modul mit falscher Prüfsumme, ein Asset-Name mit Pfad, ein anderes Index-Format und ein fehlender Index speichern nichts; die Standard-Adresse des Index; Werte von `kmod_url`; der Index, den `tools/kmod/make-index.sh` aus `package/kmod/` schreibt, gelesen von `kmod-fetch` auf einem falschen Kindle mit der `/proc/version` des Paperwhite 4; die Datei `version` im Geräte-Bericht; die Bau-Werkzeuge: Namen der mitgelieferten Ordner `<uname -r>_<Kennung>`, die Zeilen von `sources.tsv` und `firmware.tsv`, `tools/kmod/make-index.sh` (Inhalt, zweimal dieselben Bytes, Abbruch bei falscher Prüfsumme oder falschem Ordnernamen), `tools/kmod/build-tun.sh` lehnt Berichte mit anderen Dateien, Links oder einem Quell-Schlüssel eines anderen Builds ab, `kimage.py` und `tools/kmod/report-from-firmware.sh` an einem kleinen falschen Firmware-Paket |
+| TUN module and DNS | Die Reihenfolge von `tun_ready`: TUN im Kernel (`/proc/misc`, `CONFIG_TUN=y`), ein TUN-Modul des Systems (geladen, oder `tun.ko` unter `/lib/modules` mit `modprobe`), erst dann ein Modul des Pakets; `tun_module` `auto`, `custom`, `off` (auch `rmmod` eines Moduls des Pakets, das die Einstellung nicht mehr erlaubt); `kmod-fetch` lädt nichts, wenn das System TUN hat oder bei `off`; `ko_is_elf`, `ko_vermagic` und `ko_versions` am echten PW4-`tun.ko` (110 Importe, dieselbe Liste wie ein ELF-Leser in Python), `kernel_modinfo` und `ko_fits` mit Kopien davon als „System-Module“ und mit geänderten Kopien (`tests/ko-variant.py`: eine andere CRC, eine andere vermagic); das PW4-Modul lädt auf einer `/proc/version` von 5.18.1.1.1 ohne Download (Grund `compatible`) und nicht mit einer anderen CRC; `kmod_custom_store` lehnt eine Textdatei, eine andere vermagic und andere CRCs ab und nimmt ein passendes Modul; Index-Format 2 mit `vermagic` und `imports`: `kmod-fetch` nimmt das Modul von 5.18.1 für 5.18.1.1.1, nicht mit einem anderen `module_layout`; ein Modul für genau diesen Build lädt bei richtiger SHA-256, das mitgelieferte Modul des Paperwhite 4 passt zu seiner Datei `sha256`, `dns_apply` setzt `100.100.100.100` an den Anfang und behält den Server des WLANs, `dns_restore` spielt die Datei des WLANs zurück, `mode=auto` ist der Standard; die TUN-Gründe `ok`, `builtin`, `no_match`, `checksum`, `insmod_failed`, `not_tried`; `kmod-fetch` mit falscher `/proc/version` und einem `file://`-Modul-Index von `tools/kmod/make-index.sh`: ein gutes Modul wird gespeichert und dann geladen, ein Modul mit falscher Prüfsumme, ein Asset-Name mit Pfad, ein anderes Index-Format und ein fehlender Index speichern nichts; die Standard-Adresse des Index; Werte von `kmod_url`; der Index, den `tools/kmod/make-index.sh` aus `package/kmod/` schreibt, gelesen von `kmod-fetch` auf einem falschen Kindle mit der `/proc/version` des Paperwhite 4; die Datei `version` im Geräte-Bericht; die Bau-Werkzeuge: Namen der mitgelieferten Ordner `<uname -r>_<Kennung>`, die Zeilen von `sources.tsv` und `firmware.tsv`, `tools/kmod/make-index.sh` (Inhalt, zweimal dieselben Bytes, Abbruch bei falscher Prüfsumme oder falschem Ordnernamen), `tools/kmod/build-tun.sh` lehnt Berichte mit anderen Dateien, Links oder einem Quell-Schlüssel eines anderen Builds ab, `kimage.py` und `tools/kmod/report-from-firmware.sh` an einem kleinen falschen Firmware-Paket |
+| TUN start and the library tile | `launch.sh start` im TUN-Modus (mit `/dev/net/tun` als Link auf `/dev/null`) endet durch eine Pipe, während der DNS-Wächter läuft, mit busybox ash, wenn der Rechner es hat (`BUSYBOX`, `busybox` im `PATH` oder `/usr/lib/initcpio/busybox`); kein Skript des Pakets startet eine Shell-Funktion im Hintergrund; Stop beendet den Wächter; ohne Netfilter keine `iptables`-Regel und eine Zeile im Log |
 | taildrop and device name | Taildrop wartet mit `--wait`, liest die Bibliothek nur bei einem Ordner in `documents/` neu ein, Ablehnung mit ACL-Tag, angenommene und abgelehnte Gerätenamen |
 | settings | `set_setting` und `json_str` |
 | updates | Update, Gesundheitsprüfung, automatische Rückkehr nach einer gescheiterten Version, Rollback ohne Download, Pause des automatischen Updates, 2 gespeicherte Versionen, automatisches Update einmal pro Woche und mit `auto_update=off` |
 | KOReader proxy | Ablehnung, solange KOReader läuft, Setzen und Zurückspielen des Proxys, andere Einstellungen bleiben, Sicherung mit Zeitstempel, 5 Sicherungen, beschädigte Einstellungsdatei, OPDS-Adressen ohne Passwörter, KOReader nicht installiert |
 | languages | `lang=auto` mit und ohne passende Sprachdatei, Platzhalter, Rückfall auf den Schlüssel, `write_i18n_js`, `tests/check-i18n.sh` |
 | quick actions | `quick-on`, `quick-off`, Listen wie `start,status`, abgelehnte Listen, Upgrade mit ausgeblendeten Quick Actions |
-| app server | `appkit/server.sh` mit `app/api.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname`, `mode` und `taildrop_note`, `set` von `taildrop_dir` mit Hex-Pfad, `dirs`, `cancel` eines Taildrop-Jobs |
+| app server | `appkit/server.sh` mit `app/api.sh`: Token, `Host`, `Origin`, Methode, feste Aktionen, Jobs und 409, Listen für Quick Actions, `probe`, `done`, `catalogs`, `set` mit `hostname`, `mode` und `taildrop_note`, `set` von `taildrop_dir` mit Hex-Pfad, `dirs`, `mkdir` und `rename` (Bausatz 2), `set` von `tun_module`, die Status-Felder zu TUN und Kernel, `kofiles` und `kouse`, `cancel` eines Taildrop-Jobs |
 | app launch | `launch.sh app` und `app-watch`: Sitzung, Port, Token, Start und Ende des Servers, eine neuere Sitzung bleibt |
-| app page | `app.js` ist gültiges JavaScript; `tests/kit-web.js` (die Tests des Bausatzes für `appkit.js`: Tippen, Wischen, Mausrad-Schritt, Textfelder, Dialoge, Ladebildschirm, Ordnerwahl); `tests/app-web.js` (die Tailscale-Seite auf dem Bausatz in einer Ersatz-Seite: Ladebildschirm, Stift am Gerätenamen und am Taildrop-Ordner, Dialog für den Taildrop-Ordner mit Textfeld und Ordnerwahl, der Hinweis für alte Installationen, Einrichtungs-Assistent mit **Gerätenamen ändern**, Quick Actions, Modus, Sprache, Abmelden, Versionen, Anmelde-Karte, „keine Verbindung“ nach 10 s); der kopierte Bausatz passt zu `tools/appkit.sha256`; keine eigenen Ereignis-Handler in `app.js`; Schritt `mode` im Einrichtungs-Assistenten; Bibliothekskachel 477 × 729 und App-Symbol 240 × 240, gemacht aus `tools/icons/tailscale.svg`; GPL-Text neben `tun.ko`; rechtliche Dateien im Build; kein `kindle:gestures`; kein `disabled` |
+| app page | `app.js` ist gültiges JavaScript; `tests/kit-web.js` (die Tests des Bausatzes für `appkit.js`: Tippen, Wischen, Mausrad-Schritt, Textfelder, Dialoge, Ladebildschirm, Ordnerwahl); `tests/app-web.js` (die Tailscale-Seite auf dem Bausatz in einer Ersatz-Seite: Ladebildschirm, Stift am Gerätenamen und am Taildrop-Ordner, Dialog für den Taildrop-Ordner mit Textfeld und Ordnerwahl, der Hinweis für alte Installationen, Einrichtungs-Assistent mit **Gerätenamen ändern**, Quick Actions, Modus, Sprache, Abmelden, Versionen, Anmelde-Karte, „keine Verbindung“ nach 10 s; der Ladebildschirm im HTML; **Ordner wählen …** im Hinweis öffnet den Ordner-Dialog von **Ändern** (der Fehler aus dem Fingertest von 0.8.0); Neuer Ordner und Umbenennen in der Ordnerwahl; Abbrechen kehrt sofort zurück (onCancel); die Einstellungen mit dem Zahnrad: TUN-Grund in Worten, `tun_module`, eigenes `tun.ko` mit Dateiliste, vermagic und Ablehnung; der Hinweis zu einem fehlenden eigenen Modul; der Text der Geräte-Regel); der kopierte Bausatz passt zu `tools/appkit.sha256`; keine eigenen Ereignis-Handler in `app.js`; Schritt `mode` im Einrichtungs-Assistenten; Bibliothekskachel 477 × 729 und App-Symbol 240 × 240, gemacht aus `tools/icons/tailscale.svg`; die 7 Kacheln der Quick Actions, gemacht von `tools/icons.sh` aus `tools/icons/qa-*.svg` mit dem App-Symbol als Abzeichen, jede eigen, die Stellen der Markierungen der Bibliothek weiß; das Paket-Archiv (kein Eintrag mit `./` oder `/` vorne, Besitzer 0/0, zweimal dieselben Bytes); GPL-Text neben `tun.ko`; rechtliche Dateien im Build; kein `kindle:gestures`; kein `disabled` |
 
-Neu in 0.8.0 sind die Gruppe upgrade from 0.7.1 und die Tests des Taildrop-Ordners, der TUN-Gründe und des Modul-Index. Die Suite hat 447 Tests, 126 davon aus `tests/kit-web.js` und `tests/app-web.js`. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
+Neu in 0.9.0: die TUN-Reihenfolge des Systems, die Modul-Prüfung nach vermagic und CRCs, das eigene Modul, Index-Format 2, die Gruppe TUN start and the library tile, die Einstellungsseite, die Kacheln der Quick Actions und das Paket-Archiv. Die Suite hat 586 Tests, 200 davon aus `tests/kit-web.js` und `tests/app-web.js`. Manche Tests brauchen optionale Werkzeuge. Ohne sie überspringt die Suite diese Tests:
 
 - ohne `luajit`: die 15 Tests des KOReader-Proxys, die die Werkzeuge von KOReader brauchen
 - ohne `python3`: die JSON-Prüfung des App-Servers
 - ohne `node`: die JavaScript-Prüfung von `i18n.js`, `tests/kit-web.js`, `tests/app-web.js` und die JavaScript-Prüfung von `app.js`
 - ohne `bash` oder GNU `tar`: die Tests von `tools/kmod/make-index.sh` und der Berichtsprüfung von `tools/kmod/build-tun.sh`; ohne `python3` auch die von `kimage.py`; ohne `lzop`, `debugfs` oder `mke2fs` die von `tools/kmod/report-from-firmware.sh`
 - ohne Pillow: die Größenprüfung der Symbole; ohne `rsvg-convert` oder DejaVu Serif: die Prüfung, dass die Symbole aus der Quelle stammen
+- ohne `python3`: die Modul-Prüfungen mit geänderten Kopien (`tests/ko-variant.py`); ohne GNU `tar`: die Prüfungen des Paket-Archivs
+- ohne busybox: der Pipe-Test von `launch.sh start` läuft mit der Shell des Rechners (bash behält keine Kopie der Ausgabe und zeigte den alten Fehler nicht)
 
 Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `appkit/server.sh`. Sie brauchen kein Netz.
 
@@ -121,7 +124,7 @@ sh tools/build.sh
 
 Das Ergebnis liegt in `dist/`:
 
-- `kindle-tailscale_<version>.kpkg`: das Paket, mit Besitzer 0/0 gepackt, damit kein Benutzername des Build-Rechners darin steht. `tools/build.sh` fügt `LICENSE`, `NOTICE.md` und `THIRD_PARTY.md` aus dem Repository in den obersten Ordner des Pakets ein und bricht ab, wenn eine davon oder `kmod/LICENSE-GPL-2.0` fehlt.
+- `kindle-tailscale_<version>.kpkg`: das Paket, mit Besitzer 0/0 gepackt, damit kein Benutzername des Build-Rechners darin steht. Die Einträge haben kein `./` vorne (`manifest.json`, nicht `./manifest.json`): KPM 0.2.2, das jb.sh 2.2.1 installiert, lehnt `./manifest.json` ab; der Build bricht ab, wenn ein Eintrag mit `./` oder `/` beginnt. `DIST=<Ordner>` baut in einen anderen Ordner. `tools/build.sh` fügt `LICENSE`, `NOTICE.md` und `THIRD_PARTY.md` aus dem Repository in den obersten Ordner des Pakets ein und bricht ab, wenn eine davon oder `kmod/LICENSE-GPL-2.0` fehlt.
 - `repo/`: ein KPM-Repository mit `manifest.v2.json`
 - `kts-install.sh`: Installations-Scriptlet für den Schnellstart
 
@@ -259,25 +262,27 @@ Ein Maintainer testet das Modul auf einem Gerät und übernimmt es per Pull Requ
 
 ### Modul-Index
 
-Jedes Release hat eine Datei `kmod-index.json` und je Modul ein Asset `tun-<Ordner>.ko`. Die App nutzt sie auf einem Kindle, dessen `/proc/version` zu keinem Modul im Paket passt. `tools/kmod/make-index.sh` schreibt beides:
+Jedes Release hat eine Datei `kmod-index.json` und je Modul ein Asset `tun-<Ordner>.ko`. Die App nutzt sie auf einem Kindle, der kein eigenes TUN hat und zu dem kein Modul im Paket passt. `tools/kmod/make-index.sh` schreibt beides:
 
 ```sh
 bash tools/kmod/make-index.sh -o dist/kmod                  # aus package/kmod/
 bash tools/kmod/make-index.sh -o dist/kmod pfad/zu/modulen  # aus entpackten Artefakten
 ```
 
-Das Skript nimmt jeden Unterordner mit `tun.ko`, `proc_version` und `sha256`. Es bricht ab, wenn `sha256` nicht zu `tun.ko` passt, wenn der Ordnername nicht `<uname -r>_<id>` ist oder wenn zwei Ordner für dieselbe `/proc/version` sind. Ohne `-o` gibt es den Index aus. Mit `-u <URL>` bekommt jeder Eintrag auch `url`. Die Ausgabe hat keinen Zeitstempel, und die Einträge sind nach `proc_version_sha256` sortiert. Dieselben Module ergeben also immer dieselbe Datei.
+Das Skript nimmt jeden Unterordner mit `tun.ko`, `proc_version` und `sha256`. Es bricht ab, wenn `sha256` nicht zu `tun.ko` passt, wenn der Ordnername nicht `<uname -r>_<id>` ist oder wenn zwei Ordner für dieselbe `/proc/version` sind. Ohne `-o` gibt es den Index aus. Mit `-u <URL>` bekommt jeder Eintrag auch `url`. Die Ausgabe hat keinen Zeitstempel, und die Einträge sind nach `proc_version_sha256` sortiert. Dieselben Module ergeben also immer dieselbe Datei. Für `vermagic` und `imports` ruft es `tools/kmod/verify-crcs.py` auf (`python3`).
 
-Format, Version 1:
+Format, Version 2 (seit 0.9.0):
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "modules": [
     {
       "proc_version_sha256": "a45d9defef358fe9501a6b0060345e0d48f8901f888efab8467c429dad3f119a",
       "uname_r": "4.1.15-lab126",
       "firmware": "5.18.1",
+      "vermagic": "4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8",
+      "imports": "module_layout:d6000be0,register_netdevice:1736da79,...",
       "asset": "tun-4.1.15-lab126_a45d9def.ko",
       "sha256": "00bd15d1b314ad428d0f8bc68f637ccafea817190d9de8878c3fb67a5da5b75a",
       "size": 36044
@@ -288,10 +293,12 @@ Format, Version 1:
 
 | Feld | Bedeutung |
 | --- | --- |
-| `format` | Version des Formats. Bei einem anderen Wert als 1 bricht die App ab. |
-| `proc_version_sha256` | SHA-256 der Bytes von `/proc/version`, mit dem Zeilenende am Schluss, 64 Hex-Zeichen. Der Schlüssel für die Suche. |
+| `format` | Version des Formats. 0.9.0 liest 1 und 2 und bricht bei einem anderen Wert ab; 0.8.0 liest nur 1. |
+| `proc_version_sha256` | SHA-256 der Bytes von `/proc/version`, mit dem Zeilenende am Schluss, 64 Hex-Zeichen. Der Schlüssel für die genaue Suche. |
 | `uname_r` | Kernel-Release wie `uname -r`. Nur zur Anzeige. |
 | `firmware` | Firmware-Version aus `sources.tsv`. Darf leer sein. Nur zur Anzeige. |
+| `vermagic` | Format 2: die vermagic von `tun.ko` (`verify-crcs.py vermagic`), ohne das Leerzeichen am Ende. |
+| `imports` | Format 2: die Symbole, die `tun.ko` importiert, mit den CRCs des Kernels, für den es gebaut ist, aus seinem Abschnitt `__versions`, in dieser Reihenfolge: `name:crc` mit 8 kleinen Hex-Zeichen, durch Kommas getrennt (`verify-crcs.py imports`). Leer für eine Datei, die keine ELF-Datei ist. |
 | `asset` | Dateiname des Moduls. Die Datei liegt im selben Release wie `kmod-index.json`. |
 | `url` | Nur mit `-u`: volle URL des Moduls. Ohne sie nimmt die App `asset` relativ zur URL des Index. |
 | `sha256` | SHA-256 des Moduls, 64 Hex-Zeichen. |
@@ -299,10 +306,11 @@ Format, Version 1:
 
 Was die App damit tut, nur nach einem Knopfdruck des Nutzers:
 
-1. `/proc/version` in eine Datei kopieren und davon `sha256_of` bilden. Das Lesen von `/proc/version` liefert genau die Bytes, aus denen `proc_version_sha256` stammt.
-2. `kmod-index.json` mit `fetch` laden und den Eintrag mit dieser `proc_version_sha256` suchen. Kein Eintrag: kein Modul für diesen Kernel.
-3. Das Modul laden, Größe und `sha256_of` prüfen. Bei einem Unterschied die Datei löschen und abbrechen; nichts wird geladen.
-4. Das Modul nach `/var/local/kindle-tailscale/kmod/` legen und erst dann `insmod` ausführen.
+1. Hat das System selbst TUN, oder steht `tun_module=off`: Ende, nichts wird geladen.
+2. `/proc/version` in eine Datei kopieren und davon `sha256_of` bilden. Das Lesen von `/proc/version` liefert genau die Bytes, aus denen `proc_version_sha256` stammt.
+3. `kmod-index.json` mit `fetch` laden und den Eintrag mit dieser `proc_version_sha256` suchen. Ohne ihn, und bei Format 2: der erste Eintrag, dessen `vermagic` die der System-Module ist und dessen `imports` zu den CRCs der System-Module passen (`module_layout` darunter), siehe „Welches Modul passt“ in [architecture.md](architecture.md). Kein Eintrag: kein Modul für diesen Kernel.
+4. Das Modul laden, Größe und `sha256_of` prüfen. Bei einem Unterschied die Datei löschen und abbrechen; nichts wird geladen. Ein Modul, das über `vermagic` und `imports` gefunden wurde, muss auch selbst `ko_fits` bestehen.
+5. Das Modul nach `/var/local/kindle-tailscale/kmod/` legen und erst dann `insmod` ausführen.
 
 Das JSON hat einen Schlüssel und einen Wert je Zeile. Die App kann es also mit `sed` oder `awk` lesen. Die Reihenfolge der Schlüssel in einem Eintrag ist fest wie im Beispiel oben.
 

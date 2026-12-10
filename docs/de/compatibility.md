@@ -17,26 +17,23 @@
 
 ## Modelle
 
-| Modell | Plattform | Kernel (nach Wissen der Community) | Status | TUN |
-| --- | --- | --- | --- | --- |
-| Kindle Paperwhite 4 (10. Gen., 2018) | `kindlehf` | 4.1.15, ohne TUN | **getestet** (Firmware 5.18.1) | Firmware 5.18.1: **mitgeliefertes Modul, getestet**. Andere Firmware: Geräte-Bericht nötig |
-| Kindle Oasis 2 und 3 (9./10. Gen.) | `kindlehf` | 4.1.15 | erwartet | Geräte-Bericht nötig |
-| Kindle 10. Gen. (2019) | `kindlehf` | 4.1.x | erwartet | Geräte-Bericht nötig |
-| Kindle Paperwhite 5, Kindle 11. Gen., Scribe | `kindlehf` | 4.9 oder neuer | erwartet | Geräte-Bericht nötig |
-| Kindle Paperwhite 6 (12. Gen., 2024) | `kindlehf` | neuer, mit TUN | erwartet, wenn jailbreakbar | kein Modul nötig (erwartet) |
-| Kindle Colorsoft, Kindle 12. Gen. | `kindlehf` | neuer | erwartet, wenn jailbreakbar | Geräte-Bericht nötig |
-| Kindle Paperwhite 2 und 3, Voyage, Kindle 7./8. Gen. | `kindlepw2` | 3.0.35 | **wahrscheinlich nicht** (Kernel unter 3.2) | – |
-| Kindle 5, Paperwhite 1 und älter | – | 2.6.x | **nicht unterstützt** | – |
+**Regel:** Unterstützt ist ein Kindle mit KPM (Plattform `kindlepw2` oder `kindlehf`) und Linux 3.2 oder neuer, dem dokumentierten Minimum von Go. **Linux 3.0 und 3.1 sind experimentell** (Paperwhite 2 und 3, Kindle 7. Gen., Voyage, Oasis 1 mit 3.0.35): `install.sh` installiert die Programme und meldet „Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“ Tailscale startet erst, wenn du es einmal erlaubst: in der App (Hinweis „Trotzdem verwenden …“, dann **Erlauben**) oder mit `/var/local/kmc/bin/kpm launch kindle-tailscale allow-old-kernel` (Einstellung `old_kernel=allow`). Im Emulator startete tailscaled auf Linux 3.0.35 bis zur Anmeldung; ein Test mit echter Anmeldung läuft. Ältere Kernel (2.6) werden mit einem klaren Grund abgelehnt, zum Beispiel „Dieser Kindle hat Linux 2.6 – Tailscale braucht mindestens 3.2.“
 
-„Erwartet“ heißt: gleiche Plattform und ausreichender Kernel, aber kein Test. Der Kernel steht nur nach Wissen der Community in der Tabelle. Prüfe ihn auf deinem Gerät mit `uname -r`.
+Die Liste der Modelle mit der Quelle jedes Eintrags (echtes Gerät, Emulator, Firmware-Analyse) steht in der README und in [devices.md](devices.md). Kurz:
 
-**Die Spalte TUN:** Ohne TUN läuft das Paket auf jedem Modell oben mit „erwartet“ im Modus `userspace`. Dann erreichen nur Programme mit Proxy-Einstellung das Tailnet.
+| TUN | Modelle | Was das Paket tut |
+| --- | --- | --- |
+| im Kernel eingebaut | MediaTek-Kindles ab 2021: Paperwhite 5, Kindle 11. Gen. (2022 und 2024), Scribe (2022 und 2024), Paperwhite 6, Colorsoft | nutzt es; kein Modul, kein Download |
+| Modul des Pakets | i.MX-Kindles mit Linux 4.1.15: Paperwhite 4, Kindle 10. Gen., Oasis 2 und 3 | lädt ein `tun.ko`, das zum Kernel passt, nur in den Arbeitsspeicher. Das Paket bringt das Modul des Paperwhite 4 mit 5.18.1 mit; es passt auch zu 5.18.1.1.1 |
+| keines, nur Proxy | alles andere mit Linux 3.2 oder neuer, zum Beispiel Kindle 8. Gen. (Linux 3.10) | Proxy-Modus; TUN nur mit einem Modul, das für den Kernel gebaut ist |
 
-- **Mitgeliefertes Modul, getestet:** Der Kernel hat kein TUN. Das Paket bringt `tun.ko` für genau diesen Kernel-Build mit und lädt es in den Arbeitsspeicher. Auf einem Kindle Paperwhite 4 mit Firmware 5.18.1 lud das Modul, und tailscaled meldete TUN.
-- **Kein Modul nötig (erwartet):** Der Kernel hat TUN schon. Der Kindle Paperwhite 6 (12. Generation) hat TUN im Kernel, laut dem Projekt [kindle-wireguard](https://github.com/PinguIntel/kindle-wireguard). Dieses Paket ist darauf nicht getestet.
-- **Geräte-Bericht nötig:** Noch weiß niemand, ob der Kernel TUN hat. Hat er kein TUN, muss jemand ein Modul für seinen Kernel-Build bauen. Siehe „Dein Kindle hat kein TUN und kein mitgeliefertes Modul“ unten.
+**Was „passt“ heißt:** Ein Modul passt zu einem Kernel, wenn der Kernel es annimmt: dieselbe vermagic (Kernel-Version und -Optionen) und für jede Kernel-Funktion, die das Modul aufruft, dieselbe Prüfsumme (CRC) wie der Kernel. Der Text von `/proc/version` enthält auch die Build-Zeit; zwei Firmware-Versionen mit derselben Kernel-Quelle (Paperwhite 4: 5.18.1 und 5.18.1.1.1) haben verschiedene Texte, aber dieselben Prüfsummen. Das Paket liest die Prüfsummen des laufenden Kernels aus den Kernel-Modulen des Systems in `/lib/modules`, vergleicht, und erst dann läuft `insmod`. Der Kernel prüft jede Prüfsumme noch einmal und lehnt ein Modul, das nicht passt, ohne Schaden ab. Im Emulator lehnten die Kernel älterer Paperwhite-4-Firmware und beider Oasis-Modelle das Modul von 5.18.1 ab („disagrees about version of symbol module_layout“), der Kindle 8 ebenso („version magic“), und Paperwhite 4 und Kindle 10. Gen. mit 5.18.1.1.1 luden es und liefen im TUN-Modus (in den Emulator-Tests von Hand eingefügt).
 
-Ein Modul passt nur zu einem Kernel-Build. Ein Firmware-Update kann einen neuen Kernel-Build bringen. Dann lädt das Paket das alte Modul nicht, und Tailscale läuft im Modus `userspace`, bis es ein Modul für den neuen Build gibt.
+**Unsichere Punkte, nicht auf einem Gerät geprüft:**
+
+- Der Kindle 8. Gen. (Linux 3.10.53) hat kein Netfilter im Kernel. Der TUN-Modus hängt nicht von `iptables` ab: Ohne Netfilter setzt das Paket keine Firewall-Regeln und schreibt eine Zeile ins Log. TUN braucht auf diesem Modell ein Modul, das noch niemand gebaut hat.
+- Kindle 1, Kindle Keyboard und Kindle 4: Ihre Kernel-Versionen sind nicht bekannt; sie haben kein KPM, das Paket läuft dort ohnehin nicht.
+- MediaTek-Kindles: TUN ist laut ihrer Kernel-Konfiguration eingebaut und ging im Emulator; auf einem echten Gerät nicht versucht.
 
 ## Getestet mit Version 0.3.0
 
@@ -61,15 +58,16 @@ Andere KOReader-Versionen sind nicht getestet. Der KOReader-Proxy braucht ein KO
    ls -l /MNTUS_EXEC
    ```
 3. Ist der Kernel 3.2 oder neuer, sollte das Paket im Modus `userspace` laufen.
-4. Zeigt die Ausgabe `CONFIG_TUN=y` oder `CONFIG_TUN=m`, sollte der TUN-Modus ohne mitgeliefertes Modul funktionieren.
+4. Zeigt die Ausgabe `CONFIG_TUN=y`, oder gibt es ein `tun.ko` unter `/lib/modules/$(uname -r)/`, geht der TUN-Modus ohne Modul des Pakets; das Paket lädt dann nichts herunter.
+5. Eigenes Modul: Hast du ein `tun.ko` für deinen Kernel gebaut, wähle es in der App unter **Einstellungen > Erweitert**. Die App zeigt seine vermagic und ob es passt, bevor sie es nimmt.
 
 ## Dein Kindle hat kein TUN und kein mitgeliefertes Modul
 
-Die App zeigt den Hinweis „Kein passendes TUN-Modul für diese Firmware. Proxy-Modus aktiv“, wenn `mode` auf `auto` oder `tun` steht und TUN nicht starten konnte. Dann hat der Kernel kein TUN, und das Paket hat kein Modul für diesen Kernel-Build (`/proc/version`). Tailscale läuft im Modus `userspace`: Nur Programme mit Proxy-Einstellung, etwa KOReader, erreichen das Tailnet.
+Die App zeigt den Hinweis „Kein passendes TUN-Modul für diese Firmware. Proxy-Modus aktiv“, wenn `mode` auf `auto` oder `tun` steht und TUN nicht starten konnte. Dann hat der Kernel kein TUN, das System hat kein eigenes TUN-Modul, und kein Modul des Pakets passt zu diesem Kernel. Tailscale läuft im Modus `userspace`: Nur Programme mit Proxy-Einstellung, etwa KOReader, erreichen das Tailnet.
 
 Der Hinweis hat 2 Knöpfe:
 
-- **Modul suchen** lädt die Modul-Liste (`kmod-index.json`) des Releases deiner Paket-Version von GitHub. Hat die Liste ein Modul für genau deinen Kernel-Build, lädt die App es, prüft Größe und SHA-256 und speichert es in `/var/local/kindle-tailscale/kmod/`. Läuft Tailscale, verbindet es neu und nutzt TUN. Ein Modul mit falscher Prüfsumme wird gelöscht; nichts wird gespeichert oder geladen. Hat die Liste noch kein Modul für deinen Kindle, sagt die Meldung das: Erstelle dann einen Geräte-Bericht. Solange das GitHub-Projekt nicht öffentlich ist oder das Release keine Liste hat, scheitert der Download mit der Adresse in der Meldung, und nichts ändert sich.
+- **Modul suchen** lädt die Modul-Liste (`kmod-index.json`) des Releases deiner Paket-Version von GitHub. Hat die Liste ein Modul für genau deinen Kernel-Build, oder eines, das zu deinem Kernel passt (dieselbe vermagic und Prüfsummen), lädt die App es, prüft Größe und SHA-256 und speichert es in `/var/local/kindle-tailscale/kmod/`. Läuft Tailscale, verbindet es neu und nutzt TUN. Ein Modul mit falscher Prüfsumme wird gelöscht; nichts wird gespeichert oder geladen. Hat die Liste noch kein Modul für deinen Kindle, sagt die Meldung das: Erstelle dann einen Geräte-Bericht. Solange das GitHub-Projekt nicht öffentlich ist oder das Release keine Liste hat, scheitert der Download mit der Adresse in der Meldung, und nichts ändert sich.
 - **Geräte-Bericht erstellen** schreibt den Bericht, siehe unten. Mit dem Bericht kann ein Entwickler ein Modul für deinen Kernel-Build bauen, siehe [development.md](development.md).
 
 **Den Bericht schicken:**

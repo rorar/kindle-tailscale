@@ -15,7 +15,7 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 - **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
 - **Gerätename:** gib dem Kindle einen eigenen Namen in deinem Tailnet, zum Beispiel kindle-anna, in der App und im Einrichtungs-Assistenten
 - **Quick Actions** auf Wunsch: bis zu 7 einzelne Einträge in der Bibliothek, einzeln wählbar in der App
-- **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung. Den **Netzwerkmodus** (Automatisch, TUN, Nur Proxy) wählst du in der App.
+- **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Die App nutzt zuerst das eigene TUN des Kindle und lädt dann nichts herunter; unter **Einstellungen > Erweitert** lädt sie dein eigenes `tun.ko` oder gar kein Modul. Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung. Den **Netzwerkmodus** (Automatisch, TUN, Nur Proxy) wählst du in der App.
 - **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP. Die App trägt ihn in KOReader ein, mit Sicherung und Rückgängig.
 - **Taildrop:** Dateien vom Handy an den Kindle schicken. Die App wartet bis zu 5 Minuten, und du kannst das Warten abbrechen. Den Zielordner wählst du in der App (Standard `/mnt/us/taildrop`). Nicht möglich auf einem Kindle mit ACL-Tag.
 - **Update** der Tailscale-Programme, mit Prüfsumme, auch offline
@@ -25,9 +25,64 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 - **Kein dauerhafter Dienst** mit root-Rechten: Der App-Server läuft nur, solange die App offen ist. Keine Änderung am Systembereich ohne deine Zustimmung
 - Geräteschlüssel **außerhalb des USB-Speichers**
 
-## Kompatibilität in Kürze
+## Geräte
 
-Getestet auf dem Kindle Paperwhite 4. Erwartet auf allen Kindles der Plattform `kindlehf` mit Linux 3.2 oder neuer. Ältere Geräte mit Linux 3.0 laufen wahrscheinlich nicht. TUN für jedes Programm ist auf dem Paperwhite 4 mit Firmware 5.18.1 getestet. Details: [docs/de/compatibility.md](docs/de/compatibility.md).
+**Regel:** Unterstützt ist jeder Kindle mit Jailbreak und KPM (Plattform `kindlepw2` oder `kindlehf`) und Linux 3.2 oder neuer (Tailscale ist in Go geschrieben, und Go nennt 3.2 als Minimum). Auf so einem Kindle geht der Proxy-Modus immer: KOReader und andere Programme mit Proxy-Einstellung erreichen das Tailnet. Der TUN-Modus (jedes Programm) hängt vom Kernel ab. Linux 3.0 ist experimentell (Gruppe 4). Ein älterer Kernel wird mit Grund abgelehnt.
+
+Wie jeder Eintrag geprüft wurde:
+
+- **Gerät**: auf einem echten Kindle getestet. Nur der Paperwhite 4 mit Firmware 5.18.1.
+- **Emulator**: in einem Emulator mit Amazons Original-Firmware und Jailbreak getestet (Installation, Proxy-Modus, TUN-Modus, App-Server), nicht auf einem echten Gerät dieses Modells.
+- **Firmware**: aus Amazons Update-Paket gelesen (Kernel-Version und -Konfiguration), nicht ausgeführt.
+
+Vier Gruppen und der abgelehnte Rest:
+
+**1. TUN im Kernel eingebaut** (MediaTek, ab 2021): kein Modul, TUN geht sofort.
+
+| Modell | Linux | Geprüft |
+| --- | --- | --- |
+| Kindle Paperwhite 5 (11. Gen., 2021), Firmware 5.19.2 | 4.9.77 | Emulator |
+| Kindle 11. Gen. (2022), 5.19.2.0.1 | 4.9.77 | Emulator |
+| Kindle Scribe (2022), 5.20.3 | 4.9.77 | Emulator |
+| Kindle 11. Gen. (2024), 5.20.3 | 4.9.77 | Emulator |
+| Kindle Paperwhite 6 (12. Gen., 2024), 5.20.3 | 5.15.41 | Emulator |
+| Kindle Colorsoft (2024), 5.20.3 | 5.15.41 | Emulator |
+| Kindle Scribe (2024), 5.20.3 | 4.9.77 | Firmware |
+
+**2. TUN mit einem Modul des Pakets** (i.MX, Linux 4.1.15, kein TUN im Kernel): Das Paket lädt ein `tun.ko`, das für den Kernel gebaut ist, nur in den Arbeitsspeicher.
+
+| Modell | Linux | Geprüft |
+| --- | --- | --- |
+| Kindle Paperwhite 4 (10. Gen., 2018), Firmware 5.18.1 | 4.1.15 | **Gerät**: Modul im Paket, TUN-Modus getestet |
+| Kindle Paperwhite 4, Firmware 5.18.1.1.1 | 4.1.15 | Emulator: dasselbe Modul passt nach vermagic und CRCs und lädt ohne Download |
+| Kindle 10. Gen. (2019), 5.18.1.1.1 | 4.1.15 | Emulator: das Modul des Paperwhite 4 passt nach vermagic und CRCs zu seinem Kernel und lädt ohne Download |
+| Kindle Paperwhite 4, ältere Firmware (5.16.x, 5.17.x), Kindle 10. Gen. 5.11.1 | 4.1.15 | Emulator: Proxy-Modus; das Modul von 5.18.1 passt nicht zu diesen Kerneln (der Kernel lehnt es ab), ein Modul für sie ist noch nicht gebaut |
+| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | Emulator: Proxy-Modus; noch kein Modul |
+| Kindle Oasis 3 (2019), 5.18.2.1.1 | 4.1.15 | Emulator: Proxy-Modus; noch kein Modul |
+
+**3. Vielleicht, oder später**
+
+| Modell | Warum | Geprüft |
+| --- | --- | --- |
+| Kindle 8. Gen. (2016), 5.16.2.1.1 | Linux 3.10: Proxy-Modus geht. TUN bräuchte ein Modul, und der Kernel hat kein Netfilter (das Paket setzt dann keine Firewall-Regeln); nicht versucht | Emulator (Proxy-Modus), TUN ungeprüft |
+| Kindle 2026, Paperwhite 2026, Colorsoft 2026 | Linux 5.15 mit eingebautem TUN, aber noch kein Jailbreak | Firmware |
+| Kindle Scribe 3, Scribe Colorsoft (2025) | 64-Bit-Kernel 6.6 ohne TUN; noch kein Jailbreak | Firmware |
+
+**4. Experimentell: Linux 3.0** (unter dem Minimum von Go): Das Paket installiert sich mit einer Warnung („Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“), und Tailscale startet erst, wenn du es einmal erlaubst: in der App (zwei Schritte) oder mit `launch.sh allow-old-kernel`. Nur Proxy-Modus, kein TUN.
+
+| Modell | Linux | Geprüft |
+| --- | --- | --- |
+| Kindle Paperwhite 2, 3, Kindle 7. Gen., Voyage, Oasis 1 | 3.0.35 | Emulator: startet im Emulator bis zur Anmeldung; ein Test mit echter Anmeldung läuft |
+
+**5. Nicht unterstützt**
+
+| Modell | Warum | Geprüft |
+| --- | --- | --- |
+| Kindle Touch, Paperwhite 1 | Linux 2.6.31, kein KPM | Firmware |
+| Kindle 4, Kindle Keyboard, Kindle 1 | kein KPM; Kernel nicht bekannt | – |
+| Kindle 2, Kindle DX | kein WLAN, Linux 2.6.22 | Firmware |
+
+Alle Einzelheiten, die Belege und wie du deinen eigenen Kindle prüfst: [docs/de/devices.md](docs/de/devices.md) und [docs/de/compatibility.md](docs/de/compatibility.md).
 
 ## Welches Dokument passt zu dir?
 
@@ -38,7 +93,7 @@ Getestet auf dem Kindle Paperwhite 4. Erwartet auf allen Kindles der Plattform `
 | auf ein Problem gestoßen | [Fehlerbehebung](docs/de/troubleshooting.md) |
 | Verwalter deines Tailnets | [Für Tailnet-Verwalter](docs/de/tailnet-admins.md) |
 | vorsichtig mit Daten und Rechten | [Sicherheit](docs/de/security.md) |
-| Besitzer eines anderen Kindle-Modells | [Kompatibilität](docs/de/compatibility.md) |
+| Besitzer eines anderen Kindle-Modells | [Geräte](docs/de/devices.md) und [Kompatibilität](docs/de/compatibility.md) |
 | Nutzer einer anderen Tailscale-Lösung | [Umstieg](docs/de/migration.md) |
 | Entwickler oder Mitwirkender | [Architektur](docs/de/architecture.md) und [Entwicklung](docs/de/development.md) |
 

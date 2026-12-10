@@ -16,12 +16,14 @@ To close the app, tap the close button in the title bar or go to the home screen
 | Element | What it shows or does |
 | --- | --- |
 | State with icon | A black circle with a check mark and "Connected": The Kindle is in the tailnet. All other icons mean: The Kindle is not in the tailnet. 3 dots: Tailscale starts, or an action runs. An exclamation mark: "Login needed" or "Waiting for approval". An X: "Off", or the app has no connection. |
-| Details below the state | "Address": Tailscale address, for example `100.64.0.1`. "Device": the name from `hostname`. "Mode" (`tun` or `userspace`) and "Proxy for KOReader": only when Tailscale runs. Also a note if the kernel is too old or the Tailscale programs are missing. |
+| Details below the state | "Address": Tailscale address, for example `100.64.0.1`. "Device": the name from `hostname`. "Mode" (`tun` or `userspace`) and "Proxy for KOReader": only when Tailscale runs. Also a note if the kernel is too old, for example "This Kindle has Linux 3.0 – Tailscale needs at least 3.2.", or if the Tailscale programs are missing. |
+| Note "Experimental" | Only on Linux 3.0 and 3.1: "Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested." **Use anyway …** opens a confirmation; **Allow** there lets Tailscale start (setting `old_kernel`). Until then **Connect** does not react. |
+| Settings, gear top right | Opens the settings with the section "Advanced": which TUN module the app may load. See "Settings: Advanced" below. |
 | QR code and link | Appears when a login is necessary. Scan the QR code with your phone. Below it is the same link as text. While **Connect** runs and no link is there yet, the card shows "The QR code is being made. This takes about 10 seconds …". |
-| TUN note | Only when `mode` is `auto` or `tun` and TUN could not start: "No matching TUN module for this firmware. Proxy mode is active …", with **Look for a module** and **Write device report**. See "Your Kindle has no TUN and no bundled module" in [compatibility.md](compatibility.md). |
+| TUN note | Only when `mode` is `auto` or `tun` and TUN could not start: "No matching TUN module for this firmware. Proxy mode is active …", with **Look for a module** and **Write device report**. See "Your Kindle has no TUN and no bundled module" in [compatibility.md](compatibility.md). With "Own tun.ko" in the settings and no file chosen yet: "No own tun.ko is chosen yet. Proxy mode." with the button **Settings**. |
 | **Connect** / **Disconnect** | Starts Tailscale and connects the Kindle to the tailnet, or stops Tailscale. The login stays saved when you disconnect. During an action, the button shows "Please wait …". |
 | Message box | During an action: the name of the action and the last 4 lines of its messages. After it: the result, for example "Files received." |
-| Taildrop note | Only on a Kindle that had kindle-tailscale before 0.8.0, once: Taildrop puts files into `/mnt/us/documents`, new installs use their own folder `/mnt/us/taildrop`. **Use own folder** changes to `/mnt/us/taildrop`. The × closes the note, and the folder stays. See "Taildrop folder" below. |
+| Taildrop note | Only on a Kindle that had kindle-tailscale before 0.8.0, once: Taildrop puts files into `/mnt/us/documents`, new installs use their own folder `/mnt/us/taildrop`. **Choose a folder …** opens the dialog "Folder for Taildrop", the same as **Change** at "Target folder", with `/mnt/us/taildrop` filled in. **Save** there takes the folder and ends the note. The × closes the note, and the folder stays. See "Taildrop folder" below. |
 | Taildrop, button **Receive** / **Cancel** | **Receive** waits up to 5 minutes for files that you send to the Kindle with Taildrop. During the wait, the button shows **Cancel**. **Cancel** ends the wait. **Receive** works only when the app shows "Connected" and the Kindle has no ACL tag. See "Taildrop" below. |
 | Target folder, button **Change** with a pencil | Shows the folder for Taildrop files and whether the library shows them, for example "/mnt/us/taildrop · not in the library". The button opens the dialog "Folder for Taildrop". See "Taildrop folder" below. |
 | Tailscale programs, button **Versions** | Shows the installed Tailscale version and the automatic update, for example "1.106.4 · automatic update weekly". The button opens the versions dialog. See "Versions and updates" below. |
@@ -174,6 +176,8 @@ Quick actions are 7 single entries in the library. Each entry does the same as a
 
 By default, the quick actions are off. Then the library shows only the entry **Tailscale**.
 
+Each entry has its own tile: a large symbol for the action (for example a play symbol for **Tailscale Start**, a square for **Tailscale Stop**) with its short name, and the small symbol of the app at the bottom right.
+
 | Entry | Name in the list | What it does | In the app | Typical message |
 | --- | --- | --- | --- | --- |
 | **Tailscale Start** | `start` | Starts Tailscale and connects the Kindle to the tailnet. Without a login, it shows a login link. | **Connect** | "Tailscale: Running" |
@@ -278,18 +282,18 @@ In TUN mode, every program on the Kindle reaches the tailnet, for example KORead
 
 TUN is a network device of the Linux kernel. Tailscale needs it for this mode. Without TUN, Tailscale runs in the mode `userspace`. Then only programs with the proxy setting reach the tailnet.
 
-**How `mode=auto` works:** At each connect, the package does these steps:
+**How `mode=auto` works:** At each connect, the package does these steps. The Kindle's own TUN always comes first; the package downloads or loads nothing if the Kindle has it.
 
-1. If the kernel has TUN, the package uses it.
-2. If not, the package loads the module `tun` of the Kindle with `modprobe`.
-3. If the Kindle has no such module, the package looks for a module that it ships for exactly this kernel build. It loads this module.
+1. If the kernel has TUN (built in, or a tun module is loaded already), the package uses it.
+2. If the Kindle has its own tun module in `/lib/modules` (Amazon may ship one, or you patched the firmware), the package loads it with `modprobe`.
+3. If not, the package looks for a module of its own, as the setting "TUN module" allows (see "Settings: Advanced" below): first one built for exactly this kernel build, then one that fits this kernel (same kernel version and options, and the same checksums of the kernel functions it calls). It loads this module.
 4. If TUN is still missing, or tailscaled does not start with TUN, the package starts Tailscale in the mode `userspace`.
 
 With `mode=tun`, the package does the same steps. If TUN is not possible, the screen also shows "TUN not available. Using userspace mode."
 
-**The bundled module:** The kernel of the Kindle Paperwhite 4 has no TUN. For this reason, the package ships the module `tun.ko` for one kernel build: Kindle Paperwhite 4 with firmware 5.18.1.
+**The bundled module:** The kernel of the Kindle Paperwhite 4 has no TUN. For this reason, the package ships the module `tun.ko` for the Kindle Paperwhite 4 with firmware 5.18.1. It also fits 5.18.1.1.1: that firmware has the same kernel, only built at another time.
 
-- The package loads the module only for this exact kernel build, and only if the checksum of the file is right.
+- The package loads the module only if it fits the kernel and only if the checksum of the file is right. The kernel checks again when it loads the module and refuses a module that does not fit, without harm.
 - The module goes into the memory only. The package writes nothing into the system area.
 - A restart of the Kindle removes the module from the memory. The next connect loads it again.
 
@@ -322,6 +326,30 @@ For the checks and the risk, see [security.md](security.md). For other Kindles, 
 7. Tap **Connect**.
 
 **Tested:** On a Kindle Paperwhite 4 with firmware 5.18.1 in TUN mode, without a proxy, a server in the tailnet answered at its Tailscale address, at its short name, and at its full MagicDNS name. The internet also worked. A name lookup took approximately 10 ms. The KOReader proxy on `127.0.0.1:1055` still worked.
+
+## Settings: Advanced
+
+Tap the gear top right in the app. The settings open with the section **Advanced**. It has one setting: **TUN module (tun.ko)**, the setting `tun_module` in `settings.txt`.
+
+The line "Now: …" says in plain words what TUN mode uses on this Kindle, for example "TUN is built into the kernel.", "The tun module of the package for this firmware is loaded." or "No tun module fits this firmware. Proxy mode."
+
+| Choice | Setting | What it does |
+| --- | --- | --- |
+| **Automatic** | `tun_module=auto` | The module of the package for this Kindle, or one from **Look for a module** |
+| **Own tun.ko** | `tun_module=custom` | Only your own file, see below |
+| **Do not use tun.ko** | `tun_module=off` | The app never loads a module. Without TUN of its own, the Kindle uses the proxy mode |
+
+All three use the Kindle's own TUN first, if it has one. A change takes effect at the next connect; if Tailscale runs, the app connects again at once. A module of the package that is loaded already is removed when the setting no longer allows it (or at the latest with the next restart).
+
+**Use your own tun.ko:**
+
+1. Copy your `tun.ko` to the Kindle over USB, for example into the folder `kindle-tailscale`.
+2. In the settings, tap **Own tun.ko** or **Choose a tun.ko file …**.
+3. Choose the folder with the file and tap **Choose this folder**. The app checks the `.ko` files in it. The first check reads the modules of the Kindle and can take a minute.
+4. Tap the file. The app shows "Built for: …" (the kernel version and options of the file) and "This Kindle: …".
+5. If it says "It fits this kernel.", tap **Use this module**.
+
+The app copies the file to `/var/local/kindle-tailscale/kmod/custom/` and loads it at the next connect, into memory only. It takes only a kernel module for this Kindle whose kernel version, options and function checksums are those of this kernel. Otherwise it says why, for example "Not possible: built for another kernel". **Automatic** switches back to the module of the package; the copied file stays until you choose another one.
 
 ## KOReader proxy
 
@@ -389,7 +417,7 @@ After that, the note in the app disappears.
 
 ## Settings
 
-The settings are in the file `kindle-tailscale/settings.txt` in the USB storage. The app sets 9 of them: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir`, and `taildrop_note`. Edit the others on a computer with a text editor. Each line has the form `name=value`. Lines that start with `#` are comments. Changes in the file take effect at the next connect.
+The settings are in the file `kindle-tailscale/settings.txt` in the USB storage. The app sets 11 of them: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir`, `taildrop_note`, `tun_module`, and `old_kernel`. Edit the others on a computer with a text editor. Each line has the form `name=value`. Lines that start with `#` are comments. Changes in the file take effect at the next connect.
 
 | Name | Meaning | Default | Permitted values |
 | --- | --- | --- | --- |
@@ -400,6 +428,8 @@ The settings are in the file `kindle-tailscale/settings.txt` in the USB storage.
 | `ssh` | Tailscale SSH: devices in the tailnet can open a root shell on the Kindle if your tailnet rules permit it. Switch in the app. | `off` | `on`, `off` |
 | `taildrop_dir` | Folder for Taildrop files. Only files in `/mnt/us/documents` or a folder in it show in the Kindle library. Dialog in the app, see "Taildrop folder" below. | `/mnt/us/taildrop`; installs before 0.8.0 keep `/mnt/us/documents` | Path below `/mnt/us`, only letters, digits, `. _ - /`, no `..` |
 | `taildrop_note` | The note about the Taildrop folder of installs before 0.8.0. `done` after you closed it or chose a folder. | `show` | `show`, `done` |
+| `tun_module` | Which tun module the package may load for TUN mode, if the Kindle has no TUN of its own. `auto`: the module of the package or one from **Look for a module**. `custom`: only your own file, chosen in the settings. `off`: none. Dialog in the app, see "Settings: Advanced" above. | `auto` | `auto`, `custom`, `off` |
+| `old_kernel` | Only on Linux 3.0 and 3.1 (Paperwhite 2 and 3, Kindle 7th gen., Voyage, Oasis 1): experimental. `ask`: Tailscale does not start; the app shows a note with **Use anyway …**. `allow`: you allowed it (in the app, or with `launch.sh allow-old-kernel`). | `ask` | `ask`, `allow` |
 | `kmod_url` | Folder of the module list `kmod-index.json` for **Look for a module**. Empty: the GitHub release of the installed version. | empty | empty, `https://…`, or `file:///…` (for example a list on USB storage) |
 | `no_logs` | `on`: tailscaled sends no logs to Tailscale. Then Tailscale support cannot help. | `off` | `on`, `off` |
 | `lang` | Language of the app and of the messages. `auto` follows the language of the Kindle. Dialog in the app. | `auto` | `auto`, or the name of a language file in `package/i18n/`, for example `en`, `de` |
@@ -432,12 +462,12 @@ With quick actions, you can do this without the app: Tap **Tailscale Taildrop**.
 The row "Target folder" shows where received files go.
 
 - **New installs:** `/mnt/us/taildrop`, in the USB storage next to `documents`. The Kindle library does not show files there. KOReader finds them with its file browser.
-- **Installs before 0.8.0:** keep `/mnt/us/documents`, where the library shows the files. The app shows a note once. **Use own folder** changes to `/mnt/us/taildrop`; the × closes the note and keeps `documents`. Files that are already there stay where they are.
+- **Installs before 0.8.0:** keep `/mnt/us/documents`, where the library shows the files. The app shows a note once. **Choose a folder …** opens the folder dialog with `/mnt/us/taildrop` filled in; the × closes the note and keeps `documents`. Files that are already there stay where they are.
 
 **Choose a folder:**
 
 1. In the row "Target folder", tap **Change**.
-2. Type the path in the text field, for example `/mnt/us/documents/Taildrop`. Or tap **Choose a folder …**: the folder list shows the folders of the USB storage. Tap a folder to open it, **One level up** to go back, and **Choose this folder** to take it. The dialog "Folder for Taildrop" then shows the path.
+2. Type the path in the text field, for example `/mnt/us/documents/Taildrop`. Or tap **Choose a folder …**: the folder list shows the folders of the USB storage. Tap a folder to open it, **One level up** to go back, and **Choose this folder** to take it. The dialog "Folder for Taildrop" then shows the path. **New folder** creates a folder in the shown one, **Rename** gives the shown folder another name (not for `/mnt/us` and the folders of the system, such as `documents`). A name has at most 40 characters; the counter below the field shows how many.
 3. Tap **Save**.
 
 The folder must be below `/mnt/us`. Its path may have only letters, digits, ".", "_", "-" and "/". A folder with a space or an umlaut in its name cannot be the target; the dialog then shows a note and saves nothing. The folder does not need to exist: Taildrop creates it with the first file. The library reads its content again after Taildrop only if the folder is `/mnt/us/documents` or a folder in it.

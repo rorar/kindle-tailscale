@@ -94,29 +94,42 @@ Das Status-Feld `tagged` ist `true`, wenn tailscaled läuft und `self_tagged` ge
 Die Einstellung `taildrop_dir` ist der Ordner für empfangene Dateien. Neue Installationen nutzen `/mnt/us/taildrop` (aus `settings.default`). Installationen vor 0.8.0 haben `taildrop_dir=/mnt/us/documents` in ihrer `settings.txt` und behalten das; `install.sh` schreibt diese Zeile, wenn sie in einer vorhandenen `settings.txt` fehlt. So verschiebt eine fehlende Zeile nie die Dateien einer alten Installation.
 
 - `valid_taildrop_dir` in `lib.sh` erlaubt nur Pfade unter `/mnt/us/` mit `A-Z a-z 0-9 . _ - /`, ohne `..` und `//`, höchstens 200 Zeichen.
-- Die App-Zeile **Zielordner** zeigt den Pfad und ob die Bibliothek die Dateien zeigt (`taildrop_in_library`: der Ordner ist `/mnt/us/documents` oder liegt darin). Der Dialog hat ein Textfeld und **Ordner wählen …**, die Ordnerwahl des Bausatzes (`AK.folderPicker`, Server-Aktion `dirs`). Er schickt den Pfad hex-kodiert (`AK.hex`): `set?k=taildrop_dir&v=<hex>`. Der Server dekodiert ihn mit `param_hex`, entfernt ein `/` am Ende, prüft ihn mit `valid_taildrop_dir`, lehnt eine Datei ab (`notdir`), speichert ihn und setzt `taildrop_note=done`.
-- `taildrop_note` (`show` oder `done`): Solange es `show` ist und der Ordner `/mnt/us/documents` ist, zeigt die App einmal einen Hinweis mit **Eigenen Ordner verwenden** (setzt `/mnt/us/taildrop`) und einem Schließen-Knopf (setzt `done`, der Ordner bleibt).
+- Die App-Zeile **Zielordner** zeigt den Pfad und ob die Bibliothek die Dateien zeigt (`taildrop_in_library`: der Ordner ist `/mnt/us/documents` oder liegt darin). Der Dialog hat ein Textfeld und **Ordner wählen …**, die Ordnerwahl des Bausatzes (`AK.folderPicker` mit `edit: true`, Server-Aktionen `dirs`, `mkdir` und `rename`): **Neuer Ordner** und **Umbenennen** in der Ordnerwahl, siehe die Ordnerwahl in `docs/appkit.md` von kindle-devkit. **Diesen Ordner wählen** und **Abbrechen** führen über die Rückrufe des Bausatzes (`onPick`, `onCancel`) zurück in den Dialog. Er schickt den Pfad hex-kodiert (`AK.hex`): `set?k=taildrop_dir&v=<hex>`. Der Server dekodiert ihn mit `param_hex`, entfernt ein `/` am Ende, prüft ihn mit `valid_taildrop_dir`, lehnt eine Datei ab (`notdir`), speichert ihn und setzt `taildrop_note=done`.
+- `taildrop_note` (`show` oder `done`): Solange es `show` ist und der Ordner `/mnt/us/documents` ist, zeigt die App einmal einen Hinweis mit **Ordner wählen …** (öffnet denselben Dialog wie **Ändern**, mit `/mnt/us/taildrop` eingetragen) und einem Schließen-Knopf (setzt `done`, der Ordner bleibt). Ein gespeicherter Ordner setzt ebenfalls `done`.
 
 ## TUN-Modus
 
-`start_daemon` in `launch.sh` wählt den Modus. `mode=auto` und `mode=tun` versuchen zuerst TUN:
+`start_daemon` in `launch.sh` wählt den Modus. `mode=auto` und `mode=tun` versuchen zuerst TUN. `tun_ready` und die Modul-Prüfungen stehen in `lib.sh`. Das System kommt zuerst: Ein Modul des Pakets wird nur geladen, wenn der Kindle kein eigenes TUN hat.
 
 ```text
 launch.sh start → do_start → start_daemon
   → kill_daemon: dns_restore, jedes tailscaled beenden
   → Modus auto oder tun: tun_ready
-      tun_loaded: /proc/misc enthält "tun"            → Grund ok (/proc/modules nennt tun)
-                                                           oder builtin (TUN im Kernel)
-      sonst: modprobe tun                                → geladen: Grund builtin
-      noch nicht geladen: load_bundled_tun
-          für jeden Ordner kmod/<name>/ und /var/local/kindle-tailscale/kmod/<name>/:
-            proc_version gleicht /proc/version genau
-            SHA-256 von tun.ko gleicht der Datei sha256  (sonst Log, Grund checksum)
-            insmod tun.ko                                → Grund ok (sonst Log, Grund insmod_failed)
-          kein Ordner für diese /proc/version            → Grund no_match
+      ein Modul dieses Pakets ist geladen (/tmp/kindle-tailscale/tun_loaded) und die
+        Einstellung tun_module erlaubt es nicht mehr: rmmod tun (geht nur, solange unbenutzt)
+      1. /proc/misc enthält "tun":
+           nicht in /proc/modules                      → Grund builtin
+           seit dem Start von diesem Paket geladen     → Grund bleibt (ok, compatible, custom)
+           von kindle-tailscale 0.8 geladen (Grund ok) → Grund ok
+           sonst                                       → Grund system_module
+      2. CONFIG_TUN=y in /proc/config.gz               → Grund builtin
+      3. tun.ko unter /lib/modules/<uname -r>/: modprobe tun, sonst insmod dieser Datei
+                                                       → Grund system_module
+      4. load_tun_module (erst jetzt ein Modul des Pakets):
+           tun_module=off                              → Grund off
+           Ordner: auto = kmod/<name>/ und /var/local/kindle-tailscale/kmod/<name>/
+                   custom = nur /var/local/kindle-tailscale/kmod/custom/
+                   (keiner: custom_missing oder no_match)
+           Durchgang 1, genau: proc_version gleicht /proc/version
+           Durchgang 2, passt: ko_fits tun.ko = ok (vermagic und CRCs, siehe unten)
+           jeweils: SHA-256 von tun.ko gleicht der Datei sha256 (sonst Log, Grund checksum)
+                    insmod tun.ko → Grund ok (Durchgang 1), compatible (2), custom (eigenes Modul)
+                    insmod abgelehnt → Meldung des Kernels ins Log, Grund insmod_failed
+           nichts passt                                → Grund no_match
       /dev/net/tun fehlt: mknod /dev/net/tun c 10 200
       /dev/net/tun ist ein Zeichengerät, lesbar und schreibbar → TUN bereit
-  → TUN bereit: firewall_open (ACCEPT für tailscale0 in INPUT und OUTPUT),
+  → TUN bereit: firewall_open (ACCEPT für tailscale0 in INPUT und OUTPUT; ein Kernel
+                ohne iptables, wie Kindle 8 mit Linux 3.10: keine Regeln, eine Zeile im Log),
                 tailscaled ohne -tun starten, 3 s warten
       läuft:          Modus-Datei "tun", start_dns_keeper, Ende
       läuft nicht:    firewall_close
@@ -125,27 +138,49 @@ launch.sh start → do_start → start_daemon
   (Modus userspace: Grund not_tried)
 ```
 
-Der Grund steht in `/tmp/kindle-tailscale/tun_reason`; das Status-Feld `tun_reason` meldet ihn (`not_tried`, wenn die Datei fehlt). Steht `mode` auf `auto` oder `tun` und ist der Grund `no_match`, `checksum` oder `insmod_failed`, zeigt die App einen Hinweis mit **Geräte-Bericht erstellen** (Job `report`) und, bei `no_match`, **Modul suchen** (Job `kmod-fetch`, siehe „Modul-Index“ unten).
+Der Grund steht in `/tmp/kindle-tailscale/tun_reason`; das Status-Feld `tun_reason` meldet ihn (`not_tried`, wenn die Datei fehlt). Die Einstellungen der App zeigen ihn in einfachen Worten. Steht `mode` auf `auto` oder `tun` und ist der Grund `no_match`, `checksum` oder `insmod_failed`, zeigt die App einen Hinweis mit **Geräte-Bericht erstellen** (Job `report`) und, bei `no_match`, **Modul suchen** (Job `kmod-fetch`, siehe „Modul-Index“ unten). Mit `tun_module=custom` verweist der Hinweis stattdessen auf die Einstellungen.
+
+### Welches Modul passt: vermagic und CRCs
+
+Ein Modul passt zu einem Kernel, wenn der Kernel es annimmt: Mit `CONFIG_MODVERSIONS` (in jedem geprüften Kindle-Kernel) vergleicht der Kernel beim `insmod` die vermagic des Moduls (Kernel-Version und -Optionen, zum Beispiel `4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8`) und für jedes Symbol, das das Modul importiert, die CRC in seinem Abschnitt `__versions` mit der CRC des Kernels. Der Text von `/proc/version` enthält auch die Build-Zeit. Eine andere Firmware mit derselben Kernel-Quelle (Paperwhite 4: 5.18.1 und 5.18.1.1.1) hat darum eine andere `/proc/version`, aber dieselben CRCs.
+
+Der Kindle hat keine Liste seiner CRCs: `/proc/kallsyms` des Kernels 4.1.15 enthält keine `__crc_`-Symbole (im Emulator geprüft, `CONFIG_KALLSYMS_ALL=y`), und es gibt kein `/proc/kcore`. Die Module des Systems in `/lib/modules/<uname -r>/` kennen sie: Ihre `__versions` enthalten die CRCs der Symbole, die sie importieren.
+
+- `ko_versions DATEI`: „NAME 0xCRC“ für jeden Eintrag von `__versions`, gelesen mit `od`, `tail`, `head` und `awk` von busybox (ELF-Kopf, Abschnittstabelle, Abschnittsnamen, der Abschnitt). Nur 32-Bit-Little-Endian-ARM-Objektdateien (`ko_is_elf`).
+- `ko_vermagic DATEI`: die vermagic aus `.modinfo`.
+- `kernel_modinfo`: einmal pro Start, aus den 40 kleinsten Modulen des Systems: ihre vermagic (`/tmp/kindle-tailscale/kernel.vermagic`) und die Vereinigung ihrer CRCs (`kernel.crcs`; ein Symbol mit zwei CRCs fällt weg). Eine Kopie für diese `/proc/version` bleibt in `/var/local/kindle-tailscale/kmod/kernel/`, so liest ein Neustart die Module nicht noch einmal (14 s im Emulator, weniger auf dem Gerät).
+- `ko_fits DATEI`: `ok`, wenn die vermagic die der System-Module ist (ohne Module: wenigstens das Release ist `uname -r`) und jeder Import, den auch die System-Module importieren, dieselbe CRC hat, `module_layout` darunter (es beschreibt den Aufbau von `struct module`). Sonst `notelf`, `vermagic` oder `crc`.
+
+Die Prüfung deckt einen Teil der Importe ab (PW4: 63 von 110 mit den 40 kleinsten Modulen). Der Kernel prüft beim `insmod` alle und lehnt ein Modul mit einer falschen CRC ohne Schaden ab. Im Emulator mit dem PW4-Modul und je einer geänderten CRC geprüft: `printk`, `module_layout` und `register_netdevice` (ein Symbol, das kein Modul des Systems importiert) wurden abgelehnt („disagrees about version of symbol …“), eine geänderte vermagic („version magic … should be …“) ebenso; nichts stürzte ab. Eine vermagic, die sich nur im Release unterscheidet, nähme der Kernel an; `ko_fits` lehnt sie trotzdem ab.
 
 ### Modul-Index
 
 `do_kmod_fetch` (`launch.sh kmod-fetch`) läuft nur nach einem Tippen auf **Modul suchen**:
 
 ```text
+system_tun ist builtin, loaded oder module: „Dieser Kindle hat TUN schon selbst“, nichts geladen, Ende
+tun_module=off: „Module sind ausgeschaltet“, Ende
 /proc/version nach /tmp/kindle-tailscale/kmod-fetch/proc_version kopieren, SHA-256 davon
 Basis = Einstellung kmod_url, sonst https://github.com/rorar/kindle-tailscale/releases/download/v<Version>
 fetch <Basis>/kmod-index.json                (file:///… wird kopiert; Fehler: Meldung mit der Adresse)
-kmod_index_entry: "format" muss 1 sein; der Eintrag mit dieser proc_version_sha256
-  kein Eintrag: „Noch kein Modul für diese Firmware …“, Ende
+kmod_index_entries: "format" muss 1 oder 2 sein; eine Zeile je Modul
+kmod_pick: der Eintrag mit dieser proc_version_sha256 (genau),
+           sonst (Format 2) der erste Eintrag, dessen vermagic und imports passen (Regeln von ko_fits)
+  keiner: „Noch kein Modul für diese Firmware …“, Ende
 asset prüfen (tun-<name>.ko, Name nur A-Z a-z 0-9 . _ + -), sha256 (64 Hex), size (≤ 4 MB),
   url (optional, https:// oder file:///)
 fetch url, sonst <Basis>/<asset>
 Größe oder SHA-256 anders: löschen, „falsche Größe oder Prüfsumme“, nichts gespeichert
+passender Eintrag: ko_fits auf der geladenen Datei muss ok sagen, sonst nichts gespeichert
 speichern: /var/local/kindle-tailscale/kmod/<name>/ tun.ko, proc_version (die Kopie), sha256
-tailscaled läuft und Modus ist nicht userspace: do_start (tun_ready → load_bundled_tun findet es)
+tailscaled läuft und Modus ist nicht userspace: do_start (tun_ready → load_tun_module findet es)
 ```
 
-Das Format von `kmod-index.json` (Version 1, geschrieben von `tools/kmod/make-index.sh`) steht in [development.md](development.md), „Modul-Index“. Das gespeicherte Modul bleibt über Neustarts; `load_bundled_tun` behandelt es wie ein Modul des Pakets. `/proc/version` muss weiter genau passen, ein Firmware-Update macht es also unbenutzt.
+Das Format von `kmod-index.json` (Version 2, geschrieben von `tools/kmod/make-index.sh`; Version 1 wird weiter gelesen) steht in [development.md](development.md), „Modul-Index“. Das gespeicherte Modul bleibt über Neustarts; `load_tun_module` behandelt es wie ein Modul des Pakets. Seine `proc_version` ist die dieses Kindle, darum nimmt der nächste Start es im Durchgang 1; nach einem Firmware-Update prüft Durchgang 2 es neu.
+
+### Eigenes Modul (Einstellungen > Erweitert)
+
+Die Einstellungen der App (Zahnrad oben rechts) wählen `tun_module`: `auto`, `custom` oder `off`. **tun.ko-Datei wählen …** öffnet die Ordnerwahl des Bausatzes; die Server-Aktion `kofiles?p=<hex>` listet die `.ko`-Dateien des Ordners (höchstens 20, keine Links, keine versteckten Namen) mit Name, Größe, vermagic und dem Ergebnis von `ko_fits`. Die Seite zeigt die vermagic der Datei und die des Kernels. Nur eine Datei mit `ok` bietet **Dieses Modul verwenden**: `kouse?p=<hex>` prüft den Pfad unter `/mnt/us` (`ak_resolve`) und den Namen (`*.ko`) und ruft `kmod_custom_store` auf: noch einmal `ko_fits`, Kopie nach `/var/local/kindle-tailscale/kmod/custom/` mit `sha256`, `proc_version` (dieses Kindle), `vermagic` und `source` (der Pfad), SHA-256 mit dem Original vergleichen, `tun_module=custom` setzen. Eine abgelehnte Datei bekommt den Grund (`notelf`, `vermagic`, `crc`, `failed`) als HTTP 400. Läuft Tailscale, verbindet die App neu.
 
 Beide Modi starten tailscaled mit `--socks5-server` und `--outbound-http-proxy-listen` auf `proxy`. So läuft der Proxy für KOReader auch im TUN-Modus. Im TUN-Modus ergänzt `up_args` die Schalter `--netfilter-mode=off --accept-dns=false`. Das DNS setzt das Paket selbst, siehe „DNS-Wächter“ unten.
 
@@ -162,9 +197,9 @@ package/kmod/<Kernel-Release>_<Kennung>/
 package/kmod/LICENSE-GPL-2.0   voller Text der GPL-2.0, für jedes tun.ko
 ```
 
-`<Kennung>` sind die ersten 8 Hex-Zeichen der SHA-256 von `proc_version`. `load_bundled_tun` liest den Ordnernamen nicht; es vergleicht `proc_version` und `sha256`.
+`<Kennung>` sind die ersten 8 Hex-Zeichen der SHA-256 von `proc_version`. `load_tun_module` liest den Ordnernamen nicht; es vergleicht `proc_version` und `sha256` und prüft dann vermagic und CRCs.
 
-Das Paket bringt `kmod/4.1.15-lab126_a45d9def/` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. `load_bundled_tun` vergleicht den ganzen Text von `/proc/version`, nicht nur das Kernel-Release. Der Text enthält auch die Build-Nummer und die Build-Zeit. `tools/kmod/build-tun.sh` schreibt neue Ordner, siehe [development.md](development.md).
+Das Paket bringt `kmod/4.1.15-lab126_a45d9def/` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. Auf 5.18.1 lädt es im Durchgang 1 (`/proc/version` ist derselbe Text). Auf 5.18.1.1.1 unterscheidet sich `/proc/version` nur in der Build-Zeit; das Modul passt nach vermagic und CRCs und lädt im Durchgang 2 ohne Download (Grund `compatible`). `tools/kmod/build-tun.sh` schreibt neue Ordner, siehe [development.md](development.md).
 
 ### DNS-Wächter
 
@@ -173,7 +208,8 @@ tailscaled kann das DNS auf dem Kindle nicht setzen, weil es eine Sicherung ins 
 ```text
 start_daemon, Modus tun → start_dns_keeper
   → dns_apply
-  → setsid launch.sh dns-keeper im Hintergrund, PID in /tmp/kindle-tailscale/dns.pid
+  → ak_spawn sh launch.sh dns-keeper: setsid im Hintergrund, stdin, stdout und
+    stderr /dev/null; der Wächter schreibt seine PID nach /tmp/kindle-tailscale/dns.pid
 do_start, bei "Running" → dns_apply noch einmal (jetzt ist die Suchdomain bekannt)
 
 dns_apply:
@@ -195,6 +231,8 @@ kill_daemon (Stopp und jeder Start) → dns_restore:
 ```
 
 Nach einem neuen WLAN-Verbinden schreibt der Kindle eine neue `/var/run/resolv.conf` ohne `100.100.100.100`. Das nächste `dns_apply` sichert diese neue Datei als `resolv.wifi` und schreibt den Resolver von Tailscale wieder hinein.
+
+**Warum `ak_spawn`:** Der Bibliotheks-Starter des Jailbreaks liest die Ausgabe einer Kachel wie **Tailscale Start** bis zum Ende. Bis 0.8.0 startete der Wächter mit `sys setsid sh launch.sh dns-keeper … &`. `sys` ist eine Shell-Funktion, darum zweigte busybox ash dafür eine Shell ab, die auf den Wächter wartete; diese Shell hielt noch eine Kopie der Ausgabe des Aufrufers (ash hebt den ursprünglichen Deskriptor auf, wenn es einen Funktionsaufruf umleitet). Die Ausgabe blieb offen, solange der Wächter lief, und eine Kachel konnte minutenlang warten. `ak_spawn` (App-Bausatz 2.1) zweigt eine Subshell ab, die die Deskriptoren 3 bis 19 schließt, stdin, stdout und stderr auf `/dev/null` setzt und sich durch `setsid` ersetzt. So bleibt keine Shell des Pakets zurück, und kein Deskriptor des Aufrufers erreicht den Wächter (busybox 1.28 reicht gesicherte Deskriptoren sogar an `prog >/dev/null 2>&1 &` weiter). Das automatische Update und `tailscale up` für den Anmelde-Link starten genauso. `tests/run.sh` lässt `launch.sh start` im TUN-Modus mit busybox ash durch eine Pipe laufen und prüft, dass es endet, während der Wächter läuft; es prüft auch, dass kein Skript des Pakets eine Shell-Funktion im Hintergrund startet.
 
 ### Geräte-Bericht
 
@@ -245,9 +283,12 @@ Die Funktion `param` liefert einen Parameterwert nur, wenn alle seine Zeichen in
 | `catalogs` | keine | 200 mit JSON | OPDS-Adressen aus KOReader (`koreader-proxy.lua catalogs`), jede mit `valid_probe_url` geprüft |
 | `probe` | u: Adresse, hex-kodiert | 200 mit JSON, 400 bei ungültiger Adresse | `param_hex`, `valid_probe_url`, `probe`: `curl -x http://<proxy> -m 15`, nur der Statuscode |
 | `dirs` | p: Ordner, hex-kodiert (Standard `/mnt/us`) | 200 mit JSON, 400 für einen Pfad außerhalb von `/mnt/us` | `reply_dirs` des Bausatzes: die Unterordner für die Ordnerwahl, ohne versteckte Ordner und Links, höchstens 200 |
+| `mkdir`, `rename` | p: Ordner, n: Name, beide hex-kodiert | 200 mit JSON; 400, 403, 409 oder 500 mit Grund | `reply_mkdir` und `reply_rename` des Bausatzes (App-Bausatz 2): **Neuer Ordner** und **Umbenennen** in der Ordnerwahl, nur unter `/mnt/us` |
+| `kofiles` | p: Ordner, hex-kodiert | 200 mit JSON, 400 für einen Pfad außerhalb von `/mnt/us` | die `.ko`-Dateien des Ordners mit Name, Größe, vermagic und `fit` (`ok`, `notelf`, `vermagic`, `crc`) und `kernel_vermagic`; siehe „Eigenes Modul“ oben |
+| `kouse` | p: Datei, hex-kodiert | 200 mit JSON, 400 mit dem Grund | `kmod_custom_store`: prüfen, nach `/var/local/kindle-tailscale/kmod/custom/` kopieren, `tun_module=custom` |
 | `done` | keine | 200 mit JSON | `set_setting onboarding done` |
 | `quick` | v: `on`, `off` oder eine Liste | 200 mit JSON, 400 bei ungültigem Wert | `set_setting quick_actions`, `install_scriptlets kts-` mit den gewählten Aktionen, Bibliothek neu einlesen |
-| `set` | k: `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, `mode` oder `taildrop_note`, v: Wert | 200 mit JSON, 400 bei anderem Namen oder ungültigem Wert | `set_from_query` des Bausatzes, dann `set_setting`. Für `hostname` erlaubt `valid_setting` nur `A-Za-z0-9-`, kein `-` am Anfang oder Ende, höchstens 63 Zeichen. Für `mode`: `auto`, `tun`, `userspace`. Nach `hostname` oder `mode` startet die App den Job `start`, wenn tailscaled lief. |
+| `set` | k: `lang`, `ssh`, `auto_update`, `hostname`, `expiry_note`, `mode`, `taildrop_note` oder `tun_module`, v: Wert | 200 mit JSON, 400 bei anderem Namen oder ungültigem Wert | `set_from_query` des Bausatzes, dann `set_setting`. Für `hostname` erlaubt `valid_setting` nur `A-Za-z0-9-`, kein `-` am Anfang oder Ende, höchstens 63 Zeichen. Für `mode`: `auto`, `tun`, `userspace`. Nach `hostname` oder `mode` startet die App den Job `start`, wenn tailscaled lief. |
 | `set` mit k=`taildrop_dir` | v: Ordner, hex-kodiert | 200 mit JSON, 400 `value` oder `notdir` | siehe „Taildrop-Ordner“ oben |
 
 Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe stehen in [security.md](security.md).
@@ -259,13 +300,13 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | `manifest.json` | KPM-Metadaten: ID, Version, Plattformen |
 | `install.sh` | KPM-Hook nach dem Entpacken. Legt Ordner an, kopiert den App-Eintrag und je nach `quick_actions` die Quick Actions, registriert die App-Seite, installiert die Tailscale-Programme. In einer vorhandenen `settings.txt` ohne `taildrop_dir` schreibt es `/mnt/us/documents`. Startet Tailscale nach einem Upgrade neu, wenn es vorher lief. Endet immer mit 0. |
 | `uninstall.sh` | KPM-Hook vor dem Löschen. Stoppt Tailscale und den App-Server. Mit `upgrade` merkt es sich, ob Tailscale lief, und lässt alles außer dem Paketordner stehen. Ohne `upgrade` entfernt es Scriptlets, App-Seite und Registrierung, die Programme in `bin/` und den Autostart-Job. Endet immer mit 0. |
-| `launch.sh` | Alle Aktionen: `app`, `app-watch`, `quick-on`, `quick-off`, `quick`, `koreader-proxy-on`, `koreader-proxy-off`, `start`, `stop`, `status`, `taildrop`, `update`, `rollback`, `logout`, `auto-update`, `autostart-on`, `autostart-off`, `autostart-run`, `dns-keeper`, `report` |
-| `lib.sh` | Setzt die Namen des App-Bausatzes und lädt `appkit/appkit.sh`. Pfade, die Tailscale-Einstellungen (`app_valid_setting`, `valid_taildrop_dir`), Prüfungen, Downloads, Versionen, KOReader-Funktionen, der Test einer Adresse |
+| `launch.sh` | Alle Aktionen: `app`, `app-watch`, `quick-on`, `quick-off`, `quick`, `koreader-proxy-on`, `koreader-proxy-off`, `start`, `stop`, `status`, `taildrop`, `update`, `rollback`, `logout`, `auto-update`, `autostart-on`, `autostart-off`, `autostart-run`, `dns-keeper`, `report`, `kmod-fetch` |
+| `lib.sh` | Setzt die Namen des App-Bausatzes und lädt `appkit/appkit.sh`. Pfade, die Tailscale-Einstellungen (`app_valid_setting`, `valid_taildrop_dir`), Prüfungen, TUN (`tun_ready`, `load_tun_module`, die Modul-Prüfungen `ko_*`, `kernel_modinfo`, `kmod_custom_store`), `spawn`, Downloads, Versionen, KOReader-Funktionen, der Test einer Adresse |
 | `appkit/` | Der App-Bausatz von kindle-devkit, unverändert: `appkit.sh` (Einstellungen, Texte, JSON, App-Registrierung, Sitzung, Autostart, Quick Actions), `server.sh` (HTTP-Prüfungen, Jobs), `web/` (`appkit.js`, `appkit.css`, Status- und Aktionssymbole, Flaggen), `i18n/` (Texte `kit.*`) |
 | `tailscale.version` | Gepinnte Tailscale-Version mit SHA-256 |
 | `settings.default` | Vorlage für `settings.txt` |
 | `kmod/<name>/` | `tun.ko` für einen Kernel-Build des Kindle, mit `proc_version`, `sha256` und `SOURCE.txt`. Siehe „TUN-Modus“ oben. |
-| `kmod/LICENSE-GPL-2.0` | Lizenztext von `tun.ko`. `load_bundled_tun` überspringt ihn, weil er kein Ordner mit `tun.ko` ist. |
+| `kmod/LICENSE-GPL-2.0` | Lizenztext von `tun.ko`. `load_tun_module` überspringt ihn, weil er kein Ordner mit `tun.ko` ist. |
 | `LICENSE`, `NOTICE.md`, `THIRD_PARTY.md` | Nur im gebauten Paket, siehe „Rechtliche Dateien“ unten |
 | `i18n/<code>.txt` | Eine Sprachdatei pro Sprache: Texte der Skripte und der App |
 | `scriptlets/kts-app.sh` | Bibliothekseintrag **Tailscale** mit Symbol. Öffnet die App. |
@@ -305,6 +346,9 @@ Die App zeigt eine Kurzfassung: Der Knopf **Über** am Fuß öffnet `openInfoDia
 | DNS des Kindle im TUN-Modus | `/var/run/resolv.conf` | tmpfs. `/etc/resolv.conf` zeigt darauf. Nur mit `tun_dns=on` geändert. |
 | Geräte-Bericht | `/mnt/us/kindle-tailscale/device-report.tar.gz` | nur nach `launch.sh report` oder **Geräte-Bericht erstellen**. Der Nutzer kopiert ihn per USB. |
 | Geladene TUN-Module | `/var/local/kindle-tailscale/kmod/<name>/` | nur nach **Modul suchen**; geprüft, bevor es gespeichert wird. Nicht über USB lesbar. |
+| Eigenes TUN-Modul | `/var/local/kindle-tailscale/kmod/custom/` | nur nach **Dieses Modul verwenden** in den Einstellungen; geprüft, bevor es gespeichert wird |
+| CRCs des Kernels | `/var/local/kindle-tailscale/kmod/kernel/` (`crcs`, `vermagic`, `proc_version`); pro Start auch `/tmp/kindle-tailscale/kernel.*` | aus den Modulen des Systems gelesen, wenn ein Modul des Pakets nicht genau zu `/proc/version` passt |
+| Modul dieses Pakets geladen | `/tmp/kindle-tailscale/tun_loaded` | `package <name>` oder `custom`; tmpfs, wie das Modul |
 | TUN-Grund | `/tmp/kindle-tailscale/tun_reason` | tmpfs, bei jedem Start von tailscaled geschrieben |
 | Autostart-Job | `/etc/upstart/kindle-tailscale.conf` | nur nach Autostart **An**. Geschrieben von `ak_autostart_on` des Bausatzes; der Text ist Byte für Byte der Job von 0.7 und früher (`tests/fixtures/kts-autostart.conf`), und ein vorhandener Job wird nicht neu geschrieben. |
 

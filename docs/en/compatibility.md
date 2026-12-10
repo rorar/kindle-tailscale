@@ -17,26 +17,23 @@
 
 ## Models
 
-| Model | Platform | Kernel (as known to the community) | Status | TUN |
-| --- | --- | --- | --- | --- |
-| Kindle Paperwhite 4 (10th gen., 2018) | `kindlehf` | 4.1.15, without TUN | **tested** (firmware 5.18.1) | firmware 5.18.1: **bundled module, tested**. Other firmware: device report needed |
-| Kindle Oasis 2 and 3 (9th/10th gen.) | `kindlehf` | 4.1.15 | expected | device report needed |
-| Kindle 10th gen. (2019) | `kindlehf` | 4.1.x | expected | device report needed |
-| Kindle Paperwhite 5, Kindle 11th gen., Scribe | `kindlehf` | 4.9 or newer | expected | device report needed |
-| Kindle Paperwhite 6 (12th gen., 2024) | `kindlehf` | newer, with TUN | expected, if a jailbreak is possible | no module needed (expected) |
-| Kindle Colorsoft, Kindle 12th gen. | `kindlehf` | newer | expected, if a jailbreak is possible | device report needed |
-| Kindle Paperwhite 2 and 3, Voyage, Kindle 7th/8th gen. | `kindlepw2` | 3.0.35 | **probably not** (kernel below 3.2) | – |
-| Kindle 5, Paperwhite 1 and older | – | 2.6.x | **not supported** | – |
+**Rule:** supported is a Kindle with KPM (platform `kindlepw2` or `kindlehf`) and Linux 3.2 or newer, the documented minimum of Go. **Linux 3.0 and 3.1 are experimental** (Paperwhite 2 and 3, Kindle 7th gen., Voyage, Oasis 1 with 3.0.35): `install.sh` installs the programs and prints "Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested." Tailscale starts only after you allow it once: in the app (note "Use anyway …", then **Allow**) or with `/var/local/kmc/bin/kpm launch kindle-tailscale allow-old-kernel` (setting `old_kernel=allow`). In the emulator, tailscaled started on Linux 3.0.35 up to the login; a test with a real login is running. Older kernels (2.6) are refused with a plain reason, for example "This Kindle has Linux 2.6 – Tailscale needs at least 3.2."
 
-"Expected" means: same platform and sufficient kernel, but no test. The kernel in the table is only as known to the community. Check it on your device with `uname -r`.
+The list of models with the source of each entry (real device, emulator, firmware analysis) is in the README and in [devices.md](devices.md). In short:
 
-**The column TUN:** Without TUN, the package runs in the mode `userspace` on each model above with "expected". Then only programs with the proxy setting reach the tailnet.
+| TUN | Models | What the package does |
+| --- | --- | --- |
+| built into the kernel | MediaTek Kindles from 2021: Paperwhite 5, Kindle 11th gen. (2022 and 2024), Scribe (2022 and 2024), Paperwhite 6, Colorsoft | uses it; no module, no download |
+| module of the package | i.MX Kindles with Linux 4.1.15: Paperwhite 4, Kindle 10th gen., Oasis 2 and 3 | loads a `tun.ko` that fits the kernel, into memory only. The package ships the module of the Paperwhite 4 with 5.18.1; it also fits 5.18.1.1.1 |
+| none, proxy only | everything else with Linux 3.2 or newer, for example Kindle 8th gen. (Linux 3.10) | proxy mode; TUN only with a module built for the kernel |
 
-- **Bundled module, tested:** The kernel has no TUN. The package ships `tun.ko` for exactly this kernel build and loads it into the memory. On a Kindle Paperwhite 4 with firmware 5.18.1, the module loaded, and tailscaled reported TUN.
-- **No module needed (expected):** The kernel already has TUN. The Kindle Paperwhite 6 (12th generation) has TUN in the kernel, according to the project [kindle-wireguard](https://github.com/PinguIntel/kindle-wireguard). This package was not tested on it.
-- **Device report needed:** Nobody knows yet if the kernel has TUN. If it has no TUN, a module must be built for its kernel build. See "Your Kindle has no TUN and no bundled module" below.
+**What "fits" means:** A module fits a kernel if the kernel accepts it: the same vermagic (kernel version and options) and, for every kernel function the module calls, the same checksum (CRC) as the kernel. The text of `/proc/version` also contains the build time; two firmware versions with the same kernel source (Paperwhite 4: 5.18.1 and 5.18.1.1.1) have different texts but the same checksums. The package reads the checksums of the running kernel from the kernel modules of the system in `/lib/modules`, compares, and only then runs `insmod`. The kernel checks every checksum again and refuses a module that does not fit, without harm. In the emulator, the kernels of older Paperwhite 4 firmware and of both Oasis models refused the module of 5.18.1 ("disagrees about version of symbol module_layout"), the Kindle 8 refused it ("version magic"), and Paperwhite 4 and Kindle 10th gen. with 5.18.1.1.1 loaded it and ran TUN mode (inserted by hand in the emulator tests).
 
-A module fits only one kernel build. A firmware update can bring a new kernel build. Then the package does not load the old module, and Tailscale runs in the mode `userspace` until a module for the new build exists.
+**Uncertain points, not verified on a device:**
+
+- Kindle 8th gen. (Linux 3.10.53) has no netfilter in its kernel. TUN mode does not depend on `iptables`: without netfilter the package sets no firewall rules and writes a line to the log. TUN on this model needs a module that nobody has built yet.
+- Kindle 1, Kindle Keyboard and Kindle 4: their kernel versions are not known; they have no KPM, so the package does not run there anyway.
+- MediaTek Kindles: TUN is built in according to their kernel configuration and worked in the emulator; not tried on a real device.
 
 ## Tested with version 0.3.0
 
@@ -61,15 +58,16 @@ Other KOReader versions were not tested. The KOReader proxy needs a KOReader tha
    ls -l /MNTUS_EXEC
    ```
 3. If the kernel is 3.2 or newer, the package is expected to run in the mode `userspace`.
-4. If the output shows `CONFIG_TUN=y` or `CONFIG_TUN=m`, TUN mode is expected to work without a bundled module.
+4. If the output shows `CONFIG_TUN=y`, or a `tun.ko` exists below `/lib/modules/$(uname -r)/`, TUN mode works without a module of the package; the package then downloads nothing.
+5. Own module: if you built a `tun.ko` for your kernel, choose it in the app under **Settings > Advanced**. The app shows its vermagic and whether it fits before it takes it.
 
 ## Your Kindle has no TUN and no bundled module
 
-The app shows the note "No matching TUN module for this firmware. Proxy mode is active", when `mode` is `auto` or `tun` and TUN could not start. Then the kernel has no TUN, and the package has no module for this kernel build (`/proc/version`). Tailscale works in the mode `userspace`: only programs with the proxy setting, such as KOReader, reach the tailnet.
+The app shows the note "No matching TUN module for this firmware. Proxy mode is active", when `mode` is `auto` or `tun` and TUN could not start. Then the kernel has no TUN, the system has no tun module of its own, and no module of the package fits this kernel. Tailscale works in the mode `userspace`: only programs with the proxy setting, such as KOReader, reach the tailnet.
 
 The note has 2 buttons:
 
-- **Look for a module** loads the module list (`kmod-index.json`) of the release of your package version from GitHub. If the list has a module for exactly your kernel build, the app downloads it, checks its size and SHA-256, and stores it in `/var/local/kindle-tailscale/kmod/`. If Tailscale runs, it connects again and uses TUN. A module with a wrong checksum is deleted; nothing is stored or loaded. If the list has no module for your Kindle yet, the message says so: then write a device report. While the GitHub project is not public or the release has no list, the download fails with the address in the message, and nothing changes.
+- **Look for a module** loads the module list (`kmod-index.json`) of the release of your package version from GitHub. If the list has a module for exactly your kernel build, or one that fits your kernel (same vermagic and checksums), the app downloads it, checks its size and SHA-256, and stores it in `/var/local/kindle-tailscale/kmod/`. If Tailscale runs, it connects again and uses TUN. A module with a wrong checksum is deleted; nothing is stored or loaded. If the list has no module for your Kindle yet, the message says so: then write a device report. While the GitHub project is not public or the release has no list, the download fails with the address in the message, and nothing changes.
 - **Write device report** writes the report, see below. With the report, a developer can build a module for your kernel build, see [development.md](development.md).
 
 **Send the report:**

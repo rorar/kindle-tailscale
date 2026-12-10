@@ -16,12 +16,14 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 | Element | Was es zeigt oder tut |
 | --- | --- |
 | Zustand mit Symbol | Ein schwarzer Kreis mit Häkchen und „Verbunden“: Der Kindle ist im Tailnet. Alle anderen Symbole heißen: Der Kindle ist nicht im Tailnet. 3 Punkte: Tailscale startet, oder eine Aktion läuft. Ein Ausrufezeichen: „Anmeldung nötig“ oder „Wartet auf Freigabe“. Ein X: „Aus“, oder die App hat keine Verbindung. |
-| Angaben unter dem Zustand | „Adresse“: Tailscale-Adresse, zum Beispiel `100.64.0.1`. „Gerät“: der Name aus `hostname`. „Modus“ (`tun` oder `userspace`) und „Proxy für KOReader“: nur, wenn Tailscale läuft. Dazu ein Hinweis, wenn der Kernel zu alt ist oder die Tailscale-Programme fehlen. |
+| Angaben unter dem Zustand | „Adresse“: Tailscale-Adresse, zum Beispiel `100.64.0.1`. „Gerät“: der Name aus `hostname`. „Modus“ (`tun` oder `userspace`) und „Proxy für KOReader“: nur, wenn Tailscale läuft. Dazu ein Hinweis, wenn der Kernel zu alt ist, zum Beispiel „Dieser Kindle hat Linux 3.0 – Tailscale braucht mindestens 3.2.“, oder wenn die Tailscale-Programme fehlen. |
+| Hinweis „Experimentell“ | Nur auf Linux 3.0 und 3.1: „Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“ **Trotzdem verwenden …** öffnet eine Bestätigung; **Erlauben** dort lässt Tailscale starten (Einstellung `old_kernel`). Bis dahin reagiert **Verbinden** nicht. |
+| Einstellungen, Zahnrad oben rechts | Öffnet die Einstellungen mit dem Abschnitt „Erweitert“: welches TUN-Modul die App laden darf. Siehe „Einstellungen: Erweitert“ unten. |
 | QR-Code und Link | Erscheint, wenn eine Anmeldung nötig ist. Scanne den QR-Code mit dem Handy. Darunter steht derselbe Link als Text. Solange **Verbinden** läuft und noch kein Link da ist, zeigt die Karte „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. |
-| TUN-Hinweis | Nur wenn `mode` auf `auto` oder `tun` steht und TUN nicht starten konnte: „Kein passendes TUN-Modul für diese Firmware. Proxy-Modus aktiv …“, mit **Modul suchen** und **Geräte-Bericht erstellen**. Siehe „Dein Kindle hat kein TUN und kein mitgeliefertes Modul“ in [compatibility.md](compatibility.md). |
+| TUN-Hinweis | Nur wenn `mode` auf `auto` oder `tun` steht und TUN nicht starten konnte: „Kein passendes TUN-Modul für diese Firmware. Proxy-Modus aktiv …“, mit **Modul suchen** und **Geräte-Bericht erstellen**. Siehe „Dein Kindle hat kein TUN und kein mitgeliefertes Modul“ in [compatibility.md](compatibility.md). Mit „Eigenes tun.ko verwenden“ in den Einstellungen und noch keiner gewählten Datei: „Noch kein eigenes tun.ko gewählt. Proxy-Modus.“ mit dem Knopf **Einstellungen**. |
 | **Verbinden** / **Trennen** | Startet Tailscale und verbindet den Kindle mit dem Tailnet, oder beendet Tailscale. Die Anmeldung bleibt beim Trennen gespeichert. Während einer Aktion steht dort „Bitte warten …“. |
 | Meldungsfeld | Während einer Aktion: der Name der Aktion und die letzten 4 Zeilen ihrer Meldungen. Danach: das Ergebnis, zum Beispiel „Dateien empfangen.“ |
-| Taildrop-Hinweis | Nur auf einem Kindle, der kindle-tailscale schon vor 0.8.0 hatte, einmal: Taildrop legt Dateien nach `/mnt/us/documents`, neue Installationen nutzen einen eigenen Ordner `/mnt/us/taildrop`. **Eigenen Ordner verwenden** stellt auf `/mnt/us/taildrop` um. Das × schließt den Hinweis, und der Ordner bleibt. Siehe „Taildrop-Ordner“ unten. |
+| Taildrop-Hinweis | Nur auf einem Kindle, der kindle-tailscale schon vor 0.8.0 hatte, einmal: Taildrop legt Dateien nach `/mnt/us/documents`, neue Installationen nutzen einen eigenen Ordner `/mnt/us/taildrop`. **Ordner wählen …** öffnet den Dialog „Ordner für Taildrop“, denselben wie **Ändern** bei „Zielordner“, mit `/mnt/us/taildrop` eingetragen. **Speichern** dort übernimmt den Ordner und beendet den Hinweis. Das × schließt den Hinweis, und der Ordner bleibt. Siehe „Taildrop-Ordner“ unten. |
 | Taildrop, Knopf **Abholen** / **Abbrechen** | **Abholen** wartet bis zu 5 Minuten auf Dateien, die du mit Taildrop an den Kindle schickst. Während des Wartens zeigt der Knopf **Abbrechen**. **Abbrechen** beendet das Warten. **Abholen** geht nur, wenn die App „Verbunden“ zeigt und der Kindle kein ACL-Tag hat. Siehe „Taildrop“ unten. |
 | Zielordner, Knopf **Ändern** mit Stift | Zeigt den Ordner für Taildrop-Dateien und ob die Bibliothek sie zeigt, zum Beispiel „/mnt/us/taildrop · nicht in der Bibliothek“. Der Knopf öffnet den Dialog „Ordner für Taildrop“. Siehe „Taildrop-Ordner“ unten. |
 | Tailscale-Programme, Knopf **Versionen** | Zeigt die installierte Tailscale-Version und das automatische Update, zum Beispiel „1.106.4 · Auto-Update wöchentlich“. Der Knopf öffnet den Versionen-Dialog. Siehe „Versionen und Updates“ unten. |
@@ -174,6 +176,8 @@ Quick Actions sind 7 einzelne Einträge in der Bibliothek. Jeder Eintrag tut das
 
 Standardmäßig sind die Quick Actions aus. Dann steht in der Bibliothek nur der Eintrag **Tailscale**.
 
+Jeder Eintrag hat eine eigene Kachel: ein großes Symbol für die Aktion (zum Beispiel ein Abspiel-Dreieck für **Tailscale Start**, ein Quadrat für **Tailscale Stop**) mit seinem kurzen Namen, und unten rechts das kleine Symbol der App.
+
 | Eintrag | Name in der Liste | Was er tut | In der App | Typische Meldung |
 | --- | --- | --- | --- | --- |
 | **Tailscale Start** | `start` | Startet Tailscale und verbindet den Kindle mit dem Tailnet. Ohne Anmeldung zeigt er einen Anmelde-Link. | **Verbinden** | „Tailscale: Running“ |
@@ -278,18 +282,18 @@ Im TUN-Modus erreicht jedes Programm auf dem Kindle das Tailnet, zum Beispiel KO
 
 TUN ist ein Netzwerkgerät des Linux-Kernels. Tailscale braucht es für diesen Modus. Ohne TUN läuft Tailscale im Modus `userspace`. Dann erreichen nur Programme mit Proxy-Einstellung das Tailnet.
 
-**So arbeitet `mode=auto`:** Bei jedem Verbinden geht das Paket diese Schritte durch:
+**So arbeitet `mode=auto`:** Bei jedem Verbinden geht das Paket diese Schritte durch. Das eigene TUN des Kindle kommt immer zuerst; hat er es, lädt das Paket nichts herunter und nichts in den Kernel.
 
-1. Hat der Kernel TUN, nutzt das Paket es.
-2. Sonst lädt das Paket das Modul `tun` des Kindle mit `modprobe`.
-3. Hat der Kindle kein solches Modul, sucht das Paket ein Modul, das es für genau diesen Kernel-Build mitbringt. Es lädt dieses Modul.
+1. Hat der Kernel TUN (eingebaut, oder ein TUN-Modul ist schon geladen), nutzt das Paket es.
+2. Hat der Kindle ein eigenes TUN-Modul in `/lib/modules` (Amazon liefert vielleicht eines, oder du hast die Firmware gepatcht), lädt das Paket es mit `modprobe`.
+3. Sonst sucht das Paket ein eigenes Modul, so wie es die Einstellung „TUN-Modul“ erlaubt (siehe „Einstellungen: Erweitert“ unten): zuerst eines, das für genau diesen Kernel-Build gebaut ist, dann eines, das zu diesem Kernel passt (dieselbe Kernel-Version und -Optionen und dieselben Prüfsummen der Kernel-Funktionen, die es aufruft). Es lädt dieses Modul.
 4. Fehlt TUN dann immer noch, oder startet tailscaled nicht mit TUN, startet das Paket Tailscale im Modus `userspace`.
 
 Mit `mode=tun` geht das Paket dieselben Schritte durch. Ist TUN nicht möglich, zeigt der Bildschirm zusätzlich „TUN nicht verfügbar. Nutze Userspace-Modus.“
 
-**Das mitgelieferte Modul:** Der Kernel des Kindle Paperwhite 4 hat kein TUN. Darum bringt das Paket das Modul `tun.ko` für einen Kernel-Build mit: Kindle Paperwhite 4 mit Firmware 5.18.1.
+**Das mitgelieferte Modul:** Der Kernel des Kindle Paperwhite 4 hat kein TUN. Darum bringt das Paket das Modul `tun.ko` für den Kindle Paperwhite 4 mit Firmware 5.18.1 mit. Es passt auch zu 5.18.1.1.1: Diese Firmware hat denselben Kernel, nur zu einer anderen Zeit gebaut.
 
-- Das Paket lädt das Modul nur für genau diesen Kernel-Build und nur, wenn die Prüfsumme der Datei stimmt.
+- Das Paket lädt das Modul nur, wenn es zum Kernel passt und die Prüfsumme der Datei stimmt. Der Kernel prüft beim Laden noch einmal und lehnt ein Modul, das nicht passt, ohne Schaden ab.
 - Das Modul kommt nur in den Arbeitsspeicher. Das Paket schreibt nichts in den Systembereich.
 - Ein Neustart des Kindle entfernt das Modul aus dem Arbeitsspeicher. Das nächste Verbinden lädt es wieder.
 
@@ -322,6 +326,30 @@ Die Prüfungen und das Risiko stehen in [security.md](security.md). Andere Kindl
 7. Tippe auf **Verbinden**.
 
 **Getestet:** Auf einem Kindle Paperwhite 4 mit Firmware 5.18.1 im TUN-Modus, ohne Proxy, antwortete ein Server im Tailnet unter seiner Tailscale-Adresse, unter seinem kurzen Namen und unter seinem vollen MagicDNS-Namen. Das Internet funktionierte ebenfalls. Eine Namensauflösung dauerte etwa 10 ms. Der KOReader-Proxy auf `127.0.0.1:1055` funktionierte weiter.
+
+## Einstellungen: Erweitert
+
+Tippe auf das Zahnrad oben rechts in der App. Die Einstellungen öffnen sich mit dem Abschnitt **Erweitert**. Er hat eine Einstellung: **TUN-Modul (tun.ko)**, die Einstellung `tun_module` in `settings.txt`.
+
+Die Zeile „Jetzt: …“ sagt in einfachen Worten, was der TUN-Modus auf diesem Kindle nutzt, zum Beispiel „TUN ist im Kernel eingebaut.“, „Das TUN-Modul des Pakets für diese Firmware ist geladen.“ oder „Kein TUN-Modul passt zu dieser Firmware. Proxy-Modus.“
+
+| Auswahl | Einstellung | Was sie tut |
+| --- | --- | --- |
+| **Automatisch** | `tun_module=auto` | Das Modul des Pakets für diesen Kindle, oder eines von **Modul suchen** |
+| **Eigenes tun.ko verwenden** | `tun_module=custom` | Nur deine eigene Datei, siehe unten |
+| **tun.ko nicht verwenden** | `tun_module=off` | Die App lädt nie ein Modul. Ohne eigenes TUN nutzt der Kindle den Proxy-Modus |
+
+Alle drei nutzen zuerst das eigene TUN des Kindle, wenn er eines hat. Eine Änderung wirkt beim nächsten Verbinden; läuft Tailscale, verbindet die App sofort neu. Ein schon geladenes Modul des Pakets, das die Einstellung nicht mehr erlaubt, wird entfernt (spätestens beim nächsten Neustart).
+
+**Eigenes tun.ko verwenden:**
+
+1. Kopiere dein `tun.ko` über USB auf den Kindle, zum Beispiel in den Ordner `kindle-tailscale`.
+2. Tippe in den Einstellungen auf **Eigenes tun.ko verwenden** oder **tun.ko-Datei wählen …**.
+3. Wähle den Ordner mit der Datei und tippe auf **Diesen Ordner wählen**. Die App prüft die `.ko`-Dateien darin. Die erste Prüfung liest die Module des Kindle und kann eine Minute dauern.
+4. Tippe auf die Datei. Die App zeigt „Gebaut für: …“ (Kernel-Version und -Optionen der Datei) und „Dieser Kindle: …“.
+5. Steht dort „Es passt zu diesem Kernel.“, tippe auf **Dieses Modul verwenden**.
+
+Die App kopiert die Datei nach `/var/local/kindle-tailscale/kmod/custom/` und lädt sie beim nächsten Verbinden, nur in den Arbeitsspeicher. Sie nimmt nur ein Kernel-Modul für diesen Kindle, dessen Kernel-Version, Optionen und Funktions-Prüfsummen die dieses Kernels sind. Sonst sagt sie, warum, zum Beispiel „Nicht möglich: für einen anderen Kernel gebaut“. **Automatisch** schaltet zurück auf das Modul des Pakets; die kopierte Datei bleibt, bis du eine andere wählst.
 
 ## KOReader-Proxy
 
@@ -389,7 +417,7 @@ Danach verschwindet der Hinweis in der App.
 
 ## Einstellungen
 
-Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 9 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir` und `taildrop_note`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
+Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 11 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir`, `taildrop_note`, `tun_module` und `old_kernel`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
 
 | Name | Bedeutung | Standard | Erlaubte Werte |
 | --- | --- | --- | --- |
@@ -400,6 +428,8 @@ Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Spe
 | `ssh` | Tailscale-SSH: Geräte im Tailnet dürfen eine root-Shell auf dem Kindle öffnen, wenn deine Tailnet-Regeln das erlauben. Schalter in der App. | `off` | `on`, `off` |
 | `taildrop_dir` | Ordner für Taildrop-Dateien. Nur Dateien in `/mnt/us/documents` oder einem Ordner darin zeigt die Kindle-Bibliothek. Dialog in der App, siehe „Taildrop-Ordner“ unten. | `/mnt/us/taildrop`; Installationen vor 0.8.0 behalten `/mnt/us/documents` | Pfad unter `/mnt/us`, nur Buchstaben, Ziffern, `. _ - /`, kein `..` |
 | `taildrop_note` | Der Hinweis zum Taildrop-Ordner von Installationen vor 0.8.0. `done`, nachdem du ihn geschlossen oder einen Ordner gewählt hast. | `show` | `show`, `done` |
+| `tun_module` | Welches TUN-Modul das Paket für den TUN-Modus laden darf, wenn der Kindle kein eigenes TUN hat. `auto`: das Modul des Pakets oder eines von **Modul suchen**. `custom`: nur deine eigene Datei, in den Einstellungen gewählt. `off`: keines. Dialog in der App, siehe „Einstellungen: Erweitert“ oben. | `auto` | `auto`, `custom`, `off` |
+| `old_kernel` | Nur auf Linux 3.0 und 3.1 (Paperwhite 2 und 3, Kindle 7. Gen., Voyage, Oasis 1): experimentell. `ask`: Tailscale startet nicht; die App zeigt einen Hinweis mit **Trotzdem verwenden …**. `allow`: du hast es erlaubt (in der App, oder mit `launch.sh allow-old-kernel`). | `ask` | `ask`, `allow` |
 | `kmod_url` | Ordner der Modul-Liste `kmod-index.json` für **Modul suchen**. Leer: das GitHub-Release der installierten Version. | leer | leer, `https://…` oder `file:///…` (zum Beispiel eine Liste im USB-Speicher) |
 | `no_logs` | `on`: tailscaled schickt keine Logs an Tailscale. Der Tailscale-Support kann dann nicht helfen. | `off` | `on`, `off` |
 | `lang` | Sprache der App und der Meldungen. `auto` folgt der Sprache des Kindle. Dialog in der App. | `auto` | `auto` oder der Name einer Sprachdatei in `package/i18n/`, zum Beispiel `en`, `de` |
@@ -432,12 +462,12 @@ Mit Quick Actions geht es auch ohne App: Tippe auf **Tailscale Taildrop**. Auch 
 Die Zeile „Zielordner“ zeigt, wohin empfangene Dateien kommen.
 
 - **Neue Installationen:** `/mnt/us/taildrop`, im USB-Speicher neben `documents`. Die Kindle-Bibliothek zeigt Dateien dort nicht. KOReader findet sie mit seinem Dateibrowser.
-- **Installationen vor 0.8.0:** behalten `/mnt/us/documents`, wo die Bibliothek die Dateien zeigt. Die App zeigt einmal einen Hinweis. **Eigenen Ordner verwenden** stellt auf `/mnt/us/taildrop` um; das × schließt den Hinweis und behält `documents`. Dateien, die schon da sind, bleiben, wo sie sind.
+- **Installationen vor 0.8.0:** behalten `/mnt/us/documents`, wo die Bibliothek die Dateien zeigt. Die App zeigt einmal einen Hinweis. **Ordner wählen …** öffnet den Ordner-Dialog mit `/mnt/us/taildrop` eingetragen; das × schließt den Hinweis und behält `documents`. Dateien, die schon da sind, bleiben, wo sie sind.
 
 **Einen Ordner wählen:**
 
 1. Tippe in der Zeile „Zielordner“ auf **Ändern**.
-2. Tippe den Pfad in das Textfeld, zum Beispiel `/mnt/us/documents/Taildrop`. Oder tippe auf **Ordner wählen …**: Die Ordnerliste zeigt die Ordner des USB-Speichers. Tippe auf einen Ordner, um ihn zu öffnen, auf **Eine Ebene nach oben**, um zurückzugehen, und auf **Diesen Ordner wählen**, um ihn zu nehmen. Der Dialog „Ordner für Taildrop“ zeigt dann den Pfad.
+2. Tippe den Pfad in das Textfeld, zum Beispiel `/mnt/us/documents/Taildrop`. Oder tippe auf **Ordner wählen …**: Die Ordnerliste zeigt die Ordner des USB-Speichers. Tippe auf einen Ordner, um ihn zu öffnen, auf **Eine Ebene nach oben**, um zurückzugehen, und auf **Diesen Ordner wählen**, um ihn zu nehmen. Der Dialog „Ordner für Taildrop“ zeigt dann den Pfad. **Neuer Ordner** legt einen Ordner im gezeigten an, **Umbenennen** gibt dem gezeigten Ordner einen anderen Namen (nicht für `/mnt/us` und die Ordner des Systems wie `documents`). Ein Name hat höchstens 40 Zeichen; der Zähler unter dem Feld zeigt, wie viele.
 3. Tippe auf **Speichern**.
 
 Der Ordner muss unter `/mnt/us` liegen. Sein Pfad darf nur Buchstaben, Ziffern, „.“, „_“, „-“ und „/“ enthalten. Ein Ordner mit Leerzeichen oder Umlaut im Namen kann nicht das Ziel sein; der Dialog zeigt dann einen Hinweis und speichert nichts. Der Ordner muss noch nicht existieren: Taildrop legt ihn mit der ersten Datei an. Die Bibliothek liest ihren Inhalt nach Taildrop nur neu ein, wenn der Ordner `/mnt/us/documents` ist oder darin liegt.
