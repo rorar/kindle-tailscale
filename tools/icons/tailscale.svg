@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- kindle-tailscale app symbol: three connected nodes in a frame. Own
+       work (MIT, see LICENSE). It is not the Tailscale logo. -->
+  <rect x="13" y="13" width="214" height="214" rx="30" ry="30" fill="none" stroke="#000" stroke-width="10"/>
+  <path d="M120 80 L68 162 L172 162 Z" fill="none" stroke="#000" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="120" cy="80" r="26" fill="#000"/>
+  <circle cx="68" cy="162" r="26" fill="#000"/>
+  <circle cx="172" cy="162" r="26" fill="#000"/>
+</svg>
