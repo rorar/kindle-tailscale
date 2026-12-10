@@ -135,6 +135,21 @@
         setText("b-tdnote-use", t("tdNoteUse"));
         show("tdnote", tdNote);
 
+        // TUN: no module for this kernel build, or it did not load. Proxy
+        // mode works; the note offers the module index and a device report.
+        var tunBad = s.mode_setting !== "userspace" &&
+            (s.tun_reason === "no_match" || s.tun_reason === "checksum" || s.tun_reason === "insmod_failed");
+        show("tunnote", tunBad);
+        if (tunBad) {
+            setText("tunnote-text", s.tun_reason === "no_match" ? t("tunNote") : t("tunNoteBad", s.tun_reason));
+            setText("tunnote-help", (s.tun_reason === "no_match" ? t("tunFetchHelp") + " " : "") + t("tunReportHelp"));
+            setText("b-tun-fetch", t("tunFetch"));
+            setText("b-tun-report", t("tunReport"));
+            show("b-tun-fetch", s.tun_reason === "no_match");
+            setActive("b-tun-fetch", !s.job_running);
+            setActive("b-tun-report", !s.job_running);
+        }
+
         // Without an ACL tag the node key expires (180 days by default), and
         // the Kindle then needs a new login. Tagged devices do not expire.
         var expiryText = "";
@@ -692,6 +707,8 @@
     // The Taildrop note: keep documents/, or use the folder of new installs.
     AK.bindPress("b-tdnote-close", function () { AK.api("set?k=taildrop_note&v=done", took); });
     AK.bindPress("b-tdnote-use", function () { saveTaildropDir(TAILDROP_NEW_DIR, function () {}); });
+    AK.bindPress("b-tun-fetch", function () { run("kmod-fetch"); });
+    AK.bindPress("b-tun-report", function () { run("report"); });
     AK.bindPress("b-update", openVersionsDialog);
     AK.bindPress("b-ob", startOnboarding);
     AK.bindPress("b-info", openInfoDialog);

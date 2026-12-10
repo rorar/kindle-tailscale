@@ -24,7 +24,7 @@ PKG_DIR=${PKG_DIR:-$KT_ROOT/mnt/us/kmc/kpm/packages/$AK_APP}
 # Defaults of all settings. settings.default in the package uses the same
 # values, except taildrop_dir: installs before 0.8.0 have
 # /mnt/us/documents in their settings.txt and keep it.
-AK_DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/taildrop taildrop_note=show no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
+AK_DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/taildrop taildrop_note=show kmod_url= no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
 
 # The quick actions: one scriptlet each, package/scriptlets/kts-<name>.sh.
 AK_QUICK_ACTIONS="start stop status taildrop update autostart-on autostart-off"
@@ -99,6 +99,9 @@ app_valid_setting() {
         taildrop_note)
             # the one-time note about the Taildrop folder of old installs
             case "$2" in show|done) ;; *) return 1 ;; esac ;;
+        kmod_url)
+            # where the module index is; empty: the release of this version
+            valid_kmod_url "$2" || return 1 ;;
         extra_up_args)
             case "$2" in *[!A-Za-z0-9=._,:/\ -]*) return 1 ;; esac ;;
         auto_update)
@@ -122,6 +125,18 @@ valid_taildrop_dir() {
     esac
     case "$1" in *[!A-Za-z0-9._/-]*|*..*|*//*) return 1 ;; esac
     [ "${#1}" -le 200 ]
+}
+
+# valid_kmod_url URL returns 0 for an empty value, or an https:// or
+# file:/// address without spaces, quotes or shell characters.
+valid_kmod_url() {
+    case "$1" in
+        "") return 0 ;;
+        https://?*|file:///?*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in *[!A-Za-z0-9._~:/%+-]*|*..*) return 1 ;; esac
+    [ "${#1}" -le 300 ]
 }
 
 # taildrop_in_library returns 0 if the Taildrop folder is in documents/,
@@ -288,6 +303,45 @@ wait_backend() {
     return 1
 }
 
+# ---------------------------------------------------------------- TUN module
+#
+# load_bundled_tun (launch.sh) looks for a tun.ko for exactly this kernel
+# build in the package (kmod/<name>/) and in KMOD_DL_DIR, where
+# do_kmod_fetch stores modules from the module index of a release. It
+# records why TUN works or not in TUN_REASON_FILE:
+#   ok             a tun module is loaded (the one of the package, or one that
+#                  was loaded before; /proc/modules lists it)
+#   builtin        the system has TUN: in the kernel, or modprobe loaded it
+#   no_match       no module for this /proc/version
+#   checksum       a module for this kernel has a wrong SHA-256
+#   insmod_failed  insmod refused the module
+#   not_tried      mode=userspace, or tailscaled did not start since boot
+
+KMOD_DL_DIR=$KT_ROOT/var/local/kindle-tailscale/kmod
+TUN_REASON_FILE=$RUN_DIR/tun_reason
+KMOD_RELEASES_URL=${KTS_KMOD_RELEASES_URL:-https://github.com/rorar/kindle-tailscale/releases/download}
+
+set_tun_reason() {
+    mkdir -p "$RUN_DIR" 2>/dev/null
+    echo "$1" >"$TUN_REASON_FILE"
+}
+
+# tun_reason prints the reason of the last TUN attempt, or not_tried.
+tun_reason() {
+    _tr=$(cat "$TUN_REASON_FILE" 2>/dev/null)
+    case "$_tr" in
+        ok|builtin|no_match|checksum|insmod_failed|not_tried) echo "$_tr" ;;
+        *) echo not_tried ;;
+    esac
+}
+
+# kmod_base_url prints the folder of the module index: the setting
+# kmod_url, else the release of the installed package version.
+kmod_base_url() {
+    _ku=$(get kmod_url)
+    if [ -n "$_ku" ]; then echo "${_ku%/}"; else echo "$KMOD_RELEASES_URL/v$(package_version)"; fi
+}
+
 # ---------------------------------------------------------------- downloads
 
 sha256_of() {
@@ -300,8 +354,12 @@ sha256_of() {
     fi
 }
 
-# fetch URL FILE downloads URL to FILE.
+# fetch URL FILE downloads URL to FILE. file:///PATH copies PATH (tests,
+# or an index on USB storage).
 fetch() {
+    case "$1" in
+        file:///*) cp "${1#file://}" "$2" 2>/dev/null; return ;;
+    esac
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --retry 2 -o "$2" "$1"
     else

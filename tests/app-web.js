@@ -196,7 +196,7 @@ function status(extra) {
     var s = {
         ok: true, package: "0.8.0", lang: "en", lang_setting: "auto", system_lang: "en_US",
         kernel_ok: true, binaries: true, running: true, state: "Running", ip: "100.64.0.1",
-        hostname: "reader-1", mode: "tun", mode_setting: "auto", proxy: "127.0.0.1:1055",
+        hostname: "reader-1", mode: "tun", mode_setting: "auto", tun_reason: "ok", proxy: "127.0.0.1:1055",
         ts_version: "1.90.0", autostart: true, quick_actions: "start,stop", ssh: false,
         auto_update: "weekly", onboarding: "done", tagged: false, key_expiry: "", expiry_note: "show",
         taildrop_dir: "/mnt/us/documents", taildrop_note: "show", koreader: "on",
@@ -246,6 +246,33 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     p.tap("b-tdnote-close");
     var r = p.pending("set");
     check("closing the Taildrop note keeps documents", !!r && r.url.indexOf("set?k=taildrop_note&v=done&") > 0);
+}());
+
+// ------------------------------------------------------------ TUN note
+
+(function () {
+    var p = page();
+    p.answerAll("status", status({ mode: "userspace", tun_reason: "no_match" }));
+    check("no TUN module: the note says so and offers both buttons", !p.hidden("tunnote") &&
+          /No matching TUN module/.test(p.ids["tunnote-text"].textContent) && !p.hidden("b-tun-fetch") &&
+          /no serial number/.test(p.ids["tunnote-help"].textContent));
+    p.tap("b-tun-fetch");
+    check("Look for a module starts kmod-fetch", !!p.pending("kmod-fetch"));
+    p.tap("b-tun-report");
+    check("Write device report starts report", !!p.pending("report"));
+    p.advance(11000);
+    p.answerAll("status", status({ mode: "userspace", tun_reason: "checksum" }));
+    check("a module that did not load: note without Look for a module", !p.hidden("tunnote") && p.hidden("b-tun-fetch") &&
+          /\(checksum\)/.test(p.ids["tunnote-text"].textContent));
+    p.advance(11000);
+    p.answerAll("status", status({ tun_reason: "ok" }));
+    check("with TUN there is no note", p.hidden("tunnote"));
+    p.advance(11000);
+    p.answerAll("status", status({ mode: "userspace", mode_setting: "userspace", tun_reason: "not_tried" }));
+    check("with mode userspace there is no note", p.hidden("tunnote"));
+    p.advance(11000);
+    p.answerAll("status", status({ tun_reason: "builtin" }));
+    check("with TUN in the kernel there is no note", p.hidden("tunnote"));
 }());
 
 // ------------------------------------------------------------ Taildrop folder

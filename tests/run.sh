@@ -419,6 +419,94 @@ check "a module for another kernel build is not loaded" '! ko_load && ! grep -q 
 echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
 echo "0000" >"$PKG_DIR/kmod/testkernel/sha256"
 check "a module with a wrong checksum is not loaded" '! ko_load && ! grep -q insmod "$STUB/calls"'
+TR=$R/tmp/kindle-tailscale/tun_reason
+check "a wrong checksum is the TUN reason checksum" '[ "$(cat "$TR")" = checksum ]'
+sha "$PKG_DIR/kmod/testkernel/tun.ko" >"$PKG_DIR/kmod/testkernel/sha256"
+echo "Linux version 9.9.9-test #2 SMP" >"$R/proc/version"
+ko_load
+check "no module for this kernel is the TUN reason no_match" '[ "$(cat "$TR")" = no_match ]'
+echo "Linux version 9.9.9-test #1 SMP" >"$R/proc/version"
+ko_load
+check "a loaded module is the TUN reason ok" '[ "$(cat "$TR")" = ok ]'
+rm -f "$R/proc/misc"
+printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\nexit 1\n' >"$R/stubs/insmod"
+ko_load
+check "a refused insmod is the TUN reason insmod_failed" '[ "$(cat "$TR")" = insmod_failed ]'
+# tun_ready: TUN that is there already
+tunr() { ( . "$PKG_DIR/lib.sh"; eval "$(sed -n '/^load_bundled_tun()/,/^}/p;/^tun_loaded()/,/^}/p;/^tun_ready()/,/^}/p' "$PKG_DIR/launch.sh")"; tun_ready ); cat "$TR"; }
+echo "200 tun" >"$R/proc/misc"
+echo "tun 20480 0 - Live 0xbf000000" >"$R/proc/modules"
+check "a tun module loaded before is the TUN reason ok" '[ "$(tunr)" = ok ]'
+rm -f "$R/proc/modules"
+check "TUN in the kernel is the TUN reason builtin" '[ "$(tunr)" = builtin ]'
+rm -f "$R/proc/misc" "$TR"
+check "without an attempt the TUN reason is not_tried" '[ "$(lib tun_reason)" = not_tried ]'
+
+# Module index: a release folder with kmod-index.json and tun-<name>.ko,
+# reached with kmod_url=file://... The index comes from
+# tools/kmod/make-index.sh when the repository has it (branch kmod-ci),
+# else it is written in the same format here.
+PV="Linux version 9.9.9-test (builder@example) (gcc version 5.4.0) #1 SMP PREEMPT Mon Jan 1 00:00:00 UTC 2026"
+printf '%s\n' "$PV" >"$R/proc/version"
+PVSHA=$(sha "$R/proc/version")
+KNAME=9.9.9-test_$(printf '%s' "$PVSHA" | cut -c1-8)
+mkdir -p "$R/mods/$KNAME" "$R/rel"
+printf 'fake tun module for %s\n' "$KNAME" >"$R/mods/$KNAME/tun.ko"
+printf '%s\n' "$PV" >"$R/mods/$KNAME/proc_version"
+sha "$R/mods/$KNAME/tun.ko" >"$R/mods/$KNAME/sha256"
+echo "5.99.0" >"$R/mods/$KNAME/firmware"
+if [ -f "$REPO/tools/kmod/make-index.sh" ] && command -v bash >/dev/null 2>&1; then
+    bash "$REPO/tools/kmod/make-index.sh" -o "$R/rel" "$R/mods" 2>/dev/null
+    echo "info - module index made by tools/kmod/make-index.sh"
+else
+    cp "$R/mods/$KNAME/tun.ko" "$R/rel/tun-$KNAME.ko"
+    printf '{\n  "format": 1,\n  "modules": [\n    {\n      "proc_version_sha256": "%s",\n      "uname_r": "9.9.9-test",\n      "firmware": "5.99.0",\n      "asset": "tun-%s.ko",\n      "sha256": "%s",\n      "size": %s\n    }\n  ]\n}\n' \
+        "$PVSHA" "$KNAME" "$(sha "$R/mods/$KNAME/tun.ko")" "$(wc -c <"$R/mods/$KNAME/tun.ko" | tr -d ' ')" >"$R/rel/kmod-index.json"
+fi
+mkdir -p "$R/mnt/us/kindle-tailscale"
+echo "kmod_url=file://$R/rel" >"$R/mnt/us/kindle-tailscale/settings.txt"
+DL=$R/var/local/kindle-tailscale/kmod
+check "the index has the module for this /proc/version" 'grep -q "\"proc_version_sha256\": \"$PVSHA\"" "$R/rel/kmod-index.json" && [ -f "$R/rel/tun-$KNAME.ko" ]'
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "kmod-fetch stores the module of the index" 'cmp -s "$DL/$KNAME/tun.ko" "$R/mods/$KNAME/tun.ko" && cmp -s "$DL/$KNAME/proc_version" "$R/proc/version" && [ "$(cat "$DL/$KNAME/sha256")" = "$(sha "$R/mods/$KNAME/tun.ko")" ] && grep -q "stored" "$R/out"'
+check "kmod-fetch leaves no work files" '[ ! -e "$R/tmp/kindle-tailscale/kmod-fetch" ] && [ "$(ls "$DL")" = "$KNAME" ]'
+printf '#!/bin/sh\necho "insmod $*" >>"$STUB/calls"\necho "200 tun" >"$KT_ROOT/proc/misc"\nexit 0\n' >"$R/stubs/insmod"
+: >"$STUB/calls"
+check "the loader takes the stored module" 'ko_load && grep -q "insmod .*/var/local/kindle-tailscale/kmod/$KNAME/tun.ko" "$STUB/calls" && [ "$(cat "$TR")" = ok ]'
+rm -f "$R/proc/misc"
+rm -rf "$DL"
+printf 'evil' >>"$R/rel/tun-$KNAME.ko"
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "a module with a wrong checksum is not stored" '[ ! -e "$DL/$KNAME" ] && grep -q "wrong size or checksum" "$R/out" && ! grep -q insmod "$STUB/calls"'
+cp "$R/mods/$KNAME/tun.ko" "$R/rel/tun-$KNAME.ko"
+echo "Linux version 9.9.9-test #3 SMP" >"$R/proc/version"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "kmod-fetch says when there is no module for this kernel" 'grep -q "No module for this firmware" "$R/out" && [ ! -e "$DL" ]'
+printf '%s\n' "$PV" >"$R/proc/version"
+sed "s/tun-$KNAME.ko/..\/..\/x.ko/" "$R/rel/kmod-index.json" >"$R/rel/bad.json"
+mv "$R/rel/kmod-index.json" "$R/rel/good.json"; mv "$R/rel/bad.json" "$R/rel/kmod-index.json"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "an asset name with a path is refused" 'grep -q "unknown format" "$R/out" && [ ! -e "$DL" ]'
+sed 's/"format": 1/"format": 2/' "$R/rel/good.json" >"$R/rel/kmod-index.json"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "an index of another format is refused" 'grep -q "unknown format" "$R/out" && [ ! -e "$DL" ]'
+mv "$R/rel/good.json" "$R/rel/kmod-index.json"
+echo "kmod_url=file://$R/nowhere" >"$R/mnt/us/kindle-tailscale/settings.txt"
+sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+check "a missing index gives a clear message" 'grep -q "could not be loaded from file://$R/nowhere/kmod-index.json" "$R/out" && [ ! -e "$DL" ]'
+: >"$R/mnt/us/kindle-tailscale/settings.txt"
+check "the index is in the release of the installed version by default" '[ "$(lib kmod_base_url)" = "https://github.com/rorar/kindle-tailscale/releases/download/v$(sed -n "s/.*\"version\": *\[\([0-9]*\), *\([0-9]*\), *\([0-9]*\)\].*/\1.\2.\3/p" "$PKG_DIR/manifest.json")" ]'
+check "an https download that fails gives a clear message" 'sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1; grep -q "could not be loaded from https://github.com/rorar/kindle-tailscale/releases/download/v" "$R/out"'
+for bad in http://x "file:///a b" "https://x/\$(reboot)" "https://x/../y" ftp://x; do
+    check "kmod_url '$bad' is refused" "! lib valid_setting kmod_url '$bad'"
+done
+check "kmod_url with https or file:/// is accepted" 'lib valid_setting kmod_url https://example.org/rel && lib valid_setting kmod_url file:///mnt/us/kmod && lib valid_setting kmod_url ""'
+mkdir -p "$R/etc"
+echo "5.99.0" >"$R/etc/prettyversion.txt"
+echo "123456789" >"$R/etc/version.txt"
+sh "$PKG_DIR/launch.sh" report >"$R/out" 2>&1
+check "the device report has the build number (version)" 'tar -xzOf "$R/mnt/us/kindle-tailscale/device-report.tar.gz" ./version | grep -qx 123456789 && grep -q "no serial number" "$R/out"'
 check "the shipped PW4 module has a matching checksum file" '[ "$(sha "$REPO/package/kmod/4.1.15-lab126_2025-03-14/tun.ko")" = "$(cat "$REPO/package/kmod/4.1.15-lab126_2025-03-14/sha256")" ]'
 
 printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"
@@ -736,6 +824,13 @@ check "closing the expiry note stores the date" '[ "$(code "/api/set?k=expiry_no
 check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=x;y&t=$AK_TOKEN")" = 400 ]'
 check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
 check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$AK_TOKEN")" = 400 ]'
+check "status reports the TUN reason" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -Eq "\"tun_reason\":\"(ok|builtin|no_match|checksum|insmod_failed|not_tried)\""'
+check "report runs as a job" '[ "$(code "/api/report?t=$AK_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = report ]'
+n=0
+while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+check "kmod-fetch runs as a job" '[ "$(code "/api/kmod-fetch?t=$AK_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = kmod-fetch ]'
+n=0
+while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
 check "status reports the mode setting" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"auto\""'
 for m in tun userspace auto; do
     check "set mode=$m via the app" '[ "$(code "/api/set?k=mode&v='"$m"'&t=$AK_TOKEN")" = 200 ] && grep -q "^mode='"$m"'\$" "$R/mnt/us/kindle-tailscale/settings.txt" && req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"'"$m"'\""'

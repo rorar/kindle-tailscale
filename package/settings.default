@@ -38,6 +38,13 @@ taildrop_dir=/mnt/us/taildrop
 # or done after you answered it. Default: show
 taildrop_note=show
 
+# Where the app looks for a TUN module when the package has none for this
+# Kindle ("Look for a module" in the app): the folder with kmod-index.json.
+# Empty: the GitHub release of the installed version. https:// or file:///
+# (for example file:///mnt/us/kindle-tailscale/kmod for a list on USB
+# storage). Default: empty
+kmod_url=
+
 # on: tailscaled sends no logs to Tailscale. Tailscale support then cannot
 # help with problems. on or off. Default: off
 no_logs=off

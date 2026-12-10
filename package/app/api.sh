@@ -27,10 +27,10 @@ status_json() {
     binaries_ok && _tsver=$("$TS" version 2>/dev/null | head -n 1)
     _url=""
     [ "$_state" != Running ] && _url=$(head -n 1 "$LOGIN_URL_FILE" 2>/dev/null)
-    printf '{"ok":true,%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"mode_setting":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"taildrop_dir":%s,"taildrop_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,%s}' \
+    printf '{"ok":true,%s,"kernel_ok":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"mode_setting":%s,"tun_reason":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"taildrop_dir":%s,"taildrop_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,%s}' \
         "$(kit_status_fields)" "$(json_bool kernel_ok)" "$(json_bool binaries_ok)" "$_running" \
         "$(json_str "$_state")" "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
-        "$(json_str "$([ "$_running" = true ] && current_mode)")" "$(json_str "$(get mode)")" "$(json_str "$(get proxy)")" \
+        "$(json_str "$([ "$_running" = true ] && current_mode)")" "$(json_str "$(get mode)")" "$(json_str "$(tun_reason)")" "$(json_str "$(get proxy)")" \
         "$(json_str "$_tsver")" "$(json_bool ak_autostart_enabled)" \
         "$(json_str "$(ak_quick_selected | tr '\n' ',' | sed 's/,$//')")" \
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \
@@ -60,7 +60,7 @@ app_route() {
     case "$1" in
         status)
             reply "200 OK" "$(status_json)" ;;
-        start|stop|taildrop|update|autostart-on|autostart-off|koreader-proxy-on|koreader-proxy-off|logout)
+        start|stop|taildrop|update|autostart-on|autostart-off|koreader-proxy-on|koreader-proxy-off|logout|report|kmod-fetch)
             start_job "$1" ;;
         cancel)
             # Only waiting for Taildrop files can be cancelled. Other jobs

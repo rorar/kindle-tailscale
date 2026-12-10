@@ -15,22 +15,34 @@ mkdir -p "$RUN_DIR" 2>/dev/null
 
 # ---------------------------------------------------------------- tun mode
 
-# load_bundled_tun loads a tun.ko that the package ships for exactly this
-# kernel build. A module matches only if /proc/version is the same text and
-# the file has the recorded SHA-256. insmod loads it into memory only.
+# load_bundled_tun loads a tun.ko for exactly this kernel build: one that
+# the package ships (kmod/<name>/), or one that do_kmod_fetch stored in
+# /var/local/kindle-tailscale/kmod/<name>/. A module matches only if
+# /proc/version is the same text and the file has the recorded SHA-256.
+# insmod loads it into memory only. The reason goes to tun_reason.
 load_bundled_tun() {
     _pv=$(cat "$KT_ROOT/proc/version" 2>/dev/null)
-    [ -n "$_pv" ] || return 1
-    for _d in "$PKG_DIR"/kmod/*; do
-        [ -f "$_d/tun.ko" ] && [ -f "$_d/proc_version" ] || continue
-        [ "$(cat "$_d/proc_version")" = "$_pv" ] || continue
-        [ "$(sha256_of "$_d/tun.ko")" = "$(cat "$_d/sha256" 2>/dev/null)" ] || { log "tun.ko checksum wrong in $_d"; continue; }
-        if sys insmod "$_d/tun.ko" >/dev/null 2>&1; then
-            log "loaded bundled tun.ko from $_d"
-            return 0
-        fi
-        log "insmod failed for $_d"
-    done
+    _why=no_match
+    if [ -n "$_pv" ]; then
+        for _d in "$PKG_DIR"/kmod/* "$KMOD_DL_DIR"/*; do
+            [ -f "$_d/tun.ko" ] && [ -f "$_d/proc_version" ] || continue
+            [ "$(cat "$_d/proc_version")" = "$_pv" ] || continue
+            if [ "$(sha256_of "$_d/tun.ko")" != "$(cat "$_d/sha256" 2>/dev/null)" ]; then
+                log "tun.ko checksum wrong in $_d"
+                _why=checksum
+                continue
+            fi
+            if sys insmod "$_d/tun.ko" >/dev/null 2>&1; then
+                log "loaded tun.ko from $_d"
+                set_tun_reason ok
+                return 0
+            fi
+            log "insmod failed for $_d"
+            _why=insmod_failed
+        done
+    fi
+    [ "$_why" = no_match ] && log "no tun.ko for this kernel build"
+    set_tun_reason "$_why"
     return 1
 }
 
@@ -39,8 +51,15 @@ tun_loaded() {
 }
 
 tun_ready() {
-    tun_loaded || sys modprobe tun >/dev/null 2>&1
-    tun_loaded || load_bundled_tun
+    if tun_loaded; then
+        # A tun module loaded earlier (by this package before a restart of
+        # tailscaled), or TUN in the kernel.
+        if grep -q "^tun " "$KT_ROOT/proc/modules" 2>/dev/null; then set_tun_reason ok; else set_tun_reason builtin; fi
+    elif sys modprobe tun >/dev/null 2>&1 && tun_loaded; then
+        set_tun_reason builtin
+    else
+        load_bundled_tun
+    fi
     if [ ! -c "$KT_ROOT/dev/net/tun" ]; then
         mkdir -p "$KT_ROOT/dev/net" 2>/dev/null
         sys mknod "$KT_ROOT/dev/net/tun" c 10 200 2>/dev/null
@@ -188,6 +207,8 @@ start_daemon() {
             firewall_close
         fi
         [ "$_mode" = tun ] && msg tun_not_available_using_userspace
+    else
+        set_tun_reason not_tried
     fi
 
     "$_tsd" "$@" -tun userspace-networking </dev/null >>"$LOG_DIR/tailscaled.log" 2>&1 &
@@ -637,6 +658,8 @@ do_report() {
     sys uname -m >"$_r/uname_m" 2>/dev/null
     cp "$KT_ROOT/proc/config.gz" "$_r/config.gz" 2>/dev/null
     sed -n '1p' "$KT_ROOT/etc/prettyversion.txt" >"$_r/firmware" 2>/dev/null
+    # the build number, which names Amazon's source archive of the firmware
+    sed -n '1p' "$KT_ROOT/etc/version.txt" >"$_r/version" 2>/dev/null
     { tun_loaded && echo "tun loaded" || echo "tun not loaded"
       zcat "$_r/config.gz" 2>/dev/null | grep -E "^(# )?CONFIG_(TUN|MODULES|MODVERSIONS|MODULE_SIG)[ =]"; } >"$_r/tun_state"
     # 5 small modules (under 200 KB) are enough for the symbol check
@@ -647,8 +670,121 @@ do_report() {
     msg report_written
 }
 
+# kmod_index_entry INDEX SHA256 prints the fields of the module for the
+# /proc/version with this SHA-256 as key=value lines, or "format=other" for
+# an index that is not format 1. The index has one key per line (see
+# tools/kmod/make-index.sh and docs/en/development.md, "Module index").
+kmod_index_entry() {
+    awk -v want="$2" '
+        /"format"[[:space:]]*:/ { v = $0; sub(/.*:[[:space:]]*/, "", v); sub(/[^0-9].*/, "", v)
+                                  if (v != "1") { print "format=other"; exit } next }
+        /^[[:space:]]*\{[[:space:]]*$/ { for (k in f) delete f[k]; next }
+        /^[[:space:]]*"[a-z0-9_]+"[[:space:]]*:/ {
+            k = $0; sub(/^[[:space:]]*"/, "", k); sub(/".*/, "", k)
+            v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); sub(/,[[:space:]]*$/, "", v); gsub(/"/, "", v)
+            f[k] = v; next }
+        /^[[:space:]]*\}[[:space:]]*,?[[:space:]]*$/ {
+            if (f["proc_version_sha256"] == want) {
+                printf "asset=%s\nsha256=%s\nsize=%s\nurl=%s\nuname_r=%s\nfirmware=%s\n", \
+                    f["asset"], f["sha256"], f["size"], f["url"], f["uname_r"], f["firmware"]
+                exit
+            } }' "$1"
+}
+
+# do_kmod_fetch looks for a tun module for this kernel build in the module
+# index of the release, after a tap in the app. It downloads the module,
+# checks size and SHA-256, and stores it in KMOD_DL_DIR/<name>/ next to a
+# copy of /proc/version, so that load_bundled_tun finds it. A wrong module
+# is deleted and nothing is stored. If Tailscale runs, it starts again and
+# tries TUN with the new module.
+do_kmod_fetch() {
+    _w=$RUN_DIR/kmod-fetch
+    rm -rf "$_w"
+    mkdir -p "$_w" || return 1
+    cat "$KT_ROOT/proc/version" >"$_w/proc_version" 2>/dev/null
+    if [ ! -s "$_w/proc_version" ]; then
+        rm -rf "$_w"
+        msg kmod_no_proc_version
+        return 1
+    fi
+    _pvsha=$(sha256_of "$_w/proc_version")
+    _base=$(kmod_base_url)
+    msg kmod_index_loading
+    if ! fetch "$_base/kmod-index.json" "$_w/index.json" 2>>"$AK_LOG" || [ ! -s "$_w/index.json" ]; then
+        rm -rf "$_w"
+        log "kmod: no index at $_base"
+        msg kmod_index_failed "$_base/kmod-index.json"
+        return 1
+    fi
+    kmod_index_entry "$_w/index.json" "$_pvsha" >"$_w/entry"
+    _f() { sed -n "s/^$1=//p" "$_w/entry" | head -n 1; }
+    if [ "$(_f format)" = other ]; then
+        rm -rf "$_w"
+        msg kmod_index_format
+        return 1
+    fi
+    _asset=$(_f asset)
+    if [ -z "$_asset" ]; then
+        rm -rf "$_w"
+        log "kmod: no module for $_pvsha"
+        msg kmod_none_for_kernel "$(sys uname -r)"
+        return 1
+    fi
+    _sum=$(_f sha256)
+    _size=$(_f size)
+    _url=$(_f url)
+    _name=${_asset#tun-}
+    _name=${_name%.ko}
+    # Every value from the download is checked before use.
+    case "$_asset" in tun-?*.ko) ;; *) _name="" ;; esac
+    case "$_name" in ""|.*|*[!A-Za-z0-9._+-]*) _name="" ;; esac
+    case "$_sum" in *[!0-9a-f]*) _sum="" ;; esac
+    case "$_size" in ""|*[!0-9]*) _size="" ;; esac
+    [ "$_url" = "" ] || valid_kmod_url "$_url" || _url=bad
+    if [ -z "$_name" ] || [ "${#_sum}" -ne 64 ] || [ -z "$_size" ] || [ "$_url" = bad ] || [ "$_size" -gt 4194304 ]; then
+        rm -rf "$_w"
+        msg kmod_index_format
+        return 1
+    fi
+    [ -n "$_url" ] || _url=$_base/$_asset
+    msg kmod_downloading "$(_f uname_r | tr -cd 'A-Za-z0-9._+-')"
+    if ! fetch "$_url" "$_w/tun.ko" 2>>"$AK_LOG"; then
+        rm -rf "$_w"
+        msg kmod_download_failed "$_url"
+        return 1
+    fi
+    if [ "$(wc -c <"$_w/tun.ko" | tr -d ' ')" != "$_size" ] || [ "$(sha256_of "$_w/tun.ko")" != "$_sum" ]; then
+        rm -rf "$_w"
+        log "kmod: $_asset has a wrong size or SHA-256"
+        msg kmod_checksum_wrong
+        return 1
+    fi
+    _dest=$KMOD_DL_DIR/$_name
+    rm -rf "$_dest.new"
+    mkdir -p "$_dest.new" &&
+        cp "$_w/tun.ko" "$_dest.new/tun.ko" &&
+        cp "$_w/proc_version" "$_dest.new/proc_version" &&
+        echo "$_sum" >"$_dest.new/sha256" &&
+        rm -rf "$_dest" && mv "$_dest.new" "$_dest"
+    _rc=$?
+    rm -rf "$_w"
+    if [ "$_rc" -ne 0 ]; then
+        rm -rf "$_dest.new"
+        msg kmod_store_failed
+        return 1
+    fi
+    log "kmod: stored $_name"
+    msg kmod_stored "$_name"
+    if daemon_pid >/dev/null && [ "$(get mode)" != userspace ]; then
+        do_start
+    else
+        msg kmod_next_connect
+    fi
+}
+
 case "${1:-}" in
     report) do_report ;;
+    kmod-fetch) do_kmod_fetch ;;
     app) do_app ;;
     app-watch) app_watch "${2:-}" "${3:-}" ;;
     quick-on) do_quick on ;;
