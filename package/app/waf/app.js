@@ -1,206 +1,44 @@
-/* kindle-tailscale app. ES5 only: the Kindle runs WebKit 534. */
+/* kindle-tailscale app. ES5 only: the Kindle runs WebKit 534.
+ *
+ * Touch handling, buttons, the loading screen, dialogs, server calls and
+ * texts come from the app kit (appkit.js, global AK; see docs/appkit.md in
+ * kindle-devkit). This file holds only what is Tailscale.
+ */
 (function () {
     "use strict";
 
     var APP_ID = "io.github.rorar.kindletailscale";
-    var session = window.KTS_SESSION || null;
+    var $ = AK.$, t = AK.t, esc = AK.esc, setText = AK.setText, show = AK.show, setActive = AK.setActive;
     var status = null;
     var lastJson = "";
-    var pollTimer = null;
     var confirmAutostart = 0;
     var note = "", noteUntil = 0;
     var obOffered = false;
+    var back = null;            // redraws the dialog that a sub-dialog returns to
+    var tddirValue = "";        // text of the Taildrop folder dialog
+    var TAILDROP_OLD_DIR = "/mnt/us/documents";
+    var TAILDROP_NEW_DIR = "/mnt/us/taildrop";
 
-    // Until the first status arrives, the app shows a loading screen. Only
-    // when the server has not answered for LOST_AFTER ms does it say that it
-    // has no connection. After a first status, a failed request says so at once.
-    var LOST_AFTER = 10000;
-    var LOADING_POLL = 2000;    // ms between requests while loading
-    var DOT_MS = 600;           // ms per step of the loading dots
-    var startedAt = new Date().getTime();
-    var everOk = false;         // a status has arrived since the page loaded
-    var loadTimer = null, loadStep = 1;
+    function pencil() { return '<img class="eicon" src="icons/edit.svg" alt="">'; }
 
-    // Texts come from the language files in package/i18n (see i18n.js).
-    var I18N = window.KTS_I18N || { en: {} };
+    function chrome() { AK.chrome(t("title")); }
 
-    function $(id) { return document.getElementById(id); }
+    function closeOverlay() { AK.closeDialog(); }
 
-    // ------------------------------------------------------------ touch
-    //
-    // The Kindle touch driver sends a finger on the page as a mouse: button
-    // down, moves, button up. WebKit 534 does not scroll for that. When the
-    // driver sees a swipe, it also sends one tick of the mouse wheel, and
-    // WebKit scrolls 40 px for a tick, however far the finger moves. So the
-    // app scrolls itself: the page follows the finger, and the wheel tick
-    // is not used.
-    var TAP_SLOP = 30;      // px. A press that moves further is no tap.
-    var PRESS_MS = 120;     // a pressed button stays black at least this long
-    var SCROLL_MS = 100;    // the page moves at most this often while the finger moves
-    var touch = null;       // the finger on the screen, from mousedown to mouseup
-
-    function isField(n) { return !!(n && n.tagName && /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)); }
-
-    function scrollPage(y) {
-        // A dialog covers the page. The page below it stays where it is.
-        if (!/(^| )hidden( |$)/.test($("overlay").className)) { return; }
-        y = Math.max(0, Math.round(y));
-        if (y !== window.pageYOffset) { window.scrollTo(0, y); }
+    // subDialog(fn) opens a dialog on top of another one (the assistant, the
+    // folder dialog). The kit has one dialog at a time: when the sub-dialog
+    // closes, fn draws the first one again.
+    function subDialog(fn) {
+        back = fn;
+        AK.schedule("back", watchBack, 300);
     }
 
-    // follow moves the page to y, but not for every move of the finger: the
-    // touch screen sends about 50 moves a second, and each scroll draws the
-    // page again. The single CPU core cannot draw that fast, and the page
-    // would fall behind the finger.
-    function follow(t, y) {
-        var now = new Date().getTime();
-        t.want = y;
-        if (now - t.drawn >= SCROLL_MS) {
-            t.drawn = now;
-            scrollPage(y);
-        } else if (!t.timer) {
-            t.timer = setTimeout(function () {
-                t.timer = null;
-                if (touch === t) { t.drawn = new Date().getTime(); scrollPage(t.want); }
-            }, SCROLL_MS);
-        }
-    }
-
-    function unpress(t) {
-        if (t.el) { t.el.className = t.el.className.replace(/ pressed/g, ""); }
-        t.el = null;
-    }
-
-    // Kindle WebKit 534 crashes (SIGSEGV) when a tapped <button> gets focus and
-    // the page then changes or disables it. So the app prevents the default
-    // action of mousedown (no focus, no click) and runs the action a moment
-    // after mouseup, after the event has ended. It never uses "disabled".
-    // A finger that moves scrolls the page and presses nothing.
-    function bindPress(el, fn) {
-        el.addEventListener("mousedown", function (ev) {
-            if (ev.preventDefault) { ev.preventDefault(); }
-            if (!touch || /(^| )inactive( |$)/.test(el.className)) { return; }
-            el.className += " pressed";
-            touch.el = el;
-            touch.fn = fn;
-        }, false);
-    }
-
-    function bindTouch() {
-        // Capture phase: this runs before the mousedown handler of a button.
-        document.addEventListener("mousedown", function (ev) {
-            if (touch) { unpress(touch); }
-            touch = null;
-            // Text fields keep the mouse: caret, selection, keyboard.
-            if (isField(ev.target)) { return; }
-            touch = { x: ev.screenX, y: ev.screenY, top: window.pageYOffset, time: new Date().getTime(),
-                      moved: false, swipe: 0, after: 0, el: null, fn: null, want: 0, drawn: 0, timer: null };
-        }, true);
-
-        document.addEventListener("mousemove", function (ev) {
-            var t = touch;
-            if (!t) { return; }
-            if (!ev.which) { touch = null; unpress(t); return; }    // the release got lost
-            if (t.swipe) { t.after++; }
-            if (!t.moved) {
-                if (Math.abs(ev.screenY - t.y) < TAP_SLOP && Math.abs(ev.screenX - t.x) < TAP_SLOP) { return; }
-                t.moved = true;
-                unpress(t);
-            }
-            follow(t, t.top + t.y - ev.screenY);
-        }, false);
-
-        document.addEventListener("mouseup", function (ev) {
-            var t = touch;
-            touch = null;
-            if (!t) { return; }
-            if (t.swipe && !t.after) {
-                // A swipe, but the driver sent no moves after it: one step.
-                scrollPage(t.top + t.swipe * Math.round(window.innerHeight * 0.75));
-            } else if (t.moved) {
-                scrollPage(t.top + t.y - ev.screenY);
-            } else if (t.fn && !t.swipe) {
-                setTimeout(function () {
-                    var fn = t.fn;
-                    unpress(t);
-                    fn();
-                }, Math.max(0, PRESS_MS - (new Date().getTime() - t.time)));
-                return;
-            }
-            unpress(t);
-        }, false);
-
-        // One wheel tick is one swipe of the finger: up or down, no distance.
-        window.addEventListener("mousewheel", function (ev) {
-            if (!touch || !ev.wheelDeltaY) { return; }               // no finger, or a swipe to the side
-            if (ev.preventDefault) { ev.preventDefault(); }          // not the 40 px of WebKit
-            touch.swipe = ev.wheelDeltaY > 0 ? -1 : 1;
-            touch.after = 0;
-        }, false);
-    }
-
-    function setActive(el, active) {
-        var has = /(^| )inactive( |$)/.test(el.className);
-        if (active && has) { el.className = el.className.replace(/ ?inactive/g, ""); }
-        if (!active && !has) { el.className += " inactive"; }
-    }
-    // Before the first status arrives, the language comes from the session.
-    function lang() {
-        if (status && I18N[status.lang]) { return status.lang; }
-        if (session && I18N[session.lang]) { return session.lang; }
-        return "en";
-    }
-    function t(key) {
-        var c = I18N[lang()] || {}, e = I18N.en || {};
-        return c["app." + key] || e["app." + key] || key;
-    }
-    function setText(id, text) { var e = $(id); if (e.textContent !== text) { e.textContent = text; } }
-    function show(id, visible) {
-        var e = $(id), has = /(^| )hidden( |$)/.test(e.className);
-        if (visible && has) { e.className = e.className.replace(/(^| )hidden( |$)/, " "); }
-        if (!visible && !has) { e.className += " hidden"; }
-    }
-
-    function api(path, done) {
-        if (!session) { done(null); return; }
-        var x = new XMLHttpRequest();
-        var sep = path.indexOf("?") < 0 ? "?" : "&";
-        x.onreadystatechange = function () {
-            if (x.readyState !== 4) { return; }
-            var data = null;
-            try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-            done(data, x.status);
-        };
-        x.open("GET", "http://127.0.0.1:" + session.port + "/api/" + path + sep +
-               "t=" + session.token + "&n=" + new Date().getTime(), true);
-        x.send(null);
-    }
-
-    function chrome() {
-        try {
-            kindle.messaging.sendMessage("com.lab126.chromebar", "configureChrome", {
-                appId: APP_ID,
-                topNavBar: { template: "title", title: t("title"),
-                             buttons: [{ id: "KPP_CLOSE", state: "enabled", handling: "system" }] },
-                systemMenu: { clientParams: { profile: { name: "default", items: [] } } }
-            });
-        } catch (e) { /* outside the Kindle */ }
-    }
-
-    function segmented(cellId, value, options, onPick) {
-        var cell = $(cellId), html = "", i;
-        for (i = 0; i < options.length; i++) {
-            html += '<button type="button" class="seg' + (i === 0 ? " first" : "") +
-                (i === options.length - 1 ? " last" : "") + (options[i][0] === value ? " sel" : "") +
-                '" data-v="' + options[i][0] + '">' + options[i][1] + "</button>";
-        }
-        if (cell.innerHTML !== html) {
-            cell.innerHTML = html;
-            var buttons = cell.getElementsByTagName("button");
-            for (i = 0; i < buttons.length; i++) {
-                bindPress(buttons[i], (function (v) { return function () { onPick(v); }; }(buttons[i].getAttribute("data-v"))));
-            }
-        }
+    function watchBack() {
+        if (!back) { return; }
+        if (AK.dialogOpen()) { AK.schedule("back", watchBack, 300); return; }
+        var fn = back;
+        back = null;
+        fn();
     }
 
     function qrInto(box, url, px) {
@@ -218,44 +56,21 @@
 
     function renderQr(url) { qrInto($("qr"), url, 480); }
 
-    // ---------------------------------------------------------- loading
-    //
-    // viewState says what the page shows: "status" when a status is there,
-    // "loading" before the first status for LOST_AFTER ms, else "lost".
-    function viewState(hadStatus, hasStatus, since, now) {
-        if (hasStatus) { return "status"; }
-        if (!hadStatus && now - since < LOST_AFTER) { return "loading"; }
-        return "lost";
-    }
-
-    // E-ink: no smooth animation. Each step changes one class, and the dots
-    // appear one after another: 1, 2, 3, 1, ...
-    function tickLoading() {
-        loadStep = loadStep % 3 + 1;
-        $("ldots").className = "ldots ld" + loadStep;
-        if (viewState(everOk, !!status, startedAt, new Date().getTime()) === "lost") { render(); }
-    }
-
-    function stopLoading() {
-        if (loadTimer) { clearInterval(loadTimer); loadTimer = null; }
-        show("loading", false);
-    }
+    function inLibrary(dir) { return dir === TAILDROP_OLD_DIR || dir.indexOf(TAILDROP_OLD_DIR + "/") === 0; }
 
     function render() {
         var s = status;
         chrome();
         if (!s) {
-            if (viewState(everOk, false, startedAt, new Date().getTime()) === "loading") { return; }
-            stopLoading();
+            if (AK.isLoading()) { return; }
             setText("state-text", t("lost"));
-            setIcon($("dot"), "off");
+            AK.setIcon($("dot"), "off");
             show("login-card", false);
             return;
         }
-        everOk = true;
-        var stateKey = s.state || "unknown";
-        setText("state-text", t(stateKey));
-        setIcon($("dot"), stateIcon(s));
+        AK.setLang(s.lang);
+        setText("state-text", t(s.state || "unknown"));
+        AK.setIcon($("dot"), stateIcon(s));
 
         var lines = [];
         if (!s.kernel_ok) { lines.push(t("oldKernel")); }
@@ -264,19 +79,12 @@
         lines.push(t("device") + ": " + s.hostname);
         if (s.running) { lines.push(t("mode") + ": " + s.mode + " · " + t("proxy") + ": " + s.proxy); }
         if (s.state === "Running") {
-            if (s.key_expiry) { lines.push(t("expiresOn").replace("{1}", s.key_expiry.substring(0, 10))); }
+            if (s.key_expiry) { lines.push(t("expiresOn", s.key_expiry.substring(0, 10))); }
             else { lines.push(t(s.tagged ? "expiresNeverTag" : "expiresNever")); }
         }
-        var details = lines.join("\n");
-        if ($("details").getAttribute("data-v") !== details) {
-            $("details").setAttribute("data-v", details);
-            $("details").innerHTML = "";
-            for (var i = 0; i < lines.length; i++) {
-                var d = document.createElement("div");
-                d.textContent = lines[i];
-                $("details").appendChild(d);
-            }
-        }
+        var html = "", i;
+        for (i = 0; i < lines.length; i++) { html += "<div>" + esc(lines[i]) + "</div>"; }
+        AK.setHtml("details", html);
 
         var needsLogin = s.login_url && s.state !== "Running";
         var makingQr = !s.login_url && s.job_running && s.job === "start" && s.state === "NeedsLogin";
@@ -291,13 +99,12 @@
             setText("login-url", "");
         }
 
-        var main = $("main");
         if (s.job_running) {
             setText("main", t("working"));
-            setActive(main, false);
+            setActive("main", false);
         } else {
             setText("main", isConnectedOrTrying(s) ? t("disconnect") : t("connect"));
-            setActive(main, s.kernel_ok && s.binaries);
+            setActive("main", s.kernel_ok && s.binaries);
         }
 
         // While a job runs: its name and last lines. Afterwards: only results
@@ -315,7 +122,18 @@
         var waiting = s.job_running && s.job === "taildrop";
         setText("s-taildrop", s.tagged ? t("taildropTagged") : (waiting ? t("taildropWaiting") : t("taildropSub")));
         setText("b-taildrop", waiting ? t("cancel") : t("receive"));
-        setActive($("b-taildrop"), waiting || (!s.job_running && s.state === "Running" && !s.tagged));
+        setActive("b-taildrop", waiting || (!s.job_running && s.state === "Running" && !s.tagged));
+
+        setText("l-tddir", t("tddir"));
+        setText("s-tddir", s.taildrop_dir + " · " + (inLibrary(s.taildrop_dir) ? t("tddirLib") : t("tddirNoLib")));
+        AK.setHtml("b-tddir", esc(t("change")) + pencil());
+
+        // Installs before 0.8.0 receive into documents/. Once, the app offers
+        // the folder of new installs.
+        var tdNote = s.taildrop_dir === TAILDROP_OLD_DIR && s.taildrop_note === "show" && s.onboarding === "done";
+        setText("tdnote-text", tdNote ? t("tdNote", TAILDROP_NEW_DIR) : "");
+        setText("b-tdnote-use", t("tdNoteUse"));
+        show("tdnote", tdNote);
 
         // Without an ACL tag the node key expires (180 days by default), and
         // the Kindle then needs a new login. Tagged devices do not expire.
@@ -329,18 +147,18 @@
         setText("l-logout", t("logout"));
         setText("s-logout", t("logoutSub"));
         setText("b-logout", t("logoutBtn"));
-        setActive($("b-logout"), !s.job_running && s.state !== "NeedsLogin" && s.binaries);
+        setActive("b-logout", !s.job_running && s.state !== "NeedsLogin" && s.binaries);
 
         setText("l-host", t("hostname"));
         setText("s-host", t("hostnameSub"));
-        setText("b-host", s.hostname);
-        setActive($("b-host"), !s.job_running);
+        AK.setHtml("b-host", '<span class="hname">' + esc(s.hostname) + "</span>" + pencil());
+        setActive("b-host", !s.job_running);
 
         setText("l-update", t("update"));
         setText("s-update", (s.ts_version || t("missing")) +
             (s.auto_update === "weekly" ? " · " + t("autoUpdateOn") : " · " + t("autoUpdateOff")));
         setText("b-update", t("versions"));
-        setActive($("b-update"), !s.job_running && s.kernel_ok);
+        setActive("b-update", !s.job_running && s.kernel_ok);
 
         setText("l-ko", t("koreader"));
         var koSub = t("koreaderSub");
@@ -349,9 +167,9 @@
         else if (s.koreader === "other") { koSub = t("koreaderOther"); }
         setText("s-ko", koSub);
         if (s.koreader === "missing") {
-            if ($("c-ko").innerHTML !== "") { $("c-ko").innerHTML = ""; }
+            AK.setHtml("c-ko", "");
         } else {
-            segmented("c-ko", s.koreader === "on" ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
+            AK.segmented("c-ko", s.koreader === "on" ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
                 if (!status || status.job_running) { return; }
                 if (v === "on" && status.koreader !== "on") { run("koreader-proxy-on"); }
                 if (v === "off" && status.koreader === "on") { run("koreader-proxy-off"); }
@@ -360,35 +178,37 @@
 
         setText("l-autostart", t("autostart"));
         setText("s-autostart", (confirmAutostart > new Date().getTime()) ? t("autostartConfirm") : t("autostartSub"));
-        segmented("c-autostart", s.autostart ? "on" : "off", [["off", t("off")], ["on", t("on")]], pickAutostart);
+        AK.segmented("c-autostart", s.autostart ? "on" : "off", [["off", t("off")], ["on", t("on")]], pickAutostart);
 
         setText("l-quick", t("quick"));
         setText("s-quick", t("quickSub"));
-        renderQuickButton();
+        if (AK.setHtml("c-quick", '<button type="button" id="b-quick" class="small">' + esc(quickLabel()) + "</button>")) {
+            AK.bindPress("b-quick", openQuickDialog);
+        }
 
         setText("l-mode", t("netMode"));
         setText("s-mode", modeNowText(s));
-        renderModeButton();
+        if (AK.setHtml("c-mode", '<button type="button" id="b-mode" class="small">' + esc(t("modeShort." + modeSetting())) + "</button>")) {
+            AK.bindPress("b-mode", openModeDialog);
+        }
 
         setText("l-ssh", t("ssh"));
         setText("s-ssh", t("sshSub"));
-        segmented("c-ssh", s.ssh ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
-            api("set?k=ssh&v=" + v, function (data, code) {
-                took(data, code);
+        AK.segmented("c-ssh", s.ssh ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
+            AK.api("set?k=ssh&v=" + v, function (data) {
+                took(data);
                 if (data && data.ok && status && status.running) { run("start"); }
             });
         });
 
         setText("l-lang", t("lang"));
-        renderLangButton();
+        AK.langButton("c-lang", s.lang, s.lang_setting, t("langAuto"), openLangDialog);
 
         setText("b-ob", t("ob.start"));
         setText("b-info", t("info"));
         setText("foot-text", "kindle-tailscale " + s.package);
-        if (ob && !ob.returnTo) { drawOnboarding(); }
+        if (ob && !back) { drawOnboarding(); }
         if (!ob && !obOffered && s.onboarding !== "done") { obOffered = true; startOnboarding(); }
-        // The first complete status is on the page: the loading screen goes.
-        stopLoading();
     }
 
     // ---------------------------------------------------------- network mode
@@ -403,94 +223,56 @@
     // The mode tailscaled uses now: tun or userspace, only while it runs.
     function modeNowText(s) {
         if (!s.running || (s.mode !== "tun" && s.mode !== "userspace")) { return t("modeNext"); }
-        return t("modeNow").replace("{1}", t(s.mode === "tun" ? "modeNowTun" : "modeNowUser"));
-    }
-
-    function renderModeButton() {
-        var label = t("modeShort." + modeSetting());
-        var cell = $("c-mode");
-        if (cell.getAttribute("data-v") !== label) {
-            cell.setAttribute("data-v", label);
-            cell.innerHTML = '<button type="button" id="b-mode" class="small">' + label + "</button>";
-            bindPress($("b-mode"), openModeDialog);
-        }
+        return t("modeNow", t(s.mode === "tun" ? "modeNowTun" : "modeNowUser"));
     }
 
     function openModeDialog() {
         if (!status) { return; }
         var cur = modeSetting(), html, i;
-        html = '<div class="dialog"><div class="dtitle">' + t("netMode") + "</div>" +
-            '<div class="dhint">' + t("modeHelp") + "</div>" +
+        html = '<div class="dtitle">' + esc(t("netMode")) + "</div>" +
+            '<div class="dhint">' + esc(t("modeHelp")) + "</div>" +
             '<div class="dline"><b>' + esc(modeNowText(status)) + "</b></div>";
         for (i = 0; i < MODES.length; i++) {
-            html += '<button type="button" class="lrow two' + (MODES[i] === cur ? " sel" : "") + '" data-v="' + MODES[i] + '">' +
-                '<span class="lname">' + t("mode." + MODES[i]) + '</span><span class="lsub">' + t("mode." + MODES[i] + ".sub") + "</span></button>";
+            html += AK.button(MODES[i], '<span class="lname">' + esc(t("mode." + MODES[i])) + '</span><span class="lsub">' +
+                esc(t("mode." + MODES[i] + ".sub")) + "</span>", "two" + (MODES[i] === cur ? " sel" : ""), "mode-" + MODES[i]);
         }
-        html += '<button type="button" class="lrow cancel" data-v="">' + t("cancel") + "</button></div>";
-        var ov = $("overlay");
-        ov.setAttribute("data-v", "");
-        ov.innerHTML = html;
-        show("overlay", true);
-        var rows = ov.getElementsByTagName("button");
-        for (i = 0; i < rows.length; i++) {
-            bindPress(rows[i], (function (v) {
-                return function () {
-                    if (!v || v === modeSetting()) { closeOverlay(); return; }
-                    // Like the device name: a new mode takes effect when
-                    // Tailscale connects again.
-                    var wasRunning = status && status.running && !status.job_running;
-                    api("set?k=mode&v=" + v, function (d) {
-                        closeOverlay();
-                        took(d);
-                        if (d && d.ok && wasRunning) { run("start"); }
-                    });
-                };
-            }(rows[i].getAttribute("data-v"))));
-        }
+        html += AK.button("", esc(t("cancel")), "cancel", "mode-cancel");
+        AK.dialog(html, function (v) {
+            if (!v || v === modeSetting()) { closeOverlay(); return; }
+            // Like the device name: a new mode takes effect when Tailscale
+            // connects again.
+            var wasRunning = status && status.running && !status.job_running;
+            AK.api("set?k=mode&v=" + v, function (d) {
+                closeOverlay();
+                took(d);
+                if (d && d.ok && wasRunning) { run("start"); }
+            });
+        });
     }
 
     // ---------------------------------------------------------- info
 
     function openInfoDialog() {
-        var ov = $("overlay"), keys = ["infoTailscale", "infoTun", "infoQr", "infoKual"], i;
-        var html = '<div class="dialog"><div class="dtitle">' + t("infoTitle") + "</div>" +
+        var keys = ["infoTailscale", "infoTun", "infoQr", "infoKual", "infoKit"], i;
+        var html = '<div class="dtitle">' + esc(t("infoTitle")) + "</div>" +
             '<div class="dline"><b>kindle-tailscale ' + esc(status ? status.package : "") + "</b></div>" +
-            '<div class="dinfo">' + t("infoUnofficial") + "</div>" +
-            '<div class="dinfo">' + t("infoTrademarks") + "</div>" +
-            '<div class="dinfo">' + t("infoLicense") + "</div>" +
-            '<div class="dsub">' + t("infoThird") + "</div>";
-        for (i = 0; i < keys.length; i++) { html += '<div class="dinfo">' + t(keys[i]) + "</div>"; }
-        html += '<div class="dinfo">' + t("infoFiles") + "</div>" +
-            '<button type="button" class="lrow cancel" data-a="close">' + t("close") + "</button></div>";
-        ov.setAttribute("data-v", "");
-        ov.innerHTML = html;
-        show("overlay", true);
-        bindPress(ov.getElementsByTagName("button")[0], closeOverlay);
+            '<div class="dinfo">' + esc(t("infoUnofficial")) + "</div>" +
+            '<div class="dinfo">' + esc(t("infoTrademarks")) + "</div>" +
+            '<div class="dinfo">' + esc(t("infoLicense")) + "</div>" +
+            '<div class="dsub">' + esc(t("infoThird")) + "</div>";
+        for (i = 0; i < keys.length; i++) { html += '<div class="dinfo">' + esc(t(keys[i])) + "</div>"; }
+        html += '<div class="dinfo">' + esc(t("infoFiles")) + "</div>" +
+            AK.button("close", esc(t("close")), "cancel", "info-close");
+        AK.dialog(html, closeOverlay);
     }
 
     // ---------------------------------------------------------- language
 
-    function flagImg(code) {
-        var f = (I18N[code] && I18N[code]._flag) || "none";
-        return '<img class="flag" src="flags/' + f + '.svg" alt="">';
-    }
-
-    function langName(code) { return (I18N[code] && I18N[code]._name) || code; }
-
-    function renderLangButton() {
-        var s = status, html;
-        if (s.lang_setting === "auto") {
-            html = flagImg(s.lang) + '<span class="lname">' + langName(s.lang) + "</span>" +
-                '<span class="lauto">' + t("langAuto") + "</span>";
-        } else {
-            html = flagImg(s.lang) + '<span class="lname">' + langName(s.lang) + "</span>";
-        }
-        var cell = $("c-lang");
-        if (cell.getAttribute("data-v") !== html) {
-            cell.setAttribute("data-v", html);
-            cell.innerHTML = '<button type="button" id="b-lang" class="small lang">' + html + "</button>";
-            bindPress($("b-lang"), openLangDialog);
-        }
+    function openLangDialog() {
+        if (!status) { return; }
+        AK.langDialog({ setting: status.lang_setting, systemLang: status.system_lang, title: t("langTitle"),
+                        autoLabel: t("langAutoLong"), cancel: t("cancel"),
+                        onPick: function (code) { AK.api("set?k=lang&v=" + code, took); } });
     }
 
     // ---------------------------------------------------------- quick actions
@@ -504,69 +286,20 @@
 
     function quickLabel() {
         var n = quickList().length;
-        return n === 0 ? t("off") : (n === QUICK.length ? t("quickAll") : t("quickSome").replace("{1}", n));
-    }
-
-    function renderQuickButton() {
-        var label = quickLabel();
-        var cell = $("c-quick");
-        if (cell.getAttribute("data-v") !== label) {
-            cell.setAttribute("data-v", label);
-            cell.innerHTML = '<button type="button" id="b-quick" class="small">' + label + "</button>";
-            bindPress($("b-quick"), openQuickDialog);
-        }
+        return n === 0 ? t("off") : (n === QUICK.length ? t("quickAll") : t("quickSome", n));
     }
 
     function openQuickDialog() {
-        var chosen = {}, list = quickList(), i;
-        for (i = 0; i < list.length; i++) { chosen[list[i]] = true; }
-        var ov = $("overlay");
-
-        function draw() {
-            var html = '<div class="dialog"><div class="dtitle">' + t("quickTitle") + "</div>" +
-                '<div class="dhint">' + t("quickSub") + "</div>";
-            for (var j = 0; j < QUICK.length; j++) {
-                html += '<button type="button" class="lrow check' + (chosen[QUICK[j]] ? " sel" : "") +
-                    '" data-v="' + QUICK[j] + '"><span class="box' + (chosen[QUICK[j]] ? " on" : "") + '"></span><span class="lname">' + t("qa." + QUICK[j]) + "</span></button>";
-            }
-            html += '<table class="dbuttons"><tr><td><button type="button" class="lrow cancel" data-v="#cancel">' +
-                t("cancel") + '</button></td><td><button type="button" class="lrow ok" data-v="#ok">' +
-                t("save") + "</button></td></tr></table></div>";
-            ov.innerHTML = html;
-            var rows = ov.getElementsByTagName("button");
-            for (var k = 0; k < rows.length; k++) {
-                bindPress(rows[k], (function (v) {
-                    return function () {
-                        if (v === "#cancel") { closeOverlay(); return; }
-                        if (v === "#ok") {
-                            var pick = [];
-                            for (var q = 0; q < QUICK.length; q++) { if (chosen[QUICK[q]]) { pick.push(QUICK[q]); } }
-                            closeOverlay();
-                            note = t("quickNote");
-                            noteUntil = new Date().getTime() + 120000;
-                            api("quick?v=" + (pick.length ? pick.join(",") : "off"), took);
-                            return;
-                        }
-                        chosen[v] = !chosen[v];
-                        draw();
-                    };
-                }(rows[k].getAttribute("data-v"))));
-            }
-        }
-        draw();
-        show("overlay", true);
-    }
-
-    function closeOverlay() {
-        $("overlay").setAttribute("data-v", "");
-        if (ob) { ob.returnTo = false; setTimeout(drawOnboarding, 50); return; }
-        show("overlay", false);
-        setTimeout(function () { if (!ob) { $("overlay").innerHTML = ""; } }, 300);
+        var labels = {}, i;
+        for (i = 0; i < QUICK.length; i++) { labels[QUICK[i]] = t("qa." + QUICK[i]); }
+        AK.quickDialog(QUICK, labels, quickList(), function (pick) {
+            note = t("quickNote");
+            noteUntil = new Date().getTime() + 120000;
+            AK.api("quick?v=" + (pick.length ? pick.join(",") : "off"), took);
+        }, { title: t("quickTitle"), hint: t("quickSub"), save: t("save"), cancel: t("cancel") });
     }
 
     // ---------------------------------------------------------- status icon
-
-    function esc(text) { return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
 
     // tailscaled can run without a login (after Sign out). Then the main
     // button offers Connect, which shows the login, not Disconnect.
@@ -575,7 +308,7 @@
     }
 
     function expiryHint(s) {
-        return t("expiryHint").replace("{1}", s.key_expiry.substring(0, 10)).replace("{2}", s.hostname);
+        return t("expiryHint", s.key_expiry.substring(0, 10), s.hostname);
     }
 
     function stateIcon(s) {
@@ -586,133 +319,140 @@
         return "off";
     }
 
-    function iconImg(name) { return '<img class="sicon" src="icons/state-' + name + '.svg" alt="">'; }
-
-    function setIcon(el, name) {
-        if (el.getAttribute("data-v") === name) { return; }
-        el.setAttribute("data-v", name);
-        el.innerHTML = iconImg(name);
-    }
-
     // ---------------------------------------------------------- sign out
 
     // Signing out cannot be undone from the Kindle: a new login is needed,
     // and ACL tags are gone. So the user confirms in a dialog that names
     // the consequences, and the confirm button is not where the first tap was.
     function openLogoutDialog() {
-        var ov = $("overlay");
-        ov.setAttribute("data-v", "");
-        ov.innerHTML = '<div class="dialog"><div class="dtitle">' + t("logoutTitle") + "</div>" +
-            '<div class="dhint">' + t("logoutText1") + "</div>" +
-            '<div class="dhint">' + t("logoutText2") + "</div>" +
-            '<div class="dhint">' + t("logoutText3") + "</div>" +
-            '<table class="dbuttons"><tr><td><button type="button" class="lrow ok" data-a="cancel">' +
-            t("cancel") + '</button></td><td><button type="button" class="lrow danger" data-a="logout">' +
-            t("logoutConfirm") + "</button></td></tr></table></div>";
-        show("overlay", true);
-        var b = ov.getElementsByTagName("button"), i;
-        for (i = 0; i < b.length; i++) {
-            bindPress(b[i], (function (a) {
-                return function () {
-                    closeOverlay();
-                    if (a === "logout") { run("logout"); }
-                };
-            }(b[i].getAttribute("data-a"))));
-        }
+        AK.dialog('<div class="dtitle">' + esc(t("logoutTitle")) + "</div>" +
+            '<div class="dhint">' + esc(t("logoutText1")) + "</div>" +
+            '<div class="dhint">' + esc(t("logoutText2")) + "</div>" +
+            '<div class="dhint">' + esc(t("logoutText3")) + "</div>" +
+            AK.buttonPair(AK.button("cancel", esc(t("cancel")), "ok", "logout-cancel"),
+                          AK.button("logout", esc(t("logoutConfirm")), "danger", "logout-ok")),
+            function (a) {
+                closeOverlay();
+                if (a === "logout") { run("logout"); }
+            });
     }
 
     // ---------------------------------------------------------- device name
 
     function openHostDialog() {
-        var ov = $("overlay"), cur = status ? status.hostname : "kindle";
-        ov.setAttribute("data-v", "");
-        ov.innerHTML = '<div class="dialog"><div class="dtitle">' + t("hostname") + "</div>" +
-            '<div class="dhint">' + t("hostnameHelp") + "</div>" +
-            '<input type="text" id="hostin" class="urlin" maxlength="63" value="' + esc(cur) + '">' +
+        var cur = status ? status.hostname : "kindle";
+        AK.dialog('<div class="dtitle">' + esc(t("hostname")) + "</div>" +
+            '<div class="dhint">' + esc(t("hostnameHelp")) + "</div>" +
+            '<input type="text" id="hostin" class="textin" maxlength="63" value="' + esc(cur) + '">' +
             '<div class="dline" id="hosterr"></div>' +
-            '<table class="dbuttons"><tr><td><button type="button" class="lrow cancel" data-a="cancel">' +
-            t("cancel") + '</button></td><td><button type="button" class="lrow ok" data-a="save">' +
-            t("save") + "</button></td></tr></table></div>";
-        show("overlay", true);
-        var b = ov.getElementsByTagName("button"), i;
-        for (i = 0; i < b.length; i++) {
-            bindPress(b[i], (function (a) {
-                return function () {
-                    if (a === "cancel") { closeOverlay(); return; }
-                    var v = $("hostin").value.replace(/^\s+|\s+$/g, "");
-                    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(v)) {
-                        setText("hosterr", t("hostnameBad"));
-                        return;
-                    }
-                    var wasRunning = status && status.running;
-                    api("set?k=hostname&v=" + v, function (d) {
-                        if (!d || !d.ok) { setText("hosterr", t("hostnameBad")); return; }
-                        closeOverlay();
-                        took(d);
-                        if (wasRunning) { run("start"); }
-                    });
-                };
-            }(b[i].getAttribute("data-a"))));
-        }
+            AK.buttonPair(AK.button("cancel", esc(t("cancel")), "cancel", "host-cancel"),
+                          AK.button("save", esc(t("save")), "ok", "host-save")),
+            function (a) {
+                if (a === "cancel") { closeOverlay(); return; }
+                var v = $("hostin").value.replace(/^\s+|\s+$/g, "");
+                if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(v)) {
+                    setText("hosterr", t("hostnameBad"));
+                    return;
+                }
+                var wasRunning = status && status.running;
+                AK.api("set?k=hostname&v=" + v, function (d) {
+                    if (!d || !d.ok) { setText("hosterr", t("hostnameBad")); return; }
+                    closeOverlay();
+                    took(d);
+                    if (wasRunning) { run("start"); }
+                });
+            });
+    }
+
+    // ---------------------------------------------------------- Taildrop folder
+
+    // The same rule as valid_taildrop_dir in lib.sh: below /mnt/us, only
+    // A-Z a-z 0-9 . _ - / and no "..".
+    function validTaildropDir(v) {
+        return /^\/mnt\/us\/[A-Za-z0-9._\/-]+$/.test(v) && v.indexOf("..") < 0 && v.indexOf("//") < 0 && v.length <= 200;
+    }
+
+    function openTaildropDirDialog(value) {
+        if (!status) { return; }
+        tddirValue = value !== undefined ? value : status.taildrop_dir;
+        AK.dialog('<div class="dtitle">' + esc(t("tddirTitle")) + "</div>" +
+            '<div class="dhint">' + esc(t("tddirHelp")) + "</div>" +
+            '<input type="text" id="tddirin" class="textin" maxlength="200" value="' + esc(tddirValue) + '">' +
+            '<div class="dline" id="tddirerr"></div>' +
+            AK.button("pick", esc(t("tddirPick")), "", "tddir-pick") +
+            AK.buttonPair(AK.button("cancel", esc(t("cancel")), "cancel", "tddir-cancel"),
+                          AK.button("save", esc(t("save")), "ok", "tddir-save")),
+            function (a) {
+                var v = $("tddirin").value.replace(/^\s+|\s+$/g, "").replace(/\/+$/, "");
+                if (a === "cancel") { closeOverlay(); return; }
+                if (a === "pick") {
+                    tddirValue = v;
+                    subDialog(function () { openTaildropDirDialog(tddirValue); });
+                    AK.folderPicker(validTaildropDir(v) ? v : "/mnt/us", function (path) { tddirValue = path; },
+                                    { title: t("tddirTitle") });
+                    return;
+                }
+                if (!validTaildropDir(v)) { setText("tddirerr", t("tddirBad")); return; }
+                saveTaildropDir(v, function (err) { if (err) { setText("tddirerr", err); } else { closeOverlay(); } });
+            });
+    }
+
+    // saveTaildropDir(path, done) stores the folder; done(error text or "").
+    function saveTaildropDir(v, done) {
+        AK.api("set?k=taildrop_dir&v=" + AK.hex(v), function (d) {
+            if (!d || !d.ok) { done(t(d && d.error === "notdir" ? "tddirNotDir" : "tddirBad")); return; }
+            took(d);
+            done("");
+        });
     }
 
     // ---------------------------------------------------------- versions
 
     function openVersionsDialog() {
-        var ov = $("overlay");
-        ov.innerHTML = '<div class="dialog"><div class="dtitle">' + t("update") + "</div><p>" +
-            t("loading") + "</p></div>";
-        show("overlay", true);
-        api("versions", function (v) {
+        AK.dialog('<div class="dtitle">' + esc(t("update")) + "</div><p>" + esc(t("loading")) + "</p>", closeOverlay);
+        AK.api("versions", function (v) {
+            if (!AK.dialogOpen()) { return; }
             if (!v || !v.ok) { closeOverlay(); return; }
-            var html = '<div class="dialog"><div class="dtitle">' + t("update") + "</div>";
-            html += '<div class="dline">' + t("installedVersion") + ": <b>" + (v.current || t("missing")) + "</b></div>";
+            var html = '<div class="dtitle">' + esc(t("update")) + "</div>";
+            html += '<div class="dline">' + esc(t("installedVersion")) + ": <b>" + esc(v.current || t("missing")) + "</b></div>";
             if (!v.latest) {
-                html += '<div class="dline">' + t("noVersionInfo") + "</div>";
+                html += '<div class="dline">' + esc(t("noVersionInfo")) + "</div>";
             } else if (v.latest !== v.current) {
-                html += '<button type="button" class="lrow ok" data-a="update">' +
-                    t("updateTo").replace("{1}", v.latest) + "</button>";
+                html += AK.button("update", esc(t("updateTo", v.latest)), "ok", "ver-update");
             } else if (v.current) {
-                html += '<div class="dline">' + t("upToDate") + "</div>";
+                html += '<div class="dline">' + esc(t("upToDate")) + "</div>";
             }
-            html += '<table class="dbuttons"><tr><td class="dlabel">' + t("autoUpdate") + "</td><td>" +
-                '<button type="button" class="seg first' + (v.auto_update === "off" ? " sel" : "") +
-                '" data-a="auto-off">' + t("off") + "</button>" +
-                '<button type="button" class="seg last wide' + (v.auto_update === "weekly" ? " sel" : "") +
-                '" data-a="auto-weekly">' + t("weekly") + "</button></td></tr></table>";
+            html += '<table class="dbuttons"><tr><td class="dlabel">' + esc(t("autoUpdate")) + "</td><td>" +
+                '<button type="button" id="ver-auto-off" class="seg first' + (v.auto_update === "off" ? " sel" : "") +
+                '" data-a="auto-off">' + esc(t("off")) + "</button>" +
+                '<button type="button" id="ver-auto-weekly" class="seg last wide' + (v.auto_update === "weekly" ? " sel" : "") +
+                '" data-a="auto-weekly">' + esc(t("weekly")) + "</button></td></tr></table>";
             var older = [], seen = {}, i;
             for (i = 0; i < v.kept.length; i++) { older.push([v.kept[i], true]); seen[v.kept[i]] = true; }
             for (i = 0; i < v.remote.length; i++) {
                 if (!seen[v.remote[i]] && v.remote[i] !== v.current && older.length < 5) { older.push([v.remote[i], false]); }
             }
             if (older.length) {
-                html += '<div class="dsub">' + t("rollbackTitle") + "</div>";
+                html += '<div class="dsub">' + esc(t("rollbackTitle")) + "</div>";
                 for (i = 0; i < older.length; i++) {
-                    html += '<button type="button" class="lrow" data-a="rb:' + older[i][0] + '">' +
-                        t("rollbackTo").replace("{1}", older[i][0]) +
-                        '<span class="lauto">' + (older[i][1] ? t("kept") : t("download")) + "</span></button>";
+                    html += AK.button("rb:" + older[i][0], esc(t("rollbackTo", older[i][0])) +
+                        '<span class="lauto">' + esc(older[i][1] ? t("kept") : t("download")) + "</span>", "", "ver-rb-" + i);
                 }
             }
-            if (v.log) { html += '<div class="dlog">' + v.log.replace(/</g, "&lt;").replace(/\n/g, "<br>") + "</div>"; }
-            html += '<button type="button" class="lrow cancel" data-a="close">' + t("close") + "</button></div>";
-            ov.innerHTML = html;
-            var b = ov.getElementsByTagName("button");
-            for (i = 0; i < b.length; i++) {
-                bindPress(b[i], (function (a) {
-                    return function () {
-                        if (a === "close") { closeOverlay(); return; }
-                        if (a === "update") { closeOverlay(); run("update"); return; }
-                        if (a === "auto-off" || a === "auto-weekly") {
-                            api("set?k=auto_update&v=" + (a === "auto-off" ? "off" : "weekly"), function (d) {
-                                took(d);
-                                openVersionsDialog();
-                            });
-                            return;
-                        }
-                        if (a.indexOf("rb:") === 0) { closeOverlay(); run("rollback?v=" + a.substring(3)); }
-                    };
-                }(b[i].getAttribute("data-a"))));
-            }
+            if (v.log) { html += '<div class="dlog">' + esc(v.log).replace(/\n/g, "<br>") + "</div>"; }
+            html += AK.button("close", esc(t("close")), "cancel", "ver-close");
+            AK.dialog(html, function (a) {
+                if (a === "close") { closeOverlay(); return; }
+                if (a === "update") { closeOverlay(); run("update"); return; }
+                if (a === "auto-off" || a === "auto-weekly") {
+                    AK.api("set?k=auto_update&v=" + (a === "auto-off" ? "off" : "weekly"), function (d) {
+                        took(d);
+                        openVersionsDialog();
+                    });
+                    return;
+                }
+                if (a && a.indexOf("rb:") === 0) { closeOverlay(); run("rollback?v=" + a.substring(3)); }
+            });
         });
     }
 
@@ -722,43 +462,34 @@
     // skipped and the assistant can run again from the foot of the app.
 
     var ob = null;
+    var obHtml = "";
     var OB_STEPS = ["lang", "check", "programs", "login", "mode", "koreader", "test", "quick", "autostart"];
-
-    function hex(text) {
-        var out = "", i, c;
-        for (i = 0; i < text.length; i++) {
-            c = text.charCodeAt(i);
-            if (c > 126) { return ""; }
-            out += (c < 16 ? "0" : "") + c.toString(16);
-        }
-        return out;
-    }
 
     function startOnboarding() {
         ob = { step: 0, probe: null, catalogs: null, url: "" };
+        obHtml = "";
         drawOnboarding();
     }
 
-    function obButton(id, label, cls) {
-        return '<button type="button" class="lrow ' + (cls || "") + '" data-a="' + id + '">' + label + "</button>";
+    function obButton(a, label, cls) {
+        return AK.button(a, label, cls || "", "ob-" + a.replace(/[^a-z0-9-]/g, "-"));
     }
 
     function obCheck(ok, text) {
-        return '<div class="obcheck"><span class="box' + (ok ? " on" : "") + '"></span>' + text + "</div>";
+        return '<div class="obcheck"><span class="box' + (ok ? " on" : "") + '"></span>' + esc(text) + "</div>";
     }
 
     function drawOnboarding() {
         if (!ob || !status) { return; }
         if ($("oburl")) { ob.url = $("oburl").value; }
         var s = status, key = OB_STEPS[ob.step], html, done = false, acts = "";
-        html = '<div class="dialog"><div class="dprog">' +
-            t("obStep").replace("{1}", ob.step + 1).replace("{2}", OB_STEPS.length) + "</div>";
-        html += '<div class="dtitle">' + t("ob." + key) + "</div>";
-        html += '<div class="dhint">' + t("ob." + key + ".text") + "</div>";
+        html = '<div class="dprog">' + esc(t("obStep", ob.step + 1, OB_STEPS.length)) + "</div>";
+        html += '<div class="dtitle">' + esc(t("ob." + key)) + "</div>";
+        html += '<div class="dhint">' + esc(t("ob." + key + ".text")) + "</div>";
 
         if (key === "lang") {
-            html += '<div class="dline">' + flagImg(s.lang) + langName(s.lang) + "</div>";
-            acts += obButton("pick-lang", t("langTitle"));
+            html += '<div class="dline">' + AK.flagImg(s.lang) + esc(AK.langName(s.lang)) + "</div>";
+            acts += obButton("pick-lang", esc(t("langTitle")));
             done = true;
         } else if (key === "check") {
             html += obCheck(s.kernel_ok, t("ob.kernel"));
@@ -766,148 +497,128 @@
             html += obCheck(s.koreader !== "missing", t("ob.hasKoreader"));
             done = s.kernel_ok;
         } else if (key === "programs") {
-            html += '<div class="dline">' + (s.ts_version ? t("installedVersion") + ": <b>" + s.ts_version + "</b>" : t("missing")) + "</div>";
-            if (!s.binaries) { acts += obButton("run:update", t("update_btn"), "ok"); }
+            html += '<div class="dline">' + (s.ts_version ? esc(t("installedVersion")) + ": <b>" + esc(s.ts_version) + "</b>" : esc(t("missing"))) + "</div>";
+            if (!s.binaries) { acts += obButton("run:update", esc(t("update_btn")), "ok"); }
             done = s.binaries;
         } else if (key === "login") {
-            html += '<div class="dline">' + iconImg(stateIcon(s)) + "<b>" + t(s.state || "unknown") + "</b></div>";
-            html += '<div class="dline">' + t("hostname") + ": <b>" + esc(s.hostname) + "</b></div>";
-            acts += obButton("pick-host", t("hostnameChange"));
+            html += '<div class="dline">' + AK.iconImg(stateIcon(s)) + "<b>" + esc(t(s.state || "unknown")) + "</b></div>";
+            html += '<div class="dline">' + esc(t("hostname")) + ": <b>" + esc(s.hostname) + "</b></div>";
+            acts += obButton("pick-host", esc(t("hostnameChange")) + pencil());
             if (s.login_url && s.state !== "Running") {
-                html += '<div class="qr" id="obqr"></div><div class="url">' + s.login_url.replace(/</g, "") + "</div>";
+                html += '<div class="qr" id="obqr"></div><div class="url">' + esc(s.login_url) + "</div>";
             } else if (s.job_running && s.job === "start" && s.state === "NeedsLogin") {
-                html += '<div class="dline">' + t("qrMaking") + "</div>";
+                html += '<div class="dline">' + esc(t("qrMaking")) + "</div>";
             }
-            if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", t("connect"), "ok"); }
+            if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", esc(t("connect")), "ok"); }
             done = s.state === "Running";
             if (done && !s.tagged && s.key_expiry) {
                 html += '<div class="note">' + esc(expiryHint(s)) + "</div>";
             } else if (done && !s.tagged) {
-                html += '<div class="dline">' + t("expiryOff") + "</div>";
+                html += '<div class="dline">' + esc(t("expiryOff")) + "</div>";
             }
         } else if (key === "mode") {
-            html += '<div class="dline">' + t("netMode") + ": <b>" + t("mode." + modeSetting()) + "</b></div>";
+            html += '<div class="dline">' + esc(t("netMode")) + ": <b>" + esc(t("mode." + modeSetting())) + "</b></div>";
             html += '<div class="dline">' + esc(modeNowText(s)) + "</div>";
-            acts += obButton("pick-mode", t("modeChange"));
+            acts += obButton("pick-mode", esc(t("modeChange")));
             done = true;
         } else if (key === "koreader") {
             if (s.koreader === "missing") {
-                html += '<div class="dline">' + t("koreaderMissing") + "</div>";
+                html += '<div class="dline">' + esc(t("koreaderMissing")) + "</div>";
                 done = true;
             } else {
                 html += obCheck(s.koreader === "on", t("koreader"));
-                if (s.koreader_running) { html += '<div class="dline">' + t("koreaderRunning") + "</div>"; }
-                if (s.koreader !== "on") { acts += obButton("run:koreader-proxy-on", t("ob.koreaderSet"), "ok"); }
+                if (s.koreader_running) { html += '<div class="dline">' + esc(t("koreaderRunning")) + "</div>"; }
+                if (s.koreader !== "on") { acts += obButton("run:koreader-proxy-on", esc(t("ob.koreaderSet")), "ok"); }
                 done = s.koreader === "on";
             }
         } else if (key === "test") {
             if (ob.catalogs === null) {
                 ob.catalogs = [];
-                api("catalogs", function (d) { ob.catalogs = (d && d.catalogs) || []; drawOnboarding(); });
+                AK.api("catalogs", function (d) { if (ob) { ob.catalogs = (d && d.catalogs) || []; drawOnboarding(); } });
             }
             var i;
             for (i = 0; i < ob.catalogs.length; i++) {
-                acts += obButton("probe:" + i, t("ob.testThis").replace("{1}", ob.catalogs[i].replace(/</g, "")));
+                acts += obButton("probe:" + i, esc(t("ob.testThis", ob.catalogs[i])));
             }
-            html += '<input type="text" id="oburl" class="urlin" value="' + (ob.url || "http://").replace(/"/g, "") + '">';
-            acts += obButton("probe:input", t("ob.testUrl"));
+            html += '<input type="text" id="oburl" class="textin" value="' + esc(ob.url || "http://") + '">';
+            acts += obButton("probe:input", esc(t("ob.testUrl")));
             if (ob.probe) {
                 var code = ob.probe.code, good = code !== "000" && code.charAt(0) !== "5";
                 html += obCheck(good, (good ? t("ob.reached") : t("ob.notReached")) + " (HTTP " + code + ")");
                 done = good;
             }
-            if (s.state !== "Running") { html += '<div class="dline">' + t("ob.needsConnection") + "</div>"; }
+            if (s.state !== "Running") { html += '<div class="dline">' + esc(t("ob.needsConnection")) + "</div>"; }
         } else if (key === "quick") {
-            html += '<div class="dline">' + quickLabel() + "</div>";
-            acts += obButton("pick-quick", t("quickTitle"));
+            html += '<div class="dline">' + esc(quickLabel()) + "</div>";
+            acts += obButton("pick-quick", esc(t("quickTitle")));
             done = true;
         } else if (key === "autostart") {
             html += obCheck(s.autostart, t("autostart"));
-            html += '<div class="dline">' + t("autostartSub") + "</div>";
+            html += '<div class="dline">' + esc(t("autostartSub")) + "</div>";
             if (!s.autostart) {
                 var armed = confirmAutostart > new Date().getTime();
-                if (armed) { html += '<div class="dline"><b>' + t("autostartConfirm") + "</b></div>"; }
-                acts += obButton("ob-autostart", armed ? t("on") : t("ob.autostartOn"), armed ? "ok" : "");
+                if (armed) { html += '<div class="dline"><b>' + esc(t("autostartConfirm")) + "</b></div>"; }
+                acts += obButton("ob-autostart", esc(armed ? t("on") : t("ob.autostartOn")), armed ? "ok" : "");
             }
             done = true;
         }
         html += acts;
-        html += '<table class="dbuttons"><tr><td>' +
-            obButton("back", ob.step ? t("back") : t("close"), "cancel") + "</td><td>" +
-            obButton("next", ob.step === OB_STEPS.length - 1 ? t("finish") : (done ? t("next") : t("skip")),
-                     done ? "ok" : "") + "</td></tr></table></div>";
-        var ov = $("overlay");
-        if (ov.getAttribute("data-v") === html) { return; }
-        ov.setAttribute("data-v", html);
-        ov.innerHTML = html;
-        show("overlay", true);
+        html += AK.buttonPair(obButton("back", esc(ob.step ? t("back") : t("close")), "cancel"),
+            obButton("next", esc(ob.step === OB_STEPS.length - 1 ? t("finish") : (done ? t("next") : t("skip"))),
+                     done ? "ok" : ""));
+        if (html === obHtml && AK.dialogOpen()) { return; }
+        obHtml = html;
+        AK.dialog(html, obAction);
         if ($("obqr")) { qrInto($("obqr"), s.login_url, 380); }
-        var b = ov.getElementsByTagName("button"), k;
-        for (k = 0; k < b.length; k++) { bindPress(b[k], obAction(b[k].getAttribute("data-a"))); }
+    }
+
+    // obSub opens a dialog from the assistant and comes back to it.
+    function obSub(open) {
+        subDialog(function () { obHtml = ""; drawOnboarding(); });
+        open();
+    }
+
+    function obFinish() {
+        ob = null;
+        obHtml = "";
+        closeOverlay();
+        AK.api("done", took);
     }
 
     function obAction(a) {
-        return function () {
-            if (a === "back") {
-                if (ob.step === 0) { ob = null; closeOverlay(); api("done", took); return; }
-                ob.step--; ob.probe = null; drawOnboarding(); return;
-            }
-            if (a === "next") {
-                if (ob.step === OB_STEPS.length - 1) {
-                    ob = null; closeOverlay(); api("done", took); return;
-                }
-                ob.step++; ob.probe = null; drawOnboarding(); return;
-            }
-            if (a === "pick-lang") { ob.returnTo = true; openLangDialog(); return; }
-            if (a === "pick-host") { ob.returnTo = true; openHostDialog(); return; }
-            if (a === "pick-mode") { ob.returnTo = true; openModeDialog(); return; }
-            if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
-            if (a === "pick-quick") { ob.returnTo = true; openQuickDialog(); return; }
-            if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
-            if (a.indexOf("probe:") === 0) {
-                var url = a === "probe:input" ? $("oburl").value : ob.catalogs[parseInt(a.substring(6), 10)];
-                ob.url = url;
-                var h = hex(url);
-                ob.probe = { code: "…" };
-                if (!h) { ob.probe = { code: "000" }; drawOnboarding(); return; }
-                api("probe?u=" + h, function (d) { ob.probe = { code: (d && d.code) || "000" }; drawOnboarding(); });
+        if (!ob || !a) { return; }
+        if (a === "back") {
+            if (ob.step === 0) { obFinish(); return; }
+            ob.step--; ob.probe = null; drawOnboarding(); return;
+        }
+        if (a === "next") {
+            if (ob.step === OB_STEPS.length - 1) { obFinish(); return; }
+            ob.step++; ob.probe = null; drawOnboarding(); return;
+        }
+        if (a === "pick-lang") { obSub(openLangDialog); return; }
+        if (a === "pick-host") { obSub(openHostDialog); return; }
+        if (a === "pick-mode") { obSub(openModeDialog); return; }
+        if (a === "pick-quick") { obSub(openQuickDialog); return; }
+        if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
+        if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
+        if (a.indexOf("probe:") === 0) {
+            var url = a === "probe:input" ? $("oburl").value : ob.catalogs[parseInt(a.substring(6), 10)];
+            ob.url = url;
+            ob.probe = { code: "…" };
+            AK.api("probe?u=" + AK.hex(url), function (d) {
+                if (!ob) { return; }
+                ob.probe = { code: (d && d.code) || "000" };
                 drawOnboarding();
-            }
-        };
+            });
+            drawOnboarding();
+        }
     }
 
-    function openLangDialog() {
-        var codes = [], c, html, i;
-        for (c in I18N) { if (I18N.hasOwnProperty(c)) { codes.push(c); } }
-        codes.sort(function (a, b) { return langName(a) < langName(b) ? -1 : 1; });
-        var sys = status && status.system_lang ? status.system_lang : "";
-        var sysCode = I18N[sys] ? sys : (I18N[sys.split("_")[0]] ? sys.split("_")[0] : "en");
-        html = '<div class="dialog"><div class="dtitle">' + t("langTitle") + "</div>";
-        html += '<button type="button" class="lrow' + (status.lang_setting === "auto" ? " sel" : "") +
-            '" data-v="auto"><span class="lname">' + t("langAutoLong") + "</span>" +
-            '<span class="lauto">' + langName(sysCode) + "</span></button>";
-        for (i = 0; i < codes.length; i++) {
-            html += '<button type="button" class="lrow' +
-                (status.lang_setting === codes[i] ? " sel" : "") + '" data-v="' + codes[i] + '">' +
-                flagImg(codes[i]) + '<span class="lname">' + langName(codes[i]) + "</span></button>";
-        }
-        html += '<button type="button" class="lrow cancel" data-v="">' + t("cancel") + "</button></div>";
-        var ov = $("overlay");
-        ov.innerHTML = html;
-        show("overlay", true);
-        var rows = ov.getElementsByTagName("button");
-        for (i = 0; i < rows.length; i++) {
-            bindPress(rows[i], (function (v) {
-                return function () {
-                    closeOverlay();
-                    if (v) { api("set?k=lang&v=" + v, took); }
-                };
-            }(rows[i].getAttribute("data-v"))));
-        }
-    }
+    // ---------------------------------------------------------- server
 
     function took(data) {
         if (data && data.state !== undefined) {
+            AK.online();
             status = data;
             lastJson = JSON.stringify(data);
             render();
@@ -916,7 +627,7 @@
     }
 
     function run(action) {
-        api(action, function (data, code) {
+        AK.api(action, function (data, code) {
             if (code === 409) { setText("job", t("busy")); show("job", true); }
             schedule(500);
         });
@@ -936,69 +647,55 @@
         }
     }
 
+    // poll asks for the status. While the loading screen shows, a missing
+    // answer is tried again soon; the kit says when to show "no connection".
     function poll() {
-        pollTimer = null;
-        api("status", function (data) {
-            var json = data ? JSON.stringify(data) : "";
+        AK.api("status", function (data) {
             if (data && data.ok) {
+                AK.online();
+                var json = JSON.stringify(data);
                 if (json !== lastJson) { lastJson = json; status = data; render(); }
-            } else if (lastJson !== "lost") {
-                lastJson = "lost";
-                status = null;
-                render();
+            } else if (AK.offline()) {
+                if (lastJson !== "lost") { lastJson = "lost"; status = null; render(); }
+            } else {
+                schedule(1000);
+                return;
             }
             var busy = data && (data.job_running || data.state === "Starting" || data.state === "NoState" ||
                                 (data.login_url && data.state !== "Running"));
-            schedule(!everOk ? LOADING_POLL : (busy ? 2500 : 10000));
+            schedule(busy ? 2500 : 10000);
         });
     }
 
-    function schedule(ms) {
-        if (pollTimer) { clearTimeout(pollTimer); }
-        pollTimer = setTimeout(poll, ms);
-    }
+    function schedule(ms) { AK.schedule("poll", poll, ms); }
 
-    bindTouch();
-    bindPress($("main"), function () {
+    AK.init({ appId: APP_ID, name: t("title"), icon: "icons/app.png", lostAfter: 10000,
+              onLost: function () { status = null; lastJson = "lost"; render(); },
+              onShow: function () { chrome(); schedule(0); } });
+
+    AK.bindPress("main", function () {
         if (!status || status.job_running) { return; }
         run(isConnectedOrTrying(status) ? "stop" : "start");
     });
-    bindPress($("b-taildrop"), function () {
-        if (status && status.job_running && status.job === "taildrop") { api("cancel", took); return; }
+    AK.bindPress("b-taildrop", function () {
+        if (status && status.job_running && status.job === "taildrop") { AK.api("cancel", took); return; }
         run("taildrop");
     });
-    bindPress($("b-host"), openHostDialog);
-    bindPress($("b-logout"), openLogoutDialog);
+    AK.bindPress("b-tddir", function () { openTaildropDirDialog(); });
+    AK.bindPress("b-host", openHostDialog);
+    AK.bindPress("b-logout", openLogoutDialog);
     // Closing the note hides it until the expiry date changes.
-    bindPress($("b-expiry-close"), function () {
+    AK.bindPress("b-expiry-close", function () {
         if (!status || !status.key_expiry) { return; }
-        api("set?k=expiry_note&v=" + status.key_expiry.substring(0, 10), took);
+        AK.api("set?k=expiry_note&v=" + status.key_expiry.substring(0, 10), took);
     });
-    bindPress($("b-update"), openVersionsDialog);
-    bindPress($("b-ob"), startOnboarding);
-    bindPress($("b-info"), openInfoDialog);
+    // The Taildrop note: keep documents/, or use the folder of new installs.
+    AK.bindPress("b-tdnote-close", function () { AK.api("set?k=taildrop_note&v=done", took); });
+    AK.bindPress("b-tdnote-use", function () { saveTaildropDir(TAILDROP_NEW_DIR, function () {}); });
+    AK.bindPress("b-update", openVersionsDialog);
+    AK.bindPress("b-ob", startOnboarding);
+    AK.bindPress("b-info", openInfoDialog);
 
-    // Test hook: launch.sh writes "autotest" into the session only when the
-    // developer sets KTS_AUTOTEST. It taps one control like a finger.
-    if (session && session.autotest) {
-        setTimeout(function () {
-            var target = $(session.autotest);
-            if (!target) { return; }
-            var types = ["mousedown", "mouseup"], i, ev;
-            for (i = 0; i < types.length; i++) {
-                ev = document.createEvent("MouseEvents");
-                ev.initMouseEvent(types[i], true, true, window, 1, 0, 0, 0, 0, false, false, false, false, 0, null);
-                target.dispatchEvent(ev);
-            }
-        }, 4000);
-    }
-
-    try {
-        kindle.appmgr.ongo = function () { chrome(); schedule(0); };
-    } catch (e) { /* outside the Kindle */ }
-
-    loadTimer = setInterval(tickLoading, DOT_MS);
     chrome();
-    render();
     poll();
 }());

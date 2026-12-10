@@ -13,11 +13,15 @@ PKG_DIR=${PKG_DIR:-$(cd "$(dirname "$0")" && pwd)}
 mkdir -p "$DATA_DIR" "$RUN_DIR" || exit 1
 log "install ${1:-new}"
 
-if [ ! -f "$SETTINGS_FILE" ]; then
-    cp "$PKG_DIR/settings.default" "$SETTINGS_FILE" 2>/dev/null
+if [ -f "$SETTINGS_FILE" ]; then
+    # Installs before 0.8.0 received Taildrop files in documents/. They keep
+    # that folder, also if the line is missing; the app offers the new one.
+    [ -n "$(setting taildrop_dir "")" ] || set_setting taildrop_dir "$TAILDROP_OLD_DIR"
+else
+    install_settings
 fi
 
-install_scriptlets
+install_scriptlets kts- "$(ak_quick_selected)"
 register_waf || msg note_the_app_page_could
 
 if ! kernel_ok; then

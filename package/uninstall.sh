@@ -22,9 +22,7 @@ fi
 if [ -f "$PKG_DIR/launch.sh" ]; then
     sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 fi
-_p=$(cat "$RUN_DIR/app-server.pid" 2>/dev/null)
-[ -n "$_p" ] && kill "$_p" 2>/dev/null
-rm -f "$RUN_DIR/app-server.pid"
+stop_app_server
 
 if [ "${1:-}" = upgrade ]; then
     exit 0
@@ -35,12 +33,12 @@ fi
 if [ -f "$KO_PREV" ] && koreader_installed && ! koreader_running; then
     ko_lua restore "$KO_PREV" >/dev/null 2>&1 && log "koreader proxy restored on uninstall"
 fi
-remove_scriptlets
+remove_scriptlets kts-
 rescan_library
 unregister_waf
 rm -rf "$BIN_DIR" "$DATA_DIR/.staging" "$DATA_DIR/.download.tgz" "$RUN_BIN_DIR"
 rm -f "$LOGIN_URL_FILE" "$USB_KEY_FILE"
-remove_upstart_job
+ak_remove_upstart_job
 
 msg kindle_tailscale_removed_kept_settings
 msg to_forget_the_login_delete

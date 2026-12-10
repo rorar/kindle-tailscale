@@ -1,0 +1,65 @@
+# kindle-tailscale settings.
+# One setting per line: name=value. Lines that start with # are ignored.
+# Changes take effect at the next "Tailscale Start".
+
+# Device name in your tailnet. Letters, digits and "-". Default: kindle
+hostname=kindle
+
+# Network mode.
+#   auto      TUN if possible, else userspace. TUN makes the tailnet work for
+#             every program on the Kindle; the package loads a matching tun
+#             module for known Kindle kernels (into memory only).
+#   tun       like auto, with a note on screen when TUN is not possible
+#   userspace only programs with the proxy setting reach the tailnet
+# Default: auto
+mode=auto
+
+# In TUN mode: tailnet names (like bookserver) work in every program. The package
+# puts Tailscale's resolver first into /var/run/resolv.conf. on or off.
+# Default: on
+tun_dns=on
+
+# Local proxy for KOReader and other apps. SOCKS5 and HTTP share this port.
+# In KOReader: Settings > Network > HTTP proxy. Default: 127.0.0.1:1055
+proxy=127.0.0.1:1055
+
+# Tailscale SSH: lets devices in your tailnet open a root shell on this
+# Kindle, if your tailnet policy allows it. on or off. Default: off
+ssh=off
+
+# Folder for files received with Taildrop. Must be below /mnt/us.
+# Default: /mnt/us/documents
+taildrop_dir=/mnt/us/documents
+
+# on: tailscaled sends no logs to Tailscale. Tailscale support then cannot
+# help with problems. on or off. Default: off
+no_logs=off
+
+# Language of screen messages and of the app. auto follows the language of
+# the Kindle. Or a language file name from the package folder i18n/, for
+# example en or de. Default: auto
+lang=auto
+
+# Quick actions: single Tailscale entries in the library next to the app
+# "Tailscale". on (all), off (none), or a comma list of these names:
+# start, stop, status, taildrop, update, autostart-on, autostart-off.
+# Example: quick_actions=start,stop. Default: off
+quick_actions=off
+
+# Automatic update of the Tailscale programs: weekly or off. weekly checks
+# at most once a week, after a connect, and goes back to the old version
+# if the new one does not work. Default: weekly
+auto_update=weekly
+
+# Setup assistant: new opens it at the next start of the app, done does not.
+# Default: new
+onboarding=new
+
+# Key expiry note in the app: show, or the expiry date (YYYY-MM-DD) whose note you
+# closed.
+# The note comes back when the date changes. Default: show
+expiry_note=show
+
+# Extra flags for "tailscale up", on one line. Example: --accept-routes
+# Default: empty
+extra_up_args=

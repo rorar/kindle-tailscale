@@ -362,7 +362,7 @@ do_status() {
         msg login_link
         cat "$LOGIN_URL_FILE"
     fi
-    if [ -e "$UPSTART_JOB" ]; then
+    if ak_autostart_enabled; then
         msg autostart_on
     else
         msg autostart_off
@@ -370,7 +370,9 @@ do_status() {
 }
 
 # do_taildrop waits up to 5 minutes for files and saves them in the
-# Taildrop folder. The app can cancel it (action cancel).
+# Taildrop folder (setting taildrop_dir). The app can cancel it (action
+# cancel). The library is scanned only if the folder is in documents/;
+# files elsewhere are for KOReader or other readers.
 do_taildrop() {
     require_runtime || return 1
     if [ "$(backend_state)" != Running ]; then
@@ -385,7 +387,7 @@ do_taildrop() {
     mkdir -p "$_dir"
     rm -f "$RUN_DIR/taildrop.cancel"
     msg taildrop_waiting
-    # The PID file lets the app cancel the wait (server.sh, action cancel).
+    # The PID file lets the app cancel the wait (app/api.sh, action cancel).
     "$TS" --socket="$SOCKET" file get --wait --conflict=rename "$_dir" </dev/null >/dev/null 2>&1 &
     _get=$!
     echo "$_get" >"$RUN_DIR/taildrop.pid"
@@ -401,8 +403,12 @@ do_taildrop() {
         return 1
     fi
     if [ "$_rc" -eq 0 ]; then
-        rescan_library
-        msg files_received_the_library_updates
+        if taildrop_in_library; then
+            rescan_library
+            msg files_received_the_library_updates
+        else
+            msg files_received_in_folder "$(get taildrop_dir)"
+        fi
     else
         msg no_files_waiting
     fi
@@ -518,57 +524,29 @@ do_auto_update() {
 }
 
 
-autostart_job_text() {
-    cat <<EOF
-# kindle-tailscale autostart.
-# Written by the scriptlet "Tailscale Autostart on". Remove it with
-# "Tailscale Autostart off". Emergency stop: create the file
-# /mnt/us/kindle-tailscale/NO_AUTOSTART over USB.
-start on framework_ready
-
-script
-    [ -e /mnt/us/kindle-tailscale/NO_AUTOSTART ] && exit 0
-    L=/mnt/us/kmc/kpm/packages/$PKG_ID/launch.sh
-    [ -f "\$L" ] || exit 0
-    if command -v setsid >/dev/null 2>&1; then
-        setsid sh "\$L" autostart-run </dev/null >/dev/null 2>&1 &
-    else
-        sh "\$L" autostart-run </dev/null >/dev/null 2>&1 &
-    fi
-end script
-EOF
-}
-
 do_autostart_on() {
     require_runtime || return 1
-    if [ -e "$UPSTART_JOB" ]; then
+    # A job that is there stays as it is, also one of an older version.
+    if ak_autostart_enabled; then
         msg autostart_is_already_on
         return 0
     fi
     msg writing_etc_upstart_kindle_tailscale
-    _text=$(autostart_job_text)
-    trap 'mntroot_ro' EXIT
-    mntroot_rw
-    printf '%s\n' "$_text" >"$UPSTART_JOB" 2>/dev/null
-    mntroot_ro
-    trap - EXIT
-    if [ "$(cat "$UPSTART_JOB" 2>/dev/null)" = "$_text" ]; then
-        log "autostart on"
+    if ak_autostart_on autostart-run; then
         msg autostart_is_on_tailscale_starts
         msg emergency_stop_file_no_autostart
         return 0
     fi
-    remove_upstart_job
     msg could_not_write_the_autostart
     return 1
 }
 
 do_autostart_off() {
-    if [ ! -e "$UPSTART_JOB" ]; then
+    if ! ak_autostart_enabled; then
         msg autostart_is_already_off
         return 0
     fi
-    if remove_upstart_job; then
+    if ak_autostart_off; then
         msg autostart_is_off
         return 0
     fi
@@ -579,107 +557,21 @@ do_autostart_off() {
 # do_autostart_run starts only tailscaled. tailscaled reads its stored state
 # and connects on its own when Wi-Fi is up.
 do_autostart_run() {
-    [ -e "$KILL_SWITCH" ] && exit 0
+    ak_autostart_allowed || exit 0
     kernel_ok && binaries_ok || exit 0
     start_daemon >/dev/null 2>&1
 }
 
 # ---------------------------------------------------------------- app
 
-APP_SERVER_PID=$RUN_DIR/app-server.pid
-APP_SESSION=$WAF_DIR/session.js
-APP_MAX_SECONDS=1800
-
-random_hex() {
-    od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
-}
-
-stop_app_server() {
-    _p=$(cat "$APP_SERVER_PID" 2>/dev/null)
-    [ -n "$_p" ] && kill "$_p" 2>/dev/null
-    rm -f "$APP_SERVER_PID" "$APP_SESSION"
-}
-
-active_app() {
-    sys lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null
-}
-
-# do_app opens the Tailscale app. It starts a small HTTP server on
-# 127.0.0.1 with a random port and token, and a watcher that stops the
-# server when the app is no longer in front.
+# do_app opens the Tailscale app: the kit's session with a small HTTP
+# server on 127.0.0.1 (appkit/server.sh, actions in app/api.sh) and a
+# watcher that stops it when the app leaves the screen.
 do_app() {
-    if ! register_waf; then
+    if ! app_open; then
         msg could_not_install_the_app
         return 1
     fi
-    stop_app_server
-    # Results of actions from an earlier session would confuse the new one.
-    if [ -z "$(cat "$RUN_DIR/job.pid" 2>/dev/null)" ] || ! kill -0 "$(cat "$RUN_DIR/job.pid")" 2>/dev/null; then
-        rm -f "$RUN_DIR/job.pid" "$RUN_DIR/job.name" "$RUN_DIR/job.out"
-    fi
-    _token=$(random_hex 16)
-    _port=$((40000 + 0x$(random_hex 2) % 10000))
-    _autotest=""
-    case "${KTS_AUTOTEST:-}" in
-        main|b-taildrop|b-update|b-lang|b-quick|b-ob|b-host|b-logout|b-mode|b-info) _autotest=$KTS_AUTOTEST ;;
-    esac
-    printf 'var KTS_SESSION = {"port": %s, "token": "%s", "autotest": "%s", "lang": "%s"};\n' \
-        "$_port" "$_token" "$_autotest" "$(lang)" >"$APP_SESSION"
-    chmod 644 "$APP_SESSION"
-
-    (
-        KTS_TOKEN=$_token
-        KTS_PORT=$_port
-        export KTS_TOKEN KTS_PORT PKG_DIR KT_ROOT
-        if [ -n "${KT_STUBS:-}" ]; then
-            exec "$KT_STUBS/tcpsvd" -c 4 -E 127.0.0.1 "$_port" sh "$PKG_DIR/app/server.sh"
-        fi
-        exec setsid tcpsvd -c 4 -E 127.0.0.1 "$_port" sh "$PKG_DIR/app/server.sh"
-    ) </dev/null >/dev/null 2>&1 &
-    echo $! >"$APP_SERVER_PID"
-
-    sys lipc-set-prop com.lab126.appmgrd stop "app://$WAF_ID" >/dev/null 2>&1
-    sleep 1
-    sys lipc-set-prop com.lab126.appmgrd start "app://$WAF_ID" >/dev/null 2>&1
-    log "app: open on port $_port"
-
-    sys setsid sh "$PKG_DIR/launch.sh" app-watch "$(cat "$APP_SERVER_PID")" "$_port" </dev/null >/dev/null 2>&1 &
-
-    # Stay until the app is in front. The scriptlet launcher returns to the
-    # home screen as soon as this script ends.
-    _n=0
-    while [ "$_n" -lt 15 ] && [ "$(active_app)" != "$WAF_ID" ]; do
-        sleep 1
-        _n=$((_n + 1))
-    done
-    return 0
-}
-
-# do_app_watch SERVER_PID PORT stops the app server of one session when the
-# app leaves the screen, and after APP_MAX_SECONDS at the latest. It touches
-# only its own session, so a new session that starts in the same second
-# stays alive.
-do_app_watch() {
-    _srv=${1:-}
-    _port=${2:-}
-    _n=0
-    while [ "$_n" -lt "${KTS_WATCH_WAIT:-20}" ] && [ "$(active_app)" != "$WAF_ID" ]; do
-        sleep 1
-        _n=$((_n + 1))
-    done
-    _t=0
-    while [ "$_t" -lt "$APP_MAX_SECONDS" ] && [ "$(active_app)" = "$WAF_ID" ]; do
-        sleep 2
-        _t=$((_t + 2))
-        # A newer session replaced this one: leave it alone.
-        grep -q "\"port\": $_port," "$APP_SESSION" 2>/dev/null || break
-    done
-    [ -n "$_srv" ] && kill "$_srv" 2>/dev/null
-    if grep -q "\"port\": $_port," "$APP_SESSION" 2>/dev/null; then
-        rm -f "$APP_SESSION"
-        [ "$(cat "$APP_SERVER_PID" 2>/dev/null)" = "$_srv" ] && rm -f "$APP_SERVER_PID"
-    fi
-    log "app: session on port $_port closed after ${_t}s"
 }
 
 # do_koreader_proxy on|off sets the proxy of this package in KOReader, or
@@ -722,9 +614,9 @@ do_koreader_proxy() {
 
 do_quick() {
     set_setting quick_actions "$1" || return 1
-    install_scriptlets
+    install_scriptlets kts- "$(ak_quick_selected)"
     rescan_library
-    if [ -n "$(quick_selected)" ]; then
+    if [ -n "$(ak_quick_selected)" ]; then
         msg quick_actions_are_in_the
     else
         msg quick_actions_are_hidden
@@ -758,7 +650,7 @@ do_report() {
 case "${1:-}" in
     report) do_report ;;
     app) do_app ;;
-    app-watch) do_app_watch "${2:-}" "${3:-}" ;;
+    app-watch) app_watch "${2:-}" "${3:-}" ;;
     quick-on) do_quick on ;;
     quick-off) do_quick off ;;
     quick) do_quick "${2:-}" ;;

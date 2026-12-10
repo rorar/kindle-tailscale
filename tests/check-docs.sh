@@ -22,7 +22,7 @@ for doc in $DOCS; do
         [ "$s" = name ] || echo "$SETTINGS" | grep -qx "$s" || { echo "FAIL $rel: unknown setting \"$s\""; echo x >>"$REPO/.check-docs.fail"; }
     done
     grep -o '`[a-z-][a-z-]*\.sh`\|`manifest\.json`\|`tailscale\.version`\|`settings\.default`' "$doc" | sed 's/`//g' | sort -u | while read -r f; do
-        [ -e "$REPO/package/$f" ] || [ -e "$REPO/tools/$f" ] || [ -e "$REPO/tests/$f" ] ||
+        [ -e "$REPO/package/$f" ] || [ -e "$REPO/package/appkit/$f" ] || [ -e "$REPO/tools/$f" ] || [ -e "$REPO/tests/$f" ] ||
             [ -e "$REPO/package/scriptlets/$f" ] || [ "$f" = kts-install.sh ] || [ "$f" = emergency.sh ] ||
             { echo "FAIL $rel: unknown file \"$f\""; echo x >>"$REPO/.check-docs.fail"; }
     done

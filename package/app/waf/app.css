@@ -1,87 +1,36 @@
-/* E-ink: black on white, no smooth animation, large tap targets (at least
-   100 px, about 8.5 mm at 300 ppi). */
-body { margin: 0; padding: 16px 36px 24px 36px; font-family: sans-serif; font-size: 34px;
-       color: #000; background: #fff; }
-.hidden { display: none; }
-.card { border: 4px solid #000; border-radius: 16px; padding: 16px 28px; margin-bottom: 18px; }
-.state-line { font-size: 48px; font-weight: bold; }
-.dot { display: inline-block; margin-right: 20px; vertical-align: middle; }
-.dot img.sicon { width: 56px; height: 56px; margin: 0; }
-.details { margin-top: 8px; font-size: 28px; line-height: 40px; }
+/* kindle-tailscale app. The base styles (cards, buttons, rows, dialogs,
+   loading screen) come from appkit.css, which loads first. E-ink: black on
+   white, no animation, tap targets at least 100 px high. */
+
+/* login: QR code and link */
 .qr { text-align: center; }
 .qr img { display: block; margin: 0 auto; }
 .hint { text-align: center; font-size: 32px; margin: 18px 0 8px 0; }
 .url { text-align: center; font-size: 22px; word-wrap: break-word; margin: 0; }
-button { font-family: sans-serif; color: #000; background: #fff; border: 4px solid #000;
-         border-radius: 14px; }
-button.primary { width: 100%; height: 116px; font-size: 46px; font-weight: bold;
-                 background: #000; color: #fff; margin-bottom: 14px; }
-button.small { min-width: 230px; height: 100px; font-size: 32px; }
-button.seg { width: 130px; height: 100px; font-size: 30px; margin: 0; border-radius: 0; }
-button.seg.first { border-radius: 14px 0 0 14px; border-right: 2px solid #000; }
-button.seg.last { border-radius: 0 14px 14px 0; border-left: 2px solid #000; }
-button.seg.sel { background: #000; color: #fff; font-weight: bold; }
-button.inactive { border-style: dashed; color: #666; }
-button.primary.inactive { background: #fff; color: #666; }
-button.pressed { background: #000; color: #fff; }
-button.primary.pressed { background: #fff; color: #000; }
-button:focus { outline: none; }
-.job { font-size: 28px; line-height: 38px; border-left: 8px solid #000; padding: 8px 0 8px 20px;
-       margin-bottom: 20px; white-space: pre-wrap; }
-table.rows { width: 100%; border-collapse: collapse; }
-table.rows td { border-top: 2px solid #000; padding: 10px 0; vertical-align: middle; }
-td.ctl { text-align: right; white-space: nowrap; }
-.label { font-size: 34px; font-weight: bold; }
-.sub { font-size: 24px; margin-top: 4px; padding-right: 16px; }
-.foot { margin-top: 12px; font-size: 22px; text-align: center; }
-img.flag { width: 72px; height: 48px; border: 2px solid #000; vertical-align: middle; margin-right: 16px; }
-button.lang { min-width: 330px; text-align: left; padding: 0 18px; }
-.lname { vertical-align: middle; }
-.lauto { display: block; font-size: 24px; }
-button.lang .lauto { margin-left: 92px; }
-.overlay { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: #fff; padding: 30px 40px; }
-.dialog { border: 4px solid #000; border-radius: 16px; padding: 20px; }
-.dtitle { font-size: 40px; font-weight: bold; margin-bottom: 16px; }
-button.lrow { display: block; width: 100%; height: 110px; margin: 0 0 12px 0; text-align: left;
-              padding: 0 24px; font-size: 36px; }
-button.lrow.sel { border-width: 8px; font-weight: bold; }
-button.lrow.cancel { text-align: center; }
-.dhint { font-size: 26px; margin-bottom: 14px; }
-button.lrow.check { height: 96px; margin-bottom: 8px; }
-.box { display: inline-block; width: 52px; height: 52px; border: 4px solid #000; margin-right: 22px;
-       vertical-align: middle; }
-.box.on { background: #000; box-shadow: inset 0 0 0 8px #fff; }
-table.dbuttons { width: 100%; border-collapse: separate; border-spacing: 12px 0; margin-top: 8px; }
-table.dbuttons td { width: 50%; }
-button.lrow.ok { background: #000; color: #fff; font-weight: bold; text-align: center; }
-.dline { font-size: 32px; margin: 6px 0 14px 0; }
+
+/* notes with a close button */
+.note { position: relative; padding-right: 90px; }
+button.close { position: absolute; right: 8px; top: 8px; width: 72px; height: 72px; font-size: 44px; line-height: 40px; padding: 0; }
+button.notebtn { margin-top: 12px; padding: 0 24px; }
+
+/* edit buttons: text and the kit's pencil icon */
+img.eicon { width: 40px; height: 40px; vertical-align: middle; margin-left: 14px; }
+button.lrow img.eicon { margin-left: 18px; }
+button.edit { padding: 0 18px; }
+button.host { min-width: 230px; max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hname { vertical-align: middle; }
+.sub.path { word-wrap: break-word; }
+
+/* dialogs */
 .dsub { font-size: 30px; font-weight: bold; margin: 18px 0 10px 0; }
 .dlabel { font-size: 32px; font-weight: bold; }
 button.seg.wide { width: 220px; }
 .dlog { font-size: 22px; line-height: 30px; border-left: 6px solid #000; padding-left: 14px; margin: 12px 0; }
 .dprog { font-size: 24px; margin-bottom: 4px; }
 .obcheck { font-size: 32px; margin: 10px 0; }
-input.urlin { width: 100%; height: 90px; font-size: 28px; border: 3px solid #000; border-radius: 10px;
-              padding: 0 14px; margin: 10px 0; box-sizing: border-box; }
 button.ob { margin: 8px 10px; display: inline-block; padding: 0 28px; }
 #obqr img { margin: 8px auto; }
-img.sicon { width: 44px; height: 44px; vertical-align: middle; margin-right: 14px; }
-button.host { min-width: 230px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
-button.lrow.danger { border-width: 6px; font-weight: bold; text-align: center; }
-.note { border: 4px dashed #000; padding: 12px 18px; margin-bottom: 14px; font-size: 28px; line-height: 38px; }
-.note { position: relative; padding-right: 90px; }
-button.close { position: absolute; right: 8px; top: 8px; width: 72px; height: 72px; font-size: 44px; line-height: 40px; padding: 0; }
-/* Loading screen until the first status: the app icon and 3 dots. app.js
-   changes the class ld1, ld2, ld3 every 600 ms, so the dots appear one after
-   another. Steps instead of a smooth animation, for e-ink. */
-.loading { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: #fff; z-index: 10; }
-.lbox { position: absolute; left: 0; right: 0; top: 50%; margin-top: -200px; text-align: center; }
-img.appicon { display: block; width: 240px; height: 240px; margin: 0 auto 50px auto; }
-.ldots { height: 56px; }
-.ldot { display: inline-block; width: 56px; height: 56px; border-radius: 28px; background: #000;
-        margin: 0 22px; visibility: hidden; }
-.ld1 .d1, .ld2 .d1, .ld2 .d2, .ld3 .d1, .ld3 .d2, .ld3 .d3 { visibility: visible; }
-/* Dialog rows with a name and one line of explanation. */
+/* dialog rows with a name and one line of explanation */
 button.lrow.two { height: auto; min-height: 110px; padding: 14px 24px; }
 .lsub { display: block; font-size: 24px; font-weight: normal; margin-top: 4px; }
 .dinfo { font-size: 24px; line-height: 32px; margin: 0 0 10px 0; }

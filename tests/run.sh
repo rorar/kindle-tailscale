@@ -88,7 +88,7 @@ case "\$1" in
         fi
         [ -f "\$STUB/up_fails" ] && exit 1
         echo Running >"\$STUB/state" ;;
-    file) shift; echo "file \$*" >>"\$STUB/calls"; [ -f "\$STUB/taildrop_slow" ] && sleep 30 ;;
+    file) shift; echo "file \$*" >>"\$STUB/calls"; [ -f "\$STUB/taildrop_slow" ] && sleep 30; [ ! -f "\$STUB/taildrop_none" ] ;;
 esac
 EOF
     if [ "${3:-}" = broken ]; then
@@ -277,6 +277,10 @@ check "the job starts on framework_ready" 'grep -q "^start on framework_ready" "
 check "the job has no respawn" '! grep -q respawn "$JOB"'
 check "the job honours the kill switch" 'grep -q NO_AUTOSTART "$JOB"'
 check "the root file system is set back to read-only" '[ "$(grep mntroot "$STUB/calls" | tail -n 1)" = "mntroot ro" ]'
+check "the job is byte for byte the job of 0.7 (tests/fixtures/kts-autostart.conf)" 'cmp -s "$JOB" "$REPO/tests/fixtures/kts-autostart.conf"'
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" autostart-on >"$R/out" 2>&1
+check "autostart-on with a job leaves it alone" 'grep -q "already on" "$R/out" && ! grep -q mntroot "$STUB/calls" && cmp -s "$JOB" "$REPO/tests/fixtures/kts-autostart.conf"'
 
 : >"$STUB/calls"
 sh "$PKG_DIR/uninstall.sh" upgrade >/dev/null 2>&1
@@ -293,6 +297,41 @@ check "autostart-off without a job does not touch the root file system" '! grep 
 touch "$R/mnt/us/kindle-tailscale/NO_AUTOSTART"
 sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
 check "the kill switch stops autostart-run" '[ ! -e "$STUB/daemon" ]'
+
+# ---------------------------------------------------------------- upgrade from 0.7.1
+
+# A Kindle with 0.7.1: settings with taildrop_dir=/mnt/us/documents, the
+# autostart job of 0.7, and two quick actions in the library. The upgrade
+# keeps all of them as they are.
+setup upgrade071
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+mkdir -p "$R/mnt/us/kindle-tailscale"
+sed 's/^quick_actions=off$/quick_actions=start,stop/; s/^onboarding=new$/onboarding=done/; s/^hostname=kindle$/hostname=reader-7/' \
+    "$REPO/tests/fixtures/settings-0.7.1.txt" >"$R/mnt/us/kindle-tailscale/settings.txt"
+cp "$R/mnt/us/kindle-tailscale/settings.txt" "$R/settings.before"
+cp "$REPO/tests/fixtures/kts-autostart.conf" "$R/etc/upstart/kindle-tailscale.conf"
+for q in app start stop; do cp "$PKG_DIR/scriptlets/kts-$q.sh" "$R/mnt/us/documents/"; done
+mkdir -p "$R/mnt/us/documents/kts-start.sh.sdr"
+sh "$PKG_DIR/uninstall.sh" upgrade >/dev/null 2>&1
+sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
+check "an upgrade from 0.7.1 keeps settings.txt byte for byte" 'cmp -s "$R/mnt/us/kindle-tailscale/settings.txt" "$R/settings.before"'
+check "an upgrade from 0.7.1 keeps the autostart job byte for byte" 'cmp -s "$R/etc/upstart/kindle-tailscale.conf" "$REPO/tests/fixtures/kts-autostart.conf" && ! grep -q mntroot "$STUB/calls"'
+check "an upgrade from 0.7.1 keeps the chosen quick actions" '[ "$(ls "$R/mnt/us/documents" | grep "^kts-.*\.sh$" | tr "\n" " ")" = "kts-app.sh kts-start.sh kts-stop.sh " ] && [ -d "$R/mnt/us/documents/kts-start.sh.sdr" ]'
+check "an upgrade from 0.7.1 keeps Taildrop in documents" '[ "$(lib get taildrop_dir)" = /mnt/us/documents ] && lib taildrop_in_library'
+check "the 0.7 job counts as autostart on" 'lib ak_autostart_enabled'
+grep -v "^taildrop_dir=" "$R/settings.before" >"$R/mnt/us/kindle-tailscale/settings.txt"
+sh "$PKG_DIR/install.sh" upgrade >/dev/null 2>&1
+check "an old install without taildrop_dir line gets documents written" 'grep -qx "taildrop_dir=/mnt/us/documents" "$R/mnt/us/kindle-tailscale/settings.txt"'
+
+setup newinstall
+sh "$PKG_DIR/install.sh" >/dev/null 2>&1
+check "a new install receives Taildrop files in /mnt/us/taildrop" '[ "$(lib get taildrop_dir)" = /mnt/us/taildrop ] && ! lib taildrop_in_library'
+for good in /mnt/us/taildrop /mnt/us/documents/Taildrop /mnt/us/a_b-c.d/e; do
+    check "Taildrop folder $good is accepted" "lib valid_setting taildrop_dir '$good'"
+done
+for bad in /mnt/us /mnt/us/ /etc /mnt/us/../etc "/mnt/us/my books" "/mnt/us/a;reboot" /mnt/us//x "/mnt/us/\$(reboot)"; do
+    check "Taildrop folder '$bad' is rejected" "! lib valid_setting taildrop_dir '$bad'"
+done
 
 # ---------------------------------------------------------------- uninstall
 
@@ -416,6 +455,11 @@ echo Running >"$STUB/state"
 KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
 sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
 check "taildrop waits for files" 'grep -q "file get --wait --conflict=rename" "$STUB/calls" && grep -q "Waiting for files" "$R/out"'
+check "taildrop to /mnt/us/taildrop does not scan the library" 'grep -q "file get --wait --conflict=rename $R/mnt/us/taildrop" "$STUB/calls" && ! grep -q doFullScan "$STUB/calls" && grep -q "Files received in /mnt/us/taildrop" "$R/out"'
+lib set_setting taildrop_dir /mnt/us/documents/Taildrop
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
+check "taildrop to a folder in documents scans the library" 'grep -q "file get --wait --conflict=rename $R/mnt/us/documents/Taildrop" "$STUB/calls" && grep -q doFullScan "$STUB/calls" && [ -d "$R/mnt/us/documents/Taildrop" ]'
 touch "$STUB/tagged"
 : >"$STUB/calls"
 sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
@@ -606,7 +650,8 @@ check "msg falls back to the key" '[ "$(lib msg no_such_key_here)" = no_such_key
 check "lang accepts only languages with a file" '! lib valid_setting lang fr && lib valid_setting lang de && lib valid_setting lang auto'
 check "languages lists every language file" '[ "$(lib languages | cut -d" " -f1 | tr "\n" " ")" = "de en " ]'
 lib write_i18n_js >"$R/i18n.js"
-check "i18n.js defines KTS_I18N with all languages" 'grep -q "^var KTS_I18N = {\"de\":{" "$R/i18n.js" && grep -q ",\"en\":{" "$R/i18n.js"'
+check "i18n.js defines AK_I18N with all languages" 'grep -q "^var AK_I18N = {\"de\":{" "$R/i18n.js" && grep -q ",\"en\":{" "$R/i18n.js"'
+check "i18n.js has the texts of the kit" 'grep -q "\"kit.folderChoose\":\"Diesen Ordner wählen\"" "$R/i18n.js"'
 if command -v node >/dev/null 2>&1; then
     check "i18n.js is valid JavaScript" 'node -e "eval(require(\"fs\").readFileSync(process.argv[1],\"utf8\"))" "$R/i18n.js"'
 fi
@@ -638,84 +683,97 @@ check "an upgrade keeps quick actions hidden" '[ "$(ls "$R/mnt/us/documents" | g
 setup server
 make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
 cp "$PKG_DIR/settings.default" "$R/mnt/us/kindle-tailscale/settings.txt"
-export KTS_TOKEN=0123456789abcdef KTS_PORT=45000
+export AK_TOKEN=0123456789abcdef AK_PORT=45000 AK_API="$PKG_DIR/app/api.sh"
 req() {
-    # req TARGET [EXTRA HEADER] prints the response of server.sh
+    # req TARGET [EXTRA HEADER] prints the response of the app server
     { printf 'GET %s HTTP/1.1\r\nHost: %s\r\n' "$1" "${HOST_HDR:-127.0.0.1:45000}"
       [ -n "${2:-}" ] && printf '%s\r\n' "$2"
-      printf '\r\n'; } | sh "$PKG_DIR/app/server.sh"
+      printf '\r\n'; } | sh "$PKG_DIR/appkit/server.sh"
 }
 code() { req "$@" | head -n 1 | cut -d" " -f2; }
-check "status with token answers 200" '[ "$(code "/api/status?t=$KTS_TOKEN")" = 200 ]'
-req "/api/status?t=$KTS_TOKEN" | tail -n 1 >"$R/status.json"
+check "status with token answers 200" '[ "$(code "/api/status?t=$AK_TOKEN")" = 200 ]'
+req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
 check "status is JSON with the fields of the app" 'grep -q "^{\"ok\":true,\"package\":" "$R/status.json" && grep -q "\"quick_actions\":\"\"" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
 if command -v python3 >/dev/null 2>&1; then
     check "status parses as JSON" 'python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$R/status.json"'
 fi
 check "a wrong token is refused" '[ "$(code "/api/status?t=ffff")" = 403 ]'
 check "a missing token is refused" '[ "$(code "/api/status")" = 403 ]'
-check "a request with an Origin header is refused" '[ "$(code "/api/status?t=$KTS_TOKEN" "Origin: http://evil.example")" = 403 ]'
+check "a request with an Origin header is refused" '[ "$(code "/api/status?t=$AK_TOKEN" "Origin: http://evil.example")" = 403 ]'
 HOST_HDR=evil.example:45000
-check "a foreign Host header is refused" '[ "$(code "/api/status?t=$KTS_TOKEN")" = 403 ]'
+check "a foreign Host header is refused" '[ "$(code "/api/status?t=$AK_TOKEN")" = 403 ]'
 HOST_HDR=""
-check "POST is refused" '[ "$(printf "POST /api/start?t=%s HTTP/1.1\r\nHost: 127.0.0.1:45000\r\n\r\n" "$KTS_TOKEN" | sh "$PKG_DIR/app/server.sh" | head -n 1 | cut -d" " -f2)" = 405 ]'
-check "an unknown action is refused" '[ "$(code "/api/reboot?t=$KTS_TOKEN")" = 404 ]'
-check "a path outside /api is refused" '[ "$(code "/etc/passwd?t=$KTS_TOKEN")" = 404 ]'
-check "set lang=de works" '[ "$(code "/api/set?k=lang&v=de&t=$KTS_TOKEN")" = 200 ] && grep -q "^lang=de" "$R/mnt/us/kindle-tailscale/settings.txt"'
-check "set of another key is refused" '[ "$(code "/api/set?k=proxy&v=x&t=$KTS_TOKEN")" = 400 ]'
-check "set of an invalid value is refused" '[ "$(code "/api/set?k=ssh&v=maybe&t=$KTS_TOKEN")" = 400 ]'
-check "quick on via the app adds the entries" '[ "$(code "/api/quick?v=on&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-start.sh" ]'
-check "quick list via the app" '[ "$(code "/api/quick?v=stop,update&t=$KTS_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-stop.sh" ] && [ ! -e "$R/mnt/us/documents/kts-start.sh" ]'
-check "quick with a bad list is refused" '[ "$(code "/api/quick?v=stop,reboot&t=$KTS_TOKEN")" = 400 ]'
+check "POST is refused" '[ "$(printf "POST /api/start?t=%s HTTP/1.1\r\nHost: 127.0.0.1:45000\r\n\r\n" "$AK_TOKEN" | sh "$PKG_DIR/appkit/server.sh" | head -n 1 | cut -d" " -f2)" = 405 ]'
+check "an unknown action is refused" '[ "$(code "/api/reboot?t=$AK_TOKEN")" = 404 ]'
+check "a path outside /api is refused" '[ "$(code "/etc/passwd?t=$AK_TOKEN")" = 404 ]'
+check "set lang=de works" '[ "$(code "/api/set?k=lang&v=de&t=$AK_TOKEN")" = 200 ] && grep -q "^lang=de" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "set of another key is refused" '[ "$(code "/api/set?k=proxy&v=x&t=$AK_TOKEN")" = 400 ]'
+check "set of an invalid value is refused" '[ "$(code "/api/set?k=ssh&v=maybe&t=$AK_TOKEN")" = 400 ]'
+check "quick on via the app adds the entries" '[ "$(code "/api/quick?v=on&t=$AK_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-start.sh" ]'
+check "quick list via the app" '[ "$(code "/api/quick?v=stop,update&t=$AK_TOKEN")" = 200 ] && [ -f "$R/mnt/us/documents/kts-stop.sh" ] && [ ! -e "$R/mnt/us/documents/kts-start.sh" ]'
+check "quick with a bad list is refused" '[ "$(code "/api/quick?v=stop,reboot&t=$AK_TOKEN")" = 400 ]'
 sleep 30 &
 echo $! >"$R/tmp/kindle-tailscale/job.pid"
-check "a second action while one runs answers 409" '[ "$(code "/api/stop?t=$KTS_TOKEN")" = 409 ]'
+check "a second action while one runs answers 409" '[ "$(code "/api/stop?t=$AK_TOKEN")" = 409 ]'
 kill "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null
 wait 2>/dev/null
-check "an action starts as a job" '[ "$(code "/api/taildrop?t=$KTS_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = taildrop ]'
-check "probe refuses a URL that is not hex" '[ "$(code "/api/probe?u=http://x&t=$KTS_TOKEN")" = 400 ]'
-check "probe refuses a non-http URL" '[ "$(code "/api/probe?u=$(printf "ftp://x" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 400 ]'
-check "probe refuses shell characters" '[ "$(code "/api/probe?u=$(printf "http://x;reboot" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 400 ]'
+check "an action starts as a job" '[ "$(code "/api/taildrop?t=$AK_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = taildrop ]'
+check "probe refuses a URL that is not hex" '[ "$(code "/api/probe?u=http://x&t=$AK_TOKEN")" = 400 ]'
+check "probe refuses a non-http URL" '[ "$(code "/api/probe?u=$(printf "ftp://x" | od -An -tx1 | tr -d " \n")&t=$AK_TOKEN")" = 400 ]'
+check "probe refuses shell characters" '[ "$(code "/api/probe?u=$(printf "http://x;reboot" | od -An -tx1 | tr -d " \n")&t=$AK_TOKEN")" = 400 ]'
 printf '#!/bin/sh\necho "curl $*" >>"$STUB/calls"\nprintf 401\n' >"$R/stubs/curl"
-check "probe fetches through the local proxy" '[ "$(code "/api/probe?u=$(printf "http://bookserver:25600/opds" | od -An -tx1 | tr -d " \n")&t=$KTS_TOKEN")" = 200 ] && grep -q "curl .*-x http://127.0.0.1:1055 .*http://bookserver:25600/opds" "$STUB/calls"'
-check "done marks the assistant as finished" '[ "$(code "/api/done?t=$KTS_TOKEN")" = 200 ] && grep -q "^onboarding=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
-check "catalogs without KOReader is an empty list" 'req "/api/catalogs?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"catalogs\":\[\]"'
-check "set hostname via the app" '[ "$(code "/api/set?k=hostname&v=kindle-MaxMustermann&t=$KTS_TOKEN")" = 200 ] && grep -q "^hostname=kindle-MaxMustermann" "$R/mnt/us/kindle-tailscale/settings.txt"'
-check "logout runs as a job" '[ "$(code "/api/logout?t=$KTS_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = logout ]'
+check "probe fetches through the local proxy" '[ "$(code "/api/probe?u=$(printf "http://bookserver:25600/opds" | od -An -tx1 | tr -d " \n")&t=$AK_TOKEN")" = 200 ] && grep -q "curl .*-x http://127.0.0.1:1055 .*http://bookserver:25600/opds" "$STUB/calls"'
+check "done marks the assistant as finished" '[ "$(code "/api/done?t=$AK_TOKEN")" = 200 ] && grep -q "^onboarding=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "catalogs without KOReader is an empty list" 'req "/api/catalogs?t=$AK_TOKEN" | tail -n 1 | grep -q "\"catalogs\":\[\]"'
+check "set hostname via the app" '[ "$(code "/api/set?k=hostname&v=kindle-MaxMustermann&t=$AK_TOKEN")" = 200 ] && grep -q "^hostname=kindle-MaxMustermann" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "logout runs as a job" '[ "$(code "/api/logout?t=$AK_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = logout ]'
 n=0
 while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done
 echo Running >"$STUB/state"; touch "$STUB/expiry"
 check "status reports the key expiry" 'lib key_expiry | grep -qx "2027-06-01T10:00:00Z"'
 rm -f "$STUB/expiry"
-check "closing the expiry note stores the date" '[ "$(code "/api/set?k=expiry_note&v=2027-06-01&t=$KTS_TOKEN")" = 200 ] && grep -q "^expiry_note=2027-06-01" "$R/mnt/us/kindle-tailscale/settings.txt"'
-check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=x;y&t=$KTS_TOKEN")" = 400 ]'
+check "closing the expiry note stores the date" '[ "$(code "/api/set?k=expiry_note&v=2027-06-01&t=$AK_TOKEN")" = 200 ] && grep -q "^expiry_note=2027-06-01" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=x;y&t=$AK_TOKEN")" = 400 ]'
 check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
-check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$KTS_TOKEN")" = 400 ]'
-check "status reports the mode setting" 'req "/api/status?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"auto\""'
+check "set of an invalid hostname is refused" '[ "$(code "/api/set?k=hostname&v=-bad&t=$AK_TOKEN")" = 400 ]'
+check "status reports the mode setting" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"auto\""'
 for m in tun userspace auto; do
-    check "set mode=$m via the app" '[ "$(code "/api/set?k=mode&v='"$m"'&t=$KTS_TOKEN")" = 200 ] && grep -q "^mode='"$m"'\$" "$R/mnt/us/kindle-tailscale/settings.txt" && req "/api/status?t=$KTS_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"'"$m"'\""'
+    check "set mode=$m via the app" '[ "$(code "/api/set?k=mode&v='"$m"'&t=$AK_TOKEN")" = 200 ] && grep -q "^mode='"$m"'\$" "$R/mnt/us/kindle-tailscale/settings.txt" && req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"mode_setting\":\"'"$m"'\""'
 done
 for bad in kernel TUN ""; do
-    check "set mode='$bad' is refused" '[ "$(code "/api/set?k=mode&v='"$bad"'&t=$KTS_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
+    check "set mode='$bad' is refused" '[ "$(code "/api/set?k=mode&v='"$bad"'&t=$AK_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
 done
-check "a mode value with shell characters stops at the first one" '[ "$(code "/api/set?k=mode&v=userspace;reboot&t=$KTS_TOKEN")" = 200 ] && grep -q "^mode=userspace\$" "$R/mnt/us/kindle-tailscale/settings.txt" && lib set_setting mode auto'
+check "a mode value with shell characters is refused" '[ "$(code "/api/set?k=mode&v=userspace;reboot&t=$AK_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
+hx() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+check "status reports the Taildrop folder" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"taildrop_dir\":\"/mnt/us/taildrop\",\"taildrop_note\":\"show\""'
+check "set taildrop_dir with a hex path" '[ "$(code "/api/set?k=taildrop_dir&v=$(hx /mnt/us/documents/Taildrop/)&t=$AK_TOKEN")" = 200 ] && grep -qx "taildrop_dir=/mnt/us/documents/Taildrop" "$R/mnt/us/kindle-tailscale/settings.txt" && grep -qx "taildrop_note=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
+for bad in /etc "/mnt/us/../etc" "/mnt/us/my books" "/mnt/us/a|b"; do
+    check "set taildrop_dir '$bad' is refused" '[ "$(code "/api/set?k=taildrop_dir&v=$(hx "'"$bad"'")&t=$AK_TOKEN")" = 400 ] && grep -qx "taildrop_dir=/mnt/us/documents/Taildrop" "$R/mnt/us/kindle-tailscale/settings.txt"'
+done
+check "set taildrop_dir without hex is refused" '[ "$(code "/api/set?k=taildrop_dir&v=/mnt/us/x&t=$AK_TOKEN")" = 400 ]'
+: >"$R/mnt/us/afile"
+check "set taildrop_dir to a file is refused" 'req "/api/set?k=taildrop_dir&v=$(hx /mnt/us/afile)&t=$AK_TOKEN" | tail -n 1 | grep -q "\"error\":\"notdir\""'
+check "set taildrop_note done" '[ "$(code "/api/set?k=taildrop_note&v=done&t=$AK_TOKEN")" = 200 ] && [ "$(code "/api/set?k=taildrop_note&v=x&t=$AK_TOKEN")" = 400 ]'
+mkdir -p "$R/mnt/us/documents/Books" "$R/mnt/us/.hidden"
+check "dirs lists the folders for the folder picker" 'req "/api/dirs?p=$(hx /mnt/us)&t=$AK_TOKEN" | tail -n 1 | grep "\"path\":\"/mnt/us\",\"parent\":null,\"dirs\":\[\"documents\"," | grep -v hidden | grep -qv afile'
+check "dirs refuses a path outside /mnt/us" '[ "$(code "/api/dirs?p=$(hx /etc)&t=$AK_TOKEN")" = 400 ]'
 echo Running >"$STUB/state"
 touch "$STUB/taildrop_slow" "$STUB/daemon"
 echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
 sleep 60 &
 echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
 DAEMON_STUB=$!
-code "/api/taildrop?t=$KTS_TOKEN" >/dev/null
+code "/api/taildrop?t=$AK_TOKEN" >/dev/null
 sleep 2
 JOB=$(cat "$R/tmp/kindle-tailscale/job.pid")
 check "the taildrop job runs" 'kill -0 "$JOB" 2>/dev/null'
-code "/api/cancel?t=$KTS_TOKEN" >/dev/null
+code "/api/cancel?t=$AK_TOKEN" >/dev/null
 sleep 2
 check "cancel ends the taildrop job" '! kill -0 "$JOB" 2>/dev/null'
 check "cancel says so" 'grep -q "abgebrochen" "$R/tmp/kindle-tailscale/job.out"'
 kill "$DAEMON_STUB" 2>/dev/null
 rm -f "$STUB/taildrop_slow"
-unset KTS_TOKEN KTS_PORT
+unset AK_TOKEN AK_PORT AK_API
 
 # ---------------------------------------------------------------- app launch
 
@@ -730,34 +788,65 @@ check "app asks the Kindle to open the app" 'grep -q "lipc-set-prop com.lab126.a
 OLD_PID=$(cat "$R/tmp/kindle-tailscale/app-server.pid")
 OLD_PORT=$(sed -n 's/.*"port": \([0-9]*\).*/\1/p' "$SESSION")
 echo com.lab126.booklet.home >"$STUB/active_app"
-KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
+AK_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
 check "leaving the app removes the session" '[ ! -e "$SESSION" ]'
 check "leaving the app stops the server" '! kill -0 "$OLD_PID" 2>/dev/null'
 echo io.github.rorar.kindletailscale >"$STUB/active_app"
 sh "$PKG_DIR/launch.sh" app >/dev/null 2>&1
 NEW_PID=$(cat "$R/tmp/kindle-tailscale/app-server.pid")
 echo com.lab126.booklet.home >"$STUB/active_app"
-KTS_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
+AK_WATCH_WAIT=1 sh "$PKG_DIR/launch.sh" app-watch "$OLD_PID" "$OLD_PORT" >/dev/null 2>&1
 check "an old watcher leaves a newer session alone" '[ -f "$SESSION" ] && kill -0 "$NEW_PID" 2>/dev/null'
 kill "$NEW_PID" 2>/dev/null
 
 # ---------------------------------------------------------------- app page
 
-# viewState (app.js) decides between the loading screen, the status, and the
-# message "no connection". node runs the function on its own.
 if command -v node >/dev/null 2>&1; then
-    VS=$TMP_BASE/viewstate.js
-    { echo 'var LOST_AFTER = 10000;'
-      sed -n '/^    function viewState(/,/^    }/p' "$REPO/package/app/waf/app.js"
-      echo 'var r = [viewState(false, false, 0, 0), viewState(false, false, 0, 9999), viewState(false, false, 0, 10000),'
-      echo '         viewState(true, false, 0, 1), viewState(false, true, 0, 1), viewState(true, true, 0, 50000)];'
-      echo 'process.stdout.write(r.join(" "));'; } >"$VS"
-    check "the app loads for 10 s, then says it has no connection" '[ "$(node "$VS")" = "loading loading lost lost status status" ]'
     check "app.js is valid JavaScript" 'node -e "new Function(require(\"fs\").readFileSync(process.argv[1],\"utf8\"))" "$REPO/package/app/waf/app.js"'
+    # The kit's own tests of appkit.js: touch, buttons, loading screen,
+    # dialogs, folder picker (tests/kit-web.js, from kindle-devkit).
+    node "$HERE/kit-web.js" "$REPO/package/appkit/web/appkit.js" >"$TMP_BASE/kit.out" 2>&1
+    rc=$?
+    while IFS= read -r line; do
+        case "$line" in
+            "ok   - "*) ok "${line#ok   - }" ;;
+            "FAIL - "*) not_ok "${line#FAIL - }" ;;
+        esac
+    done <"$TMP_BASE/kit.out"
+    [ "$rc" = 0 ] || [ "$(grep -c "^FAIL " "$TMP_BASE/kit.out")" != 0 ] || not_ok "tests/kit-web.js ran"
+    # The Tailscale page on top of the kit (tests/app-web.js).
+    node "$HERE/app-web.js" >"$TMP_BASE/app.out" 2>&1
+    rc=$?
+    while IFS= read -r line; do
+        case "$line" in
+            "ok   - "*) ok "${line#ok   - }" ;;
+            "FAIL - "*) not_ok "${line#FAIL - }" ;;
+        esac
+    done <"$TMP_BASE/app.out"
+    [ "$rc" = 0 ] || [ "$(grep -c "^FAIL " "$TMP_BASE/app.out")" != 0 ] || { cat "$TMP_BASE/app.out"; not_ok "tests/app-web.js ran"; }
+else
+    echo "skip - app page tests need node"
 fi
+check "the vendored app kit matches tools/appkit.sha256" 'sh "$REPO/tools/sync-appkit.sh" --check >/dev/null 2>&1'
+check "the page loads the kit before app.js" 'grep -n "src=\"appkit.js\"\|src=\"app.js\"" "$REPO/package/app/waf/index.html" | head -n 1 | grep -q appkit.js && grep -q "href=\"appkit.css\"" "$REPO/package/app/waf/index.html"'
+check "app.js has no own touch handling" '! grep -qE "addEventListener|function bindPress|function bindTouch" "$REPO/package/app/waf/app.js"'
 check "the setup assistant has the step mode after login" 'grep -q "var OB_STEPS = \[\"lang\", \"check\", \"programs\", \"login\", \"mode\"," "$REPO/package/app/waf/app.js"'
-check "the loading screen has the app icon" 'grep -q "src=\"icons/app.png\"" "$REPO/package/app/waf/index.html" && [ -s "$REPO/package/app/waf/icons/app.png" ]'
-check "the app icon equals the icon of the library entry" '[ "$(sed -n "s/^# Icon: data:image\/png;base64,//p" "$REPO/package/scriptlets/kts-app.sh")" = "$(base64 <"$REPO/package/app/waf/icons/app.png" | tr -d "\n")" ]'
+check "the loading screen shows the app icon" 'grep -q "icon: \"icons/app.png\"" "$REPO/package/app/waf/app.js" && [ -s "$REPO/package/app/waf/icons/app.png" ]'
+check "the device name and the Taildrop folder have the pencil icon" '[ "$(grep -c "pencil()" "$REPO/package/app/waf/app.js")" -ge 4 ] && grep -q "obButton(\"pick-host\", .*pencil()" "$REPO/package/app/waf/app.js" && [ -f "$REPO/package/appkit/web/icons/edit.svg" ]'
+if command -v python3 >/dev/null 2>&1 && python3 -I -c "import PIL" 2>/dev/null; then
+    check "the library tile is a 477 x 729 PNG and the app icon 240 x 240" 'sed -n "s/^# Icon: data:image\/png;base64,//p" "$REPO/package/scriptlets/kts-app.sh" | base64 -d >"$TMP_BASE/tile.png" && python3 -I -c "
+import sys
+from PIL import Image
+t = Image.open(sys.argv[1]); a = Image.open(sys.argv[2])
+assert t.size == (477, 729) and a.size == (240, 240) and t.mode == \"L\" and a.mode == \"L\"
+" "$TMP_BASE/tile.png" "$REPO/package/app/waf/icons/app.png"'
+    if command -v rsvg-convert >/dev/null 2>&1 && fc-match -f "%{file}" "DejaVu Serif:bold" 2>/dev/null | grep -q DejaVuSerif-Bold; then
+        cp "$REPO/package/scriptlets/kts-app.sh" "$TMP_BASE/kts-app.sh"
+        python3 -I "$REPO/tools/make-icon.py" --symbol "$REPO/tools/icons/tailscale.svg" --name Tailscale \
+            --scriptlet "$TMP_BASE/kts-app.sh" --square "$TMP_BASE/app.png" >/dev/null 2>&1
+        check "tile and app icon are made from tools/icons/tailscale.svg" 'cmp -s "$TMP_BASE/kts-app.sh" "$REPO/package/scriptlets/kts-app.sh" && cmp -s "$TMP_BASE/app.png" "$REPO/package/app/waf/icons/app.png"'
+    fi
+fi
 check "the GPL text ships next to tun.ko" 'grep -q "GNU GENERAL PUBLIC LICENSE" "$REPO/package/kmod/LICENSE-GPL-2.0" && grep -q "Version 2, June 1991" "$REPO/package/kmod/LICENSE-GPL-2.0"'
 check "the build adds the legal files to the package" '[ -f "$REPO/LICENSE" ] && [ -f "$REPO/NOTICE.md" ] && [ -f "$REPO/THIRD_PARTY.md" ] && grep -qF "cp \"\$REPO/LICENSE\" \"\$REPO/NOTICE.md\" \"\$REPO/THIRD_PARTY.md\" \"\$STAGE/\"" "$REPO/tools/build.sh"'
 check "the app config turns on no Kindle gestures" '! grep -q "<kindle:gestures" "$REPO/package/app/waf/config.xml"'

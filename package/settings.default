@@ -27,9 +27,16 @@ proxy=127.0.0.1:1055
 # Kindle, if your tailnet policy allows it. on or off. Default: off
 ssh=off
 
-# Folder for files received with Taildrop. Must be below /mnt/us.
-# Default: /mnt/us/documents
-taildrop_dir=/mnt/us/documents
+# Folder for files received with Taildrop. Must be below /mnt/us; letters,
+# digits, ".", "_", "-" and "/" only. Files in /mnt/us/documents (or a
+# folder in it) appear in the Kindle library; files elsewhere are for
+# KOReader or other readers. The app can choose the folder.
+# Default: /mnt/us/taildrop (installs before 0.8.0 keep /mnt/us/documents)
+taildrop_dir=/mnt/us/taildrop
+
+# Note in the app about the Taildrop folder of installs before 0.8.0: show,
+# or done after you answered it. Default: show
+taildrop_note=show
 
 # on: tailscaled sends no logs to Tailscale. Tailscale support then cannot
 # help with problems. on or off. Default: off

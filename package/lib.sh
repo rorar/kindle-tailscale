@@ -10,21 +10,52 @@
 
 KT_ROOT=${KT_ROOT:-}
 
-PKG_ID=kindle-tailscale
-PKG_DIR=${PKG_DIR:-$KT_ROOT/mnt/us/kmc/kpm/packages/$PKG_ID}
-DATA_DIR=$KT_ROOT/mnt/us/kindle-tailscale
+# ---------------------------------------------------------------- app kit
+#
+# The shared part of the app (system tool hook, texts, settings, JSON, WAF
+# page, app session, autostart, quick actions) is the app kit in appkit/,
+# copied unchanged from kindle-devkit (tools/sync-appkit.sh). This file sets
+# the kit's AK_* names and adds everything that is Tailscale.
+
+AK_APP=kindle-tailscale
+AK_WAF_ID=io.github.rorar.kindletailscale
+PKG_DIR=${PKG_DIR:-$KT_ROOT/mnt/us/kmc/kpm/packages/$AK_APP}
+
+# Defaults of all settings. settings.default in the package uses the same
+# values, except taildrop_dir: installs before 0.8.0 have
+# /mnt/us/documents in their settings.txt and keep it.
+AK_DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/taildrop taildrop_note=show no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
+
+# The quick actions: one scriptlet each, package/scriptlets/kts-<name>.sh.
+AK_QUICK_ACTIONS="start stop status taildrop update autostart-on autostart-off"
+
+# The middle comment lines of the autostart job. With these lines the kit
+# writes byte for byte the job of kindle-tailscale 0.7 and earlier, so
+# existing jobs stay valid (tests/fixtures/kts-autostart.conf).
+AK_AUTOSTART_NOTE='# Written by the scriptlet "Tailscale Autostart on". Remove it with
+# "Tailscale Autostart off". Emergency stop: create the file'
+
+# shellcheck source=package/appkit/appkit.sh
+. "$PKG_DIR/appkit/appkit.sh"
+
+PKG_ID=$AK_APP
+DATA_DIR=$AK_DATA_DIR
+RUN_DIR=$AK_RUN_DIR
+LOG_DIR=$AK_RUN_DIR
+SETTINGS_FILE=$AK_SETTINGS_FILE
+UPSTART_JOB=$AK_UPSTART_JOB
+KILL_SWITCH=$AK_NO_AUTOSTART
+WAF_ID=$AK_WAF_ID
 BIN_DIR=$DATA_DIR/bin
-SETTINGS_FILE=$DATA_DIR/settings.txt
 USB_KEY_FILE=$DATA_DIR/auth.key
 LOGIN_URL_FILE=$DATA_DIR/login-url.txt
-KILL_SWITCH=$DATA_DIR/NO_AUTOSTART
 STATE_DIR=$KT_ROOT/var/local/tailscale
 STATE_KEY_FILE=$STATE_DIR/auth.key
-RUN_DIR=$KT_ROOT/tmp/kindle-tailscale
-LOG_DIR=$RUN_DIR
-DOCS_DIR=$KT_ROOT/mnt/us/documents
-UPSTART_JOB=$KT_ROOT/etc/upstart/kindle-tailscale.conf
 SOCKET=$KT_ROOT/var/run/tailscale/tailscaled.sock
+
+# The Taildrop folder of installs before 0.8.0, and the one of new installs.
+TAILDROP_OLD_DIR=/mnt/us/documents
+TAILDROP_NEW_DIR=/mnt/us/taildrop
 
 TS=$BIN_DIR/tailscale
 TSD=$BIN_DIR/tailscaled
@@ -38,128 +69,13 @@ PKGS_URL=${KTS_PKGS_URL:-https://pkgs.tailscale.com/stable}
 MIN_KERNEL_MAJOR=3
 MIN_KERNEL_MINOR=2
 MIN_FREE_KB=174080 # 170 MB for archive, staging copy and .bak files
-LOG_MAX_BYTES=65536
 
-# ---------------------------------------------------------------- system tools
+# ---------------------------------------------------------------- settings
 
-# sys CMD ARGS... runs a system tool. The tests put stand-ins into
-# $KT_STUBS, because busybox ash runs its own applets (uname, df, mknod ...)
-# before it searches PATH. On the Kindle KT_STUBS is empty.
-sys() {
-    if [ -n "${KT_STUBS:-}" ] && [ -x "$KT_STUBS/$1" ]; then
-        _cmd=$1
-        shift
-        "$KT_STUBS/$_cmd" "$@"
-    else
-        "$@"
-    fi
-}
-
-# ---------------------------------------------------------------- output
-
-I18N_DIR=${I18N_DIR:-$PKG_DIR/i18n}
-SYSTEM_LOCALE_FILE=$KT_ROOT/var/local/system/locale
-
-# system_lang prints the Kindle language, for example de_DE, from the
-# system locale file. It prints nothing if the file has no LANG line.
-system_lang() {
-    sed -n 's/^LANG=\([A-Za-z_]*\).*/\1/p' "$SYSTEM_LOCALE_FILE" 2>/dev/null | head -n 1
-}
-
-# resolve_lang CODE prints the best language file for CODE:
-# de_AT -> de_AT, else de, else en.
-resolve_lang() {
-    _c=$1
-    [ -n "$_c" ] && [ -f "$I18N_DIR/$_c.txt" ] && { echo "$_c"; return; }
-    _c=${_c%%_*}
-    [ -n "$_c" ] && [ -f "$I18N_DIR/$_c.txt" ] && { echo "$_c"; return; }
-    echo en
-}
-
-# lang prints the language in use. The setting lang=auto follows the
-# Kindle system language.
-lang() {
-    _l=$(setting lang auto)
-    case "$_l" in
-        auto|"") resolve_lang "$(system_lang)" ;;
-        *) resolve_lang "$_l" ;;
-    esac
-}
-
-# catalog_text LANG KEY prints the text of KEY from one language file.
-catalog_text() {
-    sed -n "s/^$2=//p" "$I18N_DIR/$1.txt" 2>/dev/null | head -n 1
-}
-
-# msg KEY [ARG ...] prints one message in the language in use. {1}, {2} ...
-# in the text are replaced by the arguments. A missing key falls back to
-# English, then to the key itself.
-msg() {
-    _key=$1
-    shift
-    _l=$(lang)
-    _t=$(catalog_text "$_l" "$_key")
-    [ -z "$_t" ] && _t=$(catalog_text en "$_key")
-    [ -z "$_t" ] && _t=$_key
-    _i=1
-    for _a in "$@"; do
-        _out=""
-        while :; do
-            case "$_t" in
-                *"{$_i}"*)
-                    _out=$_out${_t%%"{$_i}"*}$_a
-                    _t=${_t#*"{$_i}"} ;;
-                *) break ;;
-            esac
-        done
-        _t=$_out$_t
-        _i=$((_i + 1))
-    done
-    printf '%s\n' "$_t"
-}
-
-# languages prints one line per language file: code, flag, name.
-languages() {
-    for _f in "$I18N_DIR"/*.txt; do
-        [ -f "$_f" ] || continue
-        _c=${_f##*/}
-        _c=${_c%.txt}
-        printf '%s %s %s\n' "$_c" "$(catalog_text "$_c" _flag)" "$(catalog_text "$_c" _name)"
-    done
-}
-
-# log TEXT appends one line to the package log in tmpfs.
-log() {
-    mkdir -p "$LOG_DIR" 2>/dev/null
-    echo "$(date '+%Y-%m-%d %H:%M:%S') $1" >>"$LOG_DIR/kindle-tailscale.log" 2>/dev/null
-}
-
-# ---------------------------------------------------------------- files
-
-# clean_text FILE prints FILE without UTF-8 byte order mark and without
-# carriage returns. Files edited on Windows carry both.
-clean_text() {
-    _bom=$(printf '\357\273\277')
-    sed "1s/^$_bom//" "$1" 2>/dev/null | tr -d '\r'
-}
-
-# setting NAME DEFAULT prints the value of NAME from settings.txt.
-# The file is read as name=value lines. It is never sourced, because it
-# lies on USB storage and every script runs as root.
-setting() {
-    _val=""
-    if [ -f "$SETTINGS_FILE" ]; then
-        _val=$(clean_text "$SETTINGS_FILE" | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" | tail -n 1 | sed 's/[[:space:]]*$//')
-    fi
-    if [ -n "$_val" ]; then
-        echo "$_val"
-    else
-        echo "$2"
-    fi
-}
-
-# valid_setting NAME VALUE returns 0 if VALUE is safe and allowed for NAME.
-valid_setting() {
+# app_valid_setting NAME VALUE returns 0 if VALUE is safe and allowed for
+# NAME. The kit checks lang and quick_actions itself and calls this hook
+# for the other names in AK_DEFAULTS.
+app_valid_setting() {
     case "$1" in
         hostname)
             case "$2" in
@@ -168,9 +84,7 @@ valid_setting() {
             [ "${#2}" -le 63 ] || return 1 ;;
         mode)
             case "$2" in auto|userspace|tun) ;; *) return 1 ;; esac ;;
-        tun_dns)
-            case "$2" in on|off) ;; *) return 1 ;; esac ;;
-        ssh|no_logs)
+        tun_dns|ssh|no_logs)
             case "$2" in on|off) ;; *) return 1 ;; esac ;;
         proxy)
             case "$2" in
@@ -181,19 +95,12 @@ valid_setting() {
             case "$_port" in ""|*[!0-9]*) return 1 ;; esac
             [ "$_port" -ge 1 ] && [ "$_port" -le 65535 ] || return 1 ;;
         taildrop_dir)
-            case "$2" in
-                /mnt/us/*) ;;
-                *) return 1 ;;
-            esac
-            case "$2" in *[!A-Za-z0-9._/-]*|*..*) return 1 ;; esac ;;
+            valid_taildrop_dir "$2" || return 1 ;;
+        taildrop_note)
+            # the one-time note about the Taildrop folder of old installs
+            case "$2" in show|done) ;; *) return 1 ;; esac ;;
         extra_up_args)
             case "$2" in *[!A-Za-z0-9=._,:/\ -]*) return 1 ;; esac ;;
-        lang)
-            case "$2" in
-                auto) ;;
-                [a-z][a-z]|[a-z][a-z]_[A-Z][A-Z]) [ -f "$I18N_DIR/$2.txt" ] || return 1 ;;
-                *) return 1 ;;
-            esac ;;
         auto_update)
             case "$2" in off|weekly) ;; *) return 1 ;; esac ;;
         onboarding)
@@ -201,93 +108,29 @@ valid_setting() {
         expiry_note)
             # the expiry date whose note the user closed, or "show"
             case "$2" in show|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) return 1 ;; esac ;;
-        quick_actions)
-            # on, off, or a comma list of quick action names
-            case "$2" in
-                on|off) ;;
-                ""|,*|*,|*,,*|*[!a-z,-]*) return 1 ;;
-                *)
-                    _rest=$2,
-                    while [ -n "$_rest" ]; do
-                        _one=${_rest%%,*}
-                        _rest=${_rest#*,}
-                        is_quick_action "$_one" || return 1
-                    done ;;
-            esac ;;
         *) return 1 ;;
     esac
     return 0
 }
 
-# Defaults of all settings. settings.default in the package uses the same
-# values.
-DEFAULTS="hostname=kindle mode=auto tun_dns=on proxy=127.0.0.1:1055 ssh=off taildrop_dir=/mnt/us/documents no_logs=off lang=auto quick_actions=off auto_update=weekly onboarding=new expiry_note=show extra_up_args="
-
-default_of() {
-    for _pair in $DEFAULTS; do
-        case "$_pair" in "$1="*) echo "${_pair#*=}"; return 0 ;; esac
-    done
-    echo ""
+# valid_taildrop_dir PATH returns 0 for a folder below /mnt/us with only
+# A-Z a-z 0-9 . _ - / in its name and without "..".
+valid_taildrop_dir() {
+    case "$1" in
+        /mnt/us/?*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in *[!A-Za-z0-9._/-]*|*..*|*//*) return 1 ;; esac
+    [ "${#1}" -le 200 ]
 }
 
-# get NAME prints a validated setting. An invalid value falls back to the
-# default. check_settings reports invalid values on screen.
-get() {
-    _v=$(setting "$1" "$(default_of "$1")")
-    if [ -z "$_v" ] && [ "$1" = extra_up_args ]; then
-        echo ""
-    elif valid_setting "$1" "$_v"; then
-        echo "$_v"
-    else
-        log "invalid setting $1"
-        default_of "$1"
-    fi
-}
-
-# check_settings prints one line for each invalid setting.
-check_settings() {
-    for _pair in $DEFAULTS; do
-        _name=${_pair%%=*}
-        _v=$(setting "$_name" "$(default_of "$_name")")
-        [ -z "$_v" ] && [ "$_name" = extra_up_args ] && continue
-        valid_setting "$_name" "$_v" && continue
-        _def=$(default_of "$_name")
-        msg setting_is_invalid_using_default "$_name" "$_def"
-    done
-}
-
-# set_setting NAME VALUE writes one validated setting to settings.txt.
-# Other lines and comments stay as they are.
-set_setting() {
-    valid_setting "$1" "$2" || return 1
-    mkdir -p "$DATA_DIR" || return 1
-    if [ ! -f "$SETTINGS_FILE" ]; then
-        cp "$PKG_DIR/settings.default" "$SETTINGS_FILE" 2>/dev/null || : >"$SETTINGS_FILE"
-    fi
-    _tmp=$SETTINGS_FILE.tmp
-    if clean_text "$SETTINGS_FILE" | grep -q "^[[:space:]]*$1[[:space:]]*="; then
-        clean_text "$SETTINGS_FILE" | sed "s|^[[:space:]]*$1[[:space:]]*=.*|$1=$2|" >"$_tmp"
-    else
-        { clean_text "$SETTINGS_FILE"; echo "$1=$2"; } >"$_tmp"
-    fi
-    mv -f "$_tmp" "$SETTINGS_FILE"
-    log "setting $1=$2"
-}
-
-# json_str TEXT prints TEXT as a JSON string, quotes included.
-json_str() {
-    printf '%s' "$1" | tr -d '\000-\010\013-\037' | awk '
-        BEGIN { ORS = ""; print "\"" }
-        { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, " ")
-          if (NR > 1) print "\\n"; print }
-        END { print "\"" }'
-}
-
-# roll_log FILE empties FILE if it is larger than LOG_MAX_BYTES.
-roll_log() {
-    if [ -f "$1" ] && [ "$(wc -c <"$1" | tr -d ' ')" -gt "$LOG_MAX_BYTES" ]; then
-        : >"$1"
-    fi
+# taildrop_in_library returns 0 if the Taildrop folder is in documents/,
+# where the Kindle library looks for books.
+taildrop_in_library() {
+    case "$(get taildrop_dir)" in
+        "$TAILDROP_OLD_DIR"|"$TAILDROP_OLD_DIR"/*) return 0 ;;
+    esac
+    return 1
 }
 
 # ---------------------------------------------------------------- checks
@@ -342,21 +185,6 @@ require_runtime() {
 }
 
 # ---------------------------------------------------------------- processes
-
-# run_limited SECONDS CMD... runs CMD and kills it after SECONDS.
-# busybox timeout differs between Kindle generations, so this is portable.
-run_limited() {
-    _secs=$1
-    shift
-    "$@" &
-    _pid=$!
-    ( sleep "$_secs"; kill "$_pid" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
-    _watch=$!
-    wait "$_pid"
-    _rc=$?
-    kill "$_watch" 2>/dev/null
-    return $_rc
-}
 
 # daemon_pid prints the PID of the running tailscaled. If the PID file is
 # stale (for example after two starts at the same time), it takes the
@@ -741,103 +569,6 @@ remote_versions() {
     cat "$_cache"
 }
 
-# ---------------------------------------------------------------- root fs
-
-mntroot_rw() {
-    if [ -n "${KT_STUBS:-}" ] || command -v mntroot >/dev/null 2>&1; then
-        sys mntroot rw >/dev/null 2>&1
-    else
-        mount -o remount,rw / >/dev/null 2>&1
-    fi
-}
-
-mntroot_ro() {
-    if [ -n "${KT_STUBS:-}" ] || command -v mntroot >/dev/null 2>&1; then
-        sys mntroot ro >/dev/null 2>&1
-    else
-        mount -o remount,ro / >/dev/null 2>&1
-    fi
-}
-
-# remove_upstart_job deletes the autostart job. It touches the root file
-# system only if the job exists.
-remove_upstart_job() {
-    [ -e "$UPSTART_JOB" ] || return 0
-    trap 'mntroot_ro' EXIT
-    mntroot_rw
-    rm -f "$UPSTART_JOB"
-    mntroot_ro
-    trap - EXIT
-    if [ -e "$UPSTART_JOB" ]; then
-        log "could not remove $UPSTART_JOB"
-        return 1
-    fi
-    log "removed $UPSTART_JOB"
-    return 0
-}
-
-# ---------------------------------------------------------------- app
-
-WAF_ID=io.github.rorar.kindletailscale
-WAF_DIR=$KT_ROOT/var/local/mesquite/kindle-tailscale
-WAF_DATA_DIR=$KT_ROOT/var/local/mesquite/$WAF_ID
-APPREG=$KT_ROOT/var/local/appreg.db
-
-# appreg SQL runs SQL on the Kindle application registry. The framework can
-# hold a lock for a moment, so the call waits and tries again.
-appreg() {
-    _try=0
-    while [ "$_try" -lt 5 ]; do
-        sys sqlite3 "$APPREG" "PRAGMA busy_timeout=3000; $1" >/dev/null 2>&1 && return 0
-        _try=$((_try + 1))
-        sleep 1
-    done
-    log "appreg failed: $1"
-    return 1
-}
-
-# register_waf installs the app page and registers it with the Kindle
-# application manager. Both live in /var/local, not in the root file system.
-register_waf() {
-    mkdir -p "$WAF_DIR" || return 1
-    cp -R "$PKG_DIR"/app/waf/. "$WAF_DIR/" 2>/dev/null || return 1
-    write_i18n_js >"$WAF_DIR/i18n.js" || return 1
-    chmod -R a+rX "$WAF_DIR"
-    appreg "INSERT OR IGNORE INTO interfaces(interface) VALUES('application');
-INSERT OR IGNORE INTO handlerIds(handlerId) VALUES('$WAF_ID');
-INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','lipcId','$WAF_ID');
-INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','command','/usr/bin/mesquite -l $WAF_ID -c file:///var/local/mesquite/kindle-tailscale/');
-INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$WAF_ID','supportedOrientation','U');"
-}
-
-# write_i18n_js prints all language files as one JavaScript object for the
-# app: KTS_I18N[code][key] = text.
-write_i18n_js() {
-    printf 'var KTS_I18N = {'
-    _first=1
-    for _f in "$I18N_DIR"/*.txt; do
-        [ -f "$_f" ] || continue
-        _c=${_f##*/}
-        _c=${_c%.txt}
-        [ "$_first" = 1 ] || printf ','
-        _first=0
-        printf '"%s":' "$_c"
-        tr -d '\r' <"$_f" | awk '
-            BEGIN { printf "{"; n = 0 }
-            /^#/ || !/=/ { next }
-            { k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v)
-              gsub(/\\/, "\\\\", v); gsub(/"/, "\\\"", v)
-              printf "%s\"%s\":\"%s\"", (n++ ? "," : ""), k, v }
-            END { printf "}" }'
-    done
-    printf '};\n'
-}
-
-unregister_waf() {
-    appreg "DELETE FROM properties WHERE handlerId='$WAF_ID'; DELETE FROM handlerIds WHERE handlerId='$WAF_ID';"
-    rm -rf "$WAF_DIR" "$WAF_DATA_DIR"
-}
-
 # ---------------------------------------------------------------- KOReader
 
 KO_DIR=$KT_ROOT/mnt/us/koreader
@@ -898,75 +629,10 @@ valid_probe_url() {
     [ "${#1}" -le 300 ]
 }
 
-# hex_decode HEX prints the text of a hex string such as 687474.
-hex_decode() {
-    printf '%s' "$1" | awk '{
-        h = "0123456789abcdef"; out = ""
-        for (i = 1; i < length($0); i += 2) {
-            v = (index(h, substr($0, i, 1)) - 1) * 16 + index(h, substr($0, i + 1, 1)) - 1
-            out = out sprintf("%c", v)
-        }
-        printf "%s", out }'
-}
-
 # probe URL prints the HTTP status code of URL, fetched through the local
 # Tailscale proxy. 000 means: not reached.
 probe() {
     valid_probe_url "$1" || { echo 000; return 1; }
     _code=$(curl -s -o /dev/null -m 15 -x "http://$(get proxy)" -w '%{http_code}' "$1" 2>/dev/null)
     echo "${_code:-000}"
-}
-
-# ---------------------------------------------------------------- library
-
-# rescan_library makes the Kindle index new files in documents/.
-rescan_library() {
-    sys lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true
-}
-
-# The quick actions: one scriptlet each, package/scriptlets/kts-<name>.sh.
-QUICK_ACTIONS="start stop status taildrop update autostart-on autostart-off"
-
-is_quick_action() {
-    for _q in $QUICK_ACTIONS; do
-        [ "$_q" = "$1" ] && return 0
-    done
-    return 1
-}
-
-# quick_selected prints the quick actions that are switched on, one per line.
-quick_selected() {
-    _v=$(get quick_actions)
-    case "$_v" in
-        on) for _q in $QUICK_ACTIONS; do echo "$_q"; done ;;
-        off) ;;
-        *) echo "$_v" | tr ',' '\n' ;;
-    esac
-}
-
-# install_scriptlets puts the app entry "Tailscale" into documents/. The
-# single actions ("quick actions") follow the setting quick_actions.
-install_scriptlets() {
-    mkdir -p "$DOCS_DIR"
-    cp -f "$PKG_DIR/scriptlets/kts-app.sh" "$DOCS_DIR/" 2>/dev/null
-    _sel=" $(quick_selected | tr '\n' ' ') "
-    for _q in $QUICK_ACTIONS; do
-        _name=kts-$_q.sh
-        case "$_sel" in
-            *" $_q "*) cp -f "$PKG_DIR/scriptlets/$_name" "$DOCS_DIR/" 2>/dev/null ;;
-            *)
-                rm -f "$DOCS_DIR/$_name"
-                rm -rf "$DOCS_DIR/$_name.sdr" ;;
-        esac
-    done
-}
-
-# remove_scriptlets deletes our scriptlets and their library folders.
-remove_scriptlets() {
-    for _s in "$PKG_DIR"/scriptlets/kts-*.sh; do
-        [ -f "$_s" ] || continue
-        _name=${_s##*/}
-        rm -f "$DOCS_DIR/$_name"
-        rm -rf "$DOCS_DIR/$_name.sdr"
-    done
 }
