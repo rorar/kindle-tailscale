@@ -444,8 +444,8 @@ check "without an attempt the TUN reason is not_tried" '[ "$(lib tun_reason)" = 
 
 # Module index: a release folder with kmod-index.json and tun-<name>.ko,
 # reached with kmod_url=file://... The index comes from
-# tools/kmod/make-index.sh when the repository has it (branch kmod-ci),
-# else it is written in the same format here.
+# tools/kmod/make-index.sh (it needs bash); without bash it is written in
+# the same format here.
 PV="Linux version 9.9.9-test (builder@example) (gcc version 5.4.0) #1 SMP PREEMPT Mon Jan 1 00:00:00 UTC 2026"
 printf '%s\n' "$PV" >"$R/proc/version"
 PVSHA=$(sha "$R/proc/version")
@@ -502,6 +502,20 @@ for bad in http://x "file:///a b" "https://x/\$(reboot)" "https://x/../y" ftp://
     check "kmod_url '$bad' is refused" "! lib valid_setting kmod_url '$bad'"
 done
 check "kmod_url with https or file:/// is accepted" 'lib valid_setting kmod_url https://example.org/rel && lib valid_setting kmod_url file:///mnt/us/kmod && lib valid_setting kmod_url ""'
+# The real release path: make-index.sh on package/kmod/, read by the app on a
+# Kindle with the /proc/version of the shipped PW4 module.
+if command -v bash >/dev/null 2>&1; then
+    PW4=$REPO/package/kmod/4.1.15-lab126_a45d9def
+    bash "$REPO/tools/kmod/make-index.sh" -o "$R/relpkg" "$REPO/package/kmod" 2>/dev/null
+    cp "$PW4/proc_version" "$R/proc/version"
+    echo "kmod_url=file://$R/relpkg" >"$R/mnt/us/kindle-tailscale/settings.txt"
+    rm -rf "$DL"
+    sh "$PKG_DIR/launch.sh" kmod-fetch >"$R/out" 2>&1
+    check "the app reads the index of make-index.sh on package/kmod and stores the PW4 module" 'cmp -s "$DL/4.1.15-lab126_a45d9def/tun.ko" "$PW4/tun.ko" && [ "$(cat "$DL/4.1.15-lab126_a45d9def/sha256")" = "$(cat "$PW4/sha256")" ] && cmp -s "$DL/4.1.15-lab126_a45d9def/proc_version" "$PW4/proc_version" && grep -q "stored" "$R/out"'
+    rm -rf "$DL"
+    : >"$R/mnt/us/kindle-tailscale/settings.txt"
+    printf '%s\n' "$PV" >"$R/proc/version"
+fi
 mkdir -p "$R/etc"
 echo "5.99.0" >"$R/etc/prettyversion.txt"
 echo "123456789" >"$R/etc/version.txt"
