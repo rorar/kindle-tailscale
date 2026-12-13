@@ -180,8 +180,8 @@ Each entry has its own tile: a large symbol for the action (for example a play s
 
 | Entry | Name in the list | What it does | In the app | Typical message |
 | --- | --- | --- | --- | --- |
-| **Tailscale Start** | `start` | Starts Tailscale and connects the Kindle to the tailnet. Without a login, it shows a login link. | **Connect** | "Tailscale: Running" |
-| **Tailscale Stop** | `stop` | Stops Tailscale. The login stays saved. | **Disconnect** | "Tailscale stopped." |
+| **Tailscale Start** | `start` | Starts Tailscale and connects the Kindle to the tailnet. Without a login, it shows a login link. If Tailscale is connected already, it changes nothing and says "Tailscale is already running. Mode: tun" (or `userspace`). | **Connect** | "Tailscale: Running" |
+| **Tailscale Stop** | `stop` | Stops Tailscale. The login stays saved. If Tailscale is off already, it says "Tailscale is already off." | **Disconnect** | "Tailscale stopped." |
 | **Tailscale Status** | `status` | Shows the state, Tailscale address, mode, proxy, version, and autostart. | State and details | "Tailscale: Running / Address: 100.64.0.1" |
 | **Tailscale Taildrop** | `taildrop` | Waits up to 5 minutes for files that you send to the Kindle with Taildrop. You cannot cancel the wait. | **Receive** | "Files received." |
 | **Tailscale Update** | `update` | Installs the newest Tailscale version, with the same check as the versions dialog. | "Update to" in the versions dialog | "Installed: 1.x.y" |
@@ -329,15 +329,15 @@ For the checks and the risk, see [security.md](security.md). For other Kindles, 
 
 ## Settings: Advanced
 
-Tap the gear top right in the app. The settings open with the section **Advanced**. It has one setting: **TUN module (tun.ko)**, the setting `tun_module` in `settings.txt`.
+Tap the gear top right in the app. The settings open with the section **Advanced**. It has one setting: **TUN module (tun.ko)**, the setting `tun_module` in `settings.txt`. Below it, the section **Notes** has the button **Show hints again**: it shows the notes you closed again, also the one about the Taildrop folder (for any folder), and closes the settings. `launch.sh hints-reset` does the same.
 
 The line "Now: …" says in plain words what TUN mode uses on this Kindle, for example "TUN is built into the kernel.", "The tun module of the package for this firmware is loaded." or "No tun module fits this firmware. Proxy mode."
 
 | Choice | Setting | What it does |
 | --- | --- | --- |
 | **Automatic** | `tun_module=auto` | The module of the package for this Kindle, or one from **Look for a module** |
-| **Own tun.ko** | `tun_module=custom` | Only your own file, see below |
 | **Do not use tun.ko** | `tun_module=off` | The app never loads a module. Without TUN of its own, the Kindle uses the proxy mode |
+| **Own tun.ko** | `tun_module=custom` | Only your own file, see below |
 
 All three use the Kindle's own TUN first, if it has one. A change takes effect at the next connect; if Tailscale runs, the app connects again at once. A module of the package that is loaded already is removed when the setting no longer allows it (or at the latest with the next restart).
 
@@ -427,7 +427,7 @@ The settings are in the file `kindle-tailscale/settings.txt` in the USB storage.
 | `proxy` | Address of the local proxy. SOCKS5 and HTTP share the port. | `127.0.0.1:1055` | `127.0.0.1:<port>` |
 | `ssh` | Tailscale SSH: devices in the tailnet can open a root shell on the Kindle if your tailnet rules permit it. Switch in the app. | `off` | `on`, `off` |
 | `taildrop_dir` | Folder for Taildrop files. Only files in `/mnt/us/documents` or a folder in it show in the Kindle library. Dialog in the app, see "Taildrop folder" below. | `/mnt/us/taildrop`; installs before 0.8.0 keep `/mnt/us/documents` | Path below `/mnt/us`, only letters, digits, `. _ - /`, no `..` |
-| `taildrop_note` | The note about the Taildrop folder of installs before 0.8.0. `done` after you closed it or chose a folder. | `show` | `show`, `done` |
+| `taildrop_note` | The note about the Taildrop folder of installs before 0.8.0. `done` after you closed it or chose a folder. `again` after **Show hints again**: the note shows for every folder. | `show` | `show`, `done`, `again` |
 | `tun_module` | Which tun module the package may load for TUN mode, if the Kindle has no TUN of its own. `auto`: the module of the package or one from **Look for a module**. `custom`: only your own file, chosen in the settings. `off`: none. Dialog in the app, see "Settings: Advanced" above. | `auto` | `auto`, `custom`, `off` |
 | `old_kernel` | Only on Linux 3.0 and 3.1 (Paperwhite 2 and 3, Kindle 7th gen., Voyage, Oasis 1): experimental. `ask`: Tailscale does not start; the app shows a note with **Use anyway …**. `allow`: you allowed it (in the app, or with `launch.sh allow-old-kernel`). | `ask` | `ask`, `allow` |
 | `kmod_url` | Folder of the module list `kmod-index.json` for **Look for a module**. Empty: the GitHub release of the installed version. | empty | empty, `https://…`, or `file:///…` (for example a list on USB storage) |

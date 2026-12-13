@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2016,SC2034 # check strings are evaluated later, by check
 # tests/run.sh - tests for kindle-tailscale.
 #
 # Runs with any POSIX sh: "sh tests/run.sh". It also runs on a Kindle with
@@ -102,7 +103,8 @@ case "$1" in -cleanup) exit 0 ;; --version) echo test; exit 0 ;; esac
 echo "$*" >"$STUB/daemon_args"
 touch "$STUB/daemon"
 trap 'rm -f "$STUB/daemon"; exit 0' TERM INT
-while :; do sleep 1; done
+# Ends by itself when the test folder is gone.
+while [ -d "$STUB" ]; do sleep 1; done
 EOF
     chmod 755 "$1/tailscale" "$1/tailscaled"
 }
@@ -120,6 +122,39 @@ sha() { sha256sum "$1" 2>/dev/null | awk '{print $1}' || busybox sha256sum "$1" 
 
 # shellcheck source=/dev/null
 lib() { ( . "$PKG_DIR/lib.sh"; "$@" ); }
+
+# leftover_pids prints the processes whose command line contains TMP_BASE
+# (stub tailscaled, DNS keeper, launch.sh jobs). /proc works with every ps,
+# also busybox on a Kindle.
+leftover_pids() {
+    for _d in /proc/[0-9]*; do
+        _lp=${_d#/proc/}
+        [ "$_lp" = "$$" ] && continue
+        case "$(tr '\000' ' ' <"$_d/cmdline" 2>/dev/null)" in *"$TMP_BASE"*) echo "$_lp" ;; esac
+    done
+}
+
+# kill_leftovers ends them and the background jobs of this shell.
+kill_leftovers() {
+    # shellcheck disable=SC2046
+    kill $(jobs -p) 2>/dev/null
+    for _try in 1 2 3 4 5; do
+        _left=$(leftover_pids)
+        [ -n "$_left" ] || return 0
+        # shellcheck disable=SC2086
+        if [ "$_try" -lt 5 ]; then kill $_left 2>/dev/null; sleep 1; else kill -9 $_left 2>/dev/null; fi
+    done
+}
+
+# The suite cleans up on every exit, also after Ctrl-C or a failed check.
+finish() {
+    kill_leftovers
+    chmod -R u+w "$TMP_BASE" 2>/dev/null
+    rm -rf "$TMP_BASE"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 ORIG_PATH=$PATH
 PIN=$(sed -n 's/^version=//p' "$REPO/package/tailscale.version")
@@ -214,6 +249,11 @@ STUB_KERNEL=2.6.31; export STUB_KERNEL
 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
 check "Linux 2.6 stays refused, also with old_kernel=allow" 'grep -q "needs at least 3.2" "$R/out" && [ ! -e "$STUB/daemon" ]'
 check "allow-old-kernel on a supported kernel changes nothing" 'STUB_KERNEL=4.1.15-lab126 sh "$PKG_DIR/launch.sh" allow-old-kernel | grep -q "needs no permission"'
+# 0.9.0 said "has Linux 3.2 or newer and needs no permission" on Linux 2.6.
+lib set_setting old_kernel ask
+sh "$PKG_DIR/launch.sh" allow-old-kernel >"$R/out" 2>&1
+RC=$?
+check "allow-old-kernel on Linux 2.6 refuses with the right reason (exit 1)" '[ "$RC" = 1 ] && grep -q "This Kindle has Linux 2.6. Tailscale needs Linux 3.2 or newer" "$R/out" && ! grep -q "needs no permission" "$R/out" && grep -qx "old_kernel=ask" "$R/mnt/us/kindle-tailscale/settings.txt"'
 STUB_KERNEL=4.1.15-lab126; export STUB_KERNEL
 
 setup install_adopt
@@ -262,10 +302,31 @@ sh "$PKG_DIR/launch.sh" status >"$R/out" 2>&1
 check "status shows the address" 'grep -q "100.64.0.1" "$R/out"'
 check "status shows autostart off" 'grep -q "Autostart: off" "$R/out"'
 
+# tsd_count prints how many stub tailscaled of this test run.
+tsd_count() {
+    for _d in /proc/[0-9]*; do
+        tr '\000' ' ' <"$_d/cmdline" 2>/dev/null | grep -q "^/bin/sh $R/.*/tailscaled --statedir" && echo x
+    done | wc -l | tr -d ' '
+}
+# Finger test of 0.9.0: the quick action Start on a running Tailscale said
+# "Starting Tailscale" and started tailscaled again. Start leaves it now.
+P1=$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "start while connected: already running, with the mode, the same single tailscaled" 'grep -qx "Tailscale is already running. Mode: userspace" "$R/out" && ! grep -q "Starting" "$R/out" && [ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$P1" ] && kill -0 "$P1" && [ "$(tsd_count)" = 1 ]'
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" restart >"$R/out" 2>&1
+check "restart starts tailscaled again, still one" 'grep -q "Starting Tailscale" "$R/out" && P2=$(cat "$R/tmp/kindle-tailscale/tailscaled.pid") && [ "$P2" != "$P1" ] && ! kill -0 "$P1" 2>/dev/null && [ "$(tsd_count)" = 1 ]'
+echo NeedsLogin >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "start with a tailscaled that is not connected starts it again (one tailscaled)" 'grep -q "Starting Tailscale" "$R/out" && ! grep -q "already running" "$R/out" && [ "$(tsd_count)" = 1 ]'
+
 sh "$PKG_DIR/launch.sh" stop >"$R/out" 2>&1
 sleep 1
-check "stop ends tailscaled" '[ ! -e "$STUB/daemon" ]'
+check "stop ends tailscaled" '[ ! -e "$STUB/daemon" ] && [ "$(tsd_count)" = 0 ] && grep -q "Tailscale stopped" "$R/out"'
 check "stop does not run tailscale down" '! grep -q " down" "$STUB/calls" 2>/dev/null'
+sh "$PKG_DIR/launch.sh" stop >"$R/out" 2>&1
+check "stop when it is off says so" 'grep -qx "Tailscale is already off." "$R/out" && ! grep -q "Stopping" "$R/out"'
+sh "$PKG_DIR/launch.sh" hints-reset >"$R/out" 2>&1
+check "launch.sh hints-reset shows the notes again" 'grep -qx "taildrop_note=again" "$R/mnt/us/kindle-tailscale/settings.txt" && grep -qx "expiry_note=show" "$R/mnt/us/kindle-tailscale/settings.txt" && grep -q "shows its notes again" "$R/out"'
 
 setup start_login_url
 make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
@@ -769,8 +830,10 @@ fi
 
 printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"
 echo Running >"$STUB/state"
+# shellcheck source=/dev/null
 ( . "$PKG_DIR/lib.sh"; eval "$(sed -n "/^dns_apply()/,/^}/p;/^dns_restore()/,/^}/p" "$PKG_DIR/launch.sh")"; RESOLV=$R/var/run/resolv.conf; RESOLV_SAVED=$R/tmp/kindle-tailscale/resolv.wifi; mkdir -p "$R/tmp/kindle-tailscale"; dns_apply )
 check "DNS puts the tailnet resolver first and keeps the Wi-Fi server" '[ "$(sed -n 1p "$R/var/run/resolv.conf")" = "nameserver 100.100.100.100" ] && grep -q "^nameserver 192.0.2.1" "$R/var/run/resolv.conf"'
+# shellcheck source=/dev/null
 ( . "$PKG_DIR/lib.sh"; eval "$(sed -n "/^dns_apply()/,/^}/p;/^dns_restore()/,/^}/p" "$PKG_DIR/launch.sh")"; RESOLV=$R/var/run/resolv.conf; RESOLV_SAVED=$R/tmp/kindle-tailscale/resolv.wifi; dns_restore )
 check "DNS restore puts the Wi-Fi file back" '[ "$(cat "$R/var/run/resolv.conf")" = "nameserver 192.0.2.1" ]'
 echo tun >"$R/tmp/kindle-tailscale/mode"
@@ -1137,6 +1200,22 @@ check "kouse refuses a file that is no kernel module" 'req "/api/kouse?p=$(hx /m
 check "kouse refuses a path outside /mnt/us and other names" '[ "$(code "/api/kouse?p=$(hx /etc/tun.ko)&t=$AK_TOKEN")" = 400 ] && [ "$(code "/api/kouse?p=$(hx /mnt/us/mods/readme.txt)&t=$AK_TOKEN")" = 400 ] && [ "$(code "/api/kouse?p=$(hx /mnt/us/../etc/x.ko)&t=$AK_TOKEN")" = 400 ]'
 check "kouse stores a module that fits and the status names it" 'req "/api/kouse?p=$(hx /mnt/us/mods/tun.ko)&t=$AK_TOKEN" | tail -n 1 | grep "\"tun_module\":\"custom\"" | grep "\"custom_ko\":\"tun.ko\"" | grep -q "\"custom_same_kernel\":true" && cmp -s "$R/var/local/kindle-tailscale/kmod/custom/tun.ko" "$R/mnt/us/mods/tun.ko"'
 check "mkdir and rename of the folder picker are routed (kit 2)" '[ "$(code "/api/mkdir?p=$(hx /mnt/us/mods)&n=$(hx Neu)&t=$AK_TOKEN")" = 200 ] && [ -d "$R/mnt/us/mods/Neu" ] && [ "$(code "/api/rename?p=$(hx /mnt/us/mods/Neu)&n=$(hx Alt)&t=$AK_TOKEN")" = 200 ] && [ -d "$R/mnt/us/mods/Alt" ]'
+# The URLs that the kit's page builds for New folder and Rename (vendored
+# tests/kit-web.js) through this app's server: kit 2.1 fixed the clash of
+# the cache buster with the name parameter n ("This name is not allowed").
+if command -v node >/dev/null 2>&1; then
+    KIT_URL_LOG=$R/urls.txt node "$HERE/kit-web.js" "$REPO/package/appkit/web/appkit.js" >/dev/null 2>&1
+    mkdir -p "$R/mnt/us/music"
+    preq() {
+        _u=$(sed -n "/^$1 /{s|^$1 http://127\.0\.0\.1:45000||;s|t=abc|t=$AK_TOKEN|;p;}" "$R/urls.txt")
+        [ -n "$_u" ] || return 1
+        req "$_u" | tail -n 1
+    }
+    check "New folder and Rename of the page work through the app server (test, Testordner, Neue Bücher 2)" '[ "$(preq mkdir-test)" = "{\"ok\":true,\"path\":\"/mnt/us/music/test\"}" ] && [ "$(preq mkdir-Testordner)" = "{\"ok\":true,\"path\":\"/mnt/us/music/Testordner\"}" ] && [ "$(preq rename-Testordner)" = "{\"ok\":true,\"path\":\"/mnt/us/music/Neue Bücher 2\"}" ] && [ -d "$R/mnt/us/music/test" ] && [ -d "$R/mnt/us/music/Neue Bücher 2" ] && [ ! -e "$R/mnt/us/music/Testordner" ]'
+fi
+check "hints-reset shows the notes again" 'lib set_setting taildrop_note done && req "/api/hints-reset?t=$AK_TOKEN" | tail -n 1 | grep -q "\"taildrop_note\":\"again\"" && grep -qx "taildrop_note=again" "$R/mnt/us/kindle-tailscale/settings.txt"'
+check "set taildrop_note accepts show, done, again only" '[ "$(code "/api/set?k=taildrop_note&v=again&t=$AK_TOKEN")" = 200 ] && [ "$(code "/api/set?k=taildrop_note&v=x&t=$AK_TOKEN")" = 400 ]'
+lib set_setting taildrop_note show
 rm -rf "$R/var/local/kindle-tailscale/kmod/custom" "$R/proc/version"
 lib set_setting tun_module auto
 check "report runs as a job" '[ "$(code "/api/report?t=$AK_TOKEN")" = 202 ] && [ "$(cat "$R/tmp/kindle-tailscale/job.name")" = report ]'
@@ -1296,7 +1375,12 @@ check "app.js uses no disabled attribute" '! grep -qE "\\.disabled|disabled=|\"d
 
 # ---------------------------------------------------------------- end
 
-rm -rf "$TMP_BASE"
+# Stub daemons and jobs ran in the background (62 stub tailscaled were
+# found after earlier runs). None may outlive the suite.
+kill_leftovers
+check "no process of the suite is left over" '[ -z "$(leftover_pids)" ]'
+finish
+trap - EXIT
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -103,7 +103,7 @@ app_route() {
     case "$1" in
         status)
             reply "200 OK" "$(status_json)" ;;
-        start|stop|taildrop|update|autostart-on|autostart-off|koreader-proxy-on|koreader-proxy-off|logout|report|kmod-fetch)
+        start|restart|stop|taildrop|update|autostart-on|autostart-off|koreader-proxy-on|koreader-proxy-off|logout|report|kmod-fetch)
             start_job "$1" ;;
         cancel)
             # Only waiting for Taildrop files can be cancelled. Other jobs
@@ -151,6 +151,10 @@ app_route() {
             reply_kofiles ;;
         kouse)
             reply_kouse ;;
+        hints-reset)
+            # "Show hints again" in the settings
+            hints_reset || fail "500 Internal Server Error" "failed"
+            reply "200 OK" "$(status_json)" ;;
         done)
             set_setting onboarding "done" || fail "400 Bad Request" "value"
             reply "200 OK" "$(status_json)" ;;

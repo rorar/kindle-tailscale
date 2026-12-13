@@ -35,7 +35,9 @@ ssh=off
 taildrop_dir=/mnt/us/taildrop
 
 # Note in the app about the Taildrop folder of installs before 0.8.0: show,
-# or done after you answered it. Default: show
+# or done after you answered it. again: show it for every folder ("Show
+# hints again" in the app's settings, or "launch.sh hints-reset").
+# Default: show
 taildrop_note=show
 
 # Where the app looks for a TUN module when the package has none for this

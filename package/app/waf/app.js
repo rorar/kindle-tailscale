@@ -88,7 +88,7 @@
         AK.setHtml("details", html);
 
         var needsLogin = s.login_url && s.state !== "Running";
-        var makingQr = !s.login_url && s.job_running && s.job === "start" && s.state === "NeedsLogin";
+        var makingQr = !s.login_url && s.job_running && (s.job === "start" || s.job === "restart") && s.state === "NeedsLogin";
         show("login-card", !!(needsLogin || makingQr));
         if (needsLogin) {
             renderQr(s.login_url);
@@ -112,7 +112,7 @@
         // that the status card does not show already.
         var jobText = "";
         if (s.job_running) { jobText = t("job." + s.job) + (s.job_output ? "\n" + s.job_output : ""); }
-        else if (s.job_output && !((s.job === "start" && s.state === "Running") || s.job === "stop")) {
+        else if (s.job_output && !(((s.job === "start" || s.job === "restart") && s.state === "Running") || s.job === "stop")) {
             jobText = s.job_output;
         }
         if (jobText === "" && noteUntil > new Date().getTime()) { jobText = note; }
@@ -131,9 +131,12 @@
 
         // Installs before 0.8.0 receive into documents/. Once, the app offers
         // to choose another folder (the folder dialog of "Change", with the
-        // folder of new installs filled in).
-        var tdNote = s.taildrop_dir === TAILDROP_OLD_DIR && s.taildrop_note === "show" && s.onboarding === "done";
-        setText("tdnote-text", tdNote ? t("tdNote", TAILDROP_NEW_DIR) : "");
+        // folder of new installs filled in). After "Show hints again"
+        // (taildrop_note=again) the note shows for every folder.
+        var tdOld = s.taildrop_dir === TAILDROP_OLD_DIR;
+        var tdNote = s.onboarding === "done" && ((tdOld && s.taildrop_note === "show") || s.taildrop_note === "again");
+        setText("tdnote-text", !tdNote ? "" : tdOld ? t("tdNote", TAILDROP_NEW_DIR) :
+                t(inLibrary(s.taildrop_dir) ? "tdNoteDir" : "tdNoteDirNoLib", s.taildrop_dir));
         AK.setHtml("b-tdnote-use", esc(t("tdNoteUse")) + pencil());
         show("tdnote", tdNote);
 
@@ -232,7 +235,7 @@
         AK.segmented("c-ssh", s.ssh ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
             AK.api("set?k=ssh&v=" + v, function (data) {
                 took(data);
-                if (data && data.ok && status && status.running) { run("start"); }
+                if (data && data.ok && status && status.running) { run("restart"); }
             });
         });
 
@@ -283,7 +286,7 @@
             AK.api("set?k=mode&v=" + v, function (d) {
                 closeOverlay();
                 took(d);
-                if (d && d.ok && wasRunning) { run("start"); }
+                if (d && d.ok && wasRunning) { run("restart"); }
             });
         });
     }
@@ -297,7 +300,7 @@
     // it is taken: a kernel module whose vermagic and symbol CRCs fit this
     // kernel.
 
-    var TUN_MODULES = ["auto", "custom", "off"];
+    var TUN_MODULES = ["auto", "off", "custom"];
     var koFolder = "", koSeq = 0;
 
     function tunModule() {
@@ -325,10 +328,14 @@
         }
         html += AK.button("pick", esc(t("customPick")) + pencil(), "", "set-ko-pick");
         html += '<div class="dinfo">' + esc(t("settingsNext")) + "</div>";
+        html += '<div class="dsub">' + esc(t("hints")) + "</div>" +
+            '<div class="dinfo">' + esc(t("hintsHelp")) + "</div>" +
+            AK.button("hints", esc(t("hintsAgain")), "", "set-hints");
         html += AK.button("close", esc(t("close")), "cancel", "set-close");
         AK.dialog(html, function (a) {
             if (!a || a === "close") { closeOverlay(); return; }
             if (a === "pick") { pickKoFolder(); return; }
+            if (a === "hints") { hintsAgain(); return; }
             if (a.indexOf("tm:") === 0) {
                 m = a.substring(3);
                 if (m === "custom" && !status.custom_ko) { pickKoFolder(); return; }
@@ -338,13 +345,25 @@
         });
     }
 
+    // hintsAgain() shows the closed notes again (hints-reset) and closes
+    // the settings, so the notes are in sight.
+    function hintsAgain() {
+        AK.api("hints-reset", function (d) {
+            if (!d || !d.ok) { return; }
+            closeOverlay();
+            note = t("hintsDone");
+            noteUntil = new Date().getTime() + 10000;
+            took(d);
+        });
+    }
+
     // setTunModule(m) stores the setting; like the network mode it takes
     // effect when Tailscale connects again, so a running Tailscale does.
     function setTunModule(m) {
         var wasRunning = status && status.running && !status.job_running && status.mode_setting !== "userspace";
         AK.api("set?k=tun_module&v=" + m, function (d) {
             took(d);
-            if (d && d.ok && wasRunning) { run("start"); }
+            if (d && d.ok && wasRunning) { run("restart"); }
             openSettings();
         });
     }
@@ -410,7 +429,7 @@
                 took(d);
                 note = t("customStoredNote", f.name);
                 noteUntil = new Date().getTime() + 120000;
-                if (wasRunning) { run("start"); }
+                if (wasRunning) { run("restart"); }
                 openSettings();
             });
         });
@@ -550,7 +569,7 @@
                     if (!d || !d.ok) { setText("hosterr", t("hostnameBad")); return; }
                     closeOverlay();
                     took(d);
-                    if (wasRunning) { run("start"); }
+                    if (wasRunning) { run("restart"); }
                 });
             });
     }
@@ -887,7 +906,9 @@
     // same dialog as "Change" at "Target folder", with the folder of new
     // installs filled in. Saving a folder answers the note.
     AK.bindPress("b-tdnote-close", function () { AK.api("set?k=taildrop_note&v=done", took); });
-    AK.bindPress("b-tdnote-use", function () { openTaildropDirDialog(TAILDROP_NEW_DIR); });
+    AK.bindPress("b-tdnote-use", function () {
+        openTaildropDirDialog(status && status.taildrop_dir !== TAILDROP_OLD_DIR ? undefined : TAILDROP_NEW_DIR);
+    });
     AK.bindPress("b-tun-fetch", function () { run("kmod-fetch"); });
     AK.bindPress("b-tun-report", function () { run("report"); });
     AK.bindPress("b-tun-settings", openSettings);

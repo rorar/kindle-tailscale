@@ -98,8 +98,10 @@ app_valid_setting() {
         taildrop_dir)
             valid_taildrop_dir "$2" || return 1 ;;
         taildrop_note)
-            # the one-time note about the Taildrop folder of old installs
-            case "$2" in show|done) ;; *) return 1 ;; esac ;;
+            # the note about the Taildrop folder: show (installs before
+            # 0.8.0, folder documents/), done (answered), again (asked for
+            # with "Show hints again": shows for every folder)
+            case "$2" in show|done|again) ;; *) return 1 ;; esac ;;
         kmod_url)
             # where the module index is; empty: the release of this version
             valid_kmod_url "$2" || return 1 ;;
@@ -133,6 +135,15 @@ valid_taildrop_dir() {
     esac
     case "$1" in *[!A-Za-z0-9._/-]*|*..*|*//*) return 1 ;; esac
     [ "${#1}" -le 200 ]
+}
+
+# hints_reset shows the notes of the app again that the user closed: the
+# note about the Taildrop folder (for every folder, taildrop_note=again)
+# and the key expiry note. "Show hints again" in the app's settings and
+# "launch.sh hints-reset".
+hints_reset() {
+    set_setting taildrop_note again && set_setting expiry_note show || return 1
+    log "hints shown again"
 }
 
 # valid_kmod_url URL returns 0 for an empty value, or an https:// or

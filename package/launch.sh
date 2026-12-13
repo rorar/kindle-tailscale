@@ -241,9 +241,19 @@ show_login_url() {
 
 # ---------------------------------------------------------------- actions
 
+# do_start [restart] connects. A Tailscale that is connected already stays
+# as it is ("already running", for the quick action Start and the app's
+# Connect); with "restart" (launch.sh restart: the app after a changed
+# setting, a new tun module) tailscaled starts again. start_daemon ends
+# every tailscaled first, so only one runs.
 do_start() {
     require_runtime || return 1
     check_settings
+    if [ "${1:-}" != restart ] && daemon_pid >/dev/null && [ "$(backend_state)" = Running ]; then
+        log "start: already running"
+        msg tailscale_already_running "$(current_mode)"
+        return 0
+    fi
     msg starting_tailscale
     start_daemon || return 1
     wait_backend 15 || {
@@ -288,6 +298,15 @@ do_start() {
 }
 
 do_stop() {
+    if ! daemon_pid >/dev/null; then
+        # Nothing runs; the cleanup below changes nothing then, but it
+        # removes what a crashed tailscaled may have left.
+        kill_daemon
+        firewall_close
+        rm -f "$RUN_DIR/mode" "$LOGIN_URL_FILE"
+        msg tailscale_already_off
+        return 0
+    fi
     msg stopping_tailscale
     # No "tailscale down": it would store "off" and stop the next start
     # from connecting on its own.
@@ -506,10 +525,11 @@ do_auto_update() {
 # the user confirmed the warning in the app, or ran
 # "launch.sh allow-old-kernel".
 do_allow_old_kernel() {
-    if [ "$(kernel_level)" != old ]; then
-        msg old_kernel_not_needed
-        return 0
-    fi
+    case "$(kernel_level)" in
+        old) ;;
+        ok) msg old_kernel_not_needed; return 0 ;;
+        *) msg old_kernel_too_old "$(kernel_short)"; return 1 ;;
+    esac
     set_setting old_kernel allow || return 1
     log "old kernel allowed by the user"
     msg old_kernel_allowed
@@ -793,7 +813,7 @@ EOF
     log "kmod: stored $_name ($_how)"
     msg kmod_stored "$_name"
     if daemon_pid >/dev/null && [ "$(get mode)" != userspace ]; then
-        do_start
+        do_start restart
     else
         msg kmod_next_connect
     fi
@@ -810,6 +830,8 @@ case "${1:-}" in
     koreader-proxy-on) do_koreader_proxy on ;;
     koreader-proxy-off) do_koreader_proxy off ;;
     start) do_start ;;
+    restart) do_start restart ;;
+    hints-reset) hints_reset && msg hints_shown_again ;;
     stop) do_stop ;;
     status) do_status ;;
     taildrop) do_taildrop ;;
@@ -823,6 +845,6 @@ case "${1:-}" in
     dns-keeper) do_dns_keeper ;;
     allow-old-kernel) do_allow_old_kernel ;;
     *)
-        echo "usage: launch.sh app|start|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST"
+        echo "usage: launch.sh app|start|restart|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST|hints-reset"
         exit 2 ;;
 esac

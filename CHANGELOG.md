@@ -4,6 +4,26 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - Unreleased
+
+Fixes after the finger test of 0.9.0 on a Paperwhite 4.
+
+### Fixed
+
+- **New folder and Rename in the folder picker said "This name is not allowed"** for every name (for example `test` in `/mnt/us`). The page sent its cache buster as `n`, the same name as the folder name, and the server took the last one. Fixed in the app kit 2.1 (kindle-devkit 0.6.1): the cache buster is `_`, and the server refuses a parameter given twice. A test sends the URLs that the page builds for `test`, `Testordner` and a rename to `Neue Bücher 2` through this app's server.
+- **Tailscale Start on a running Tailscale** said "Starting Tailscale …" and started tailscaled again. Now it changes nothing and says "Tailscale is already running. Mode: tun" (or `userspace`); still only one tailscaled runs. The app's **Connect** does the same. After a changed setting (device name, SSH, mode, tun module) the app uses the new action `restart`, which starts tailscaled again as before. **Tailscale Stop** on a stopped Tailscale says "Tailscale is already off."
+- `launch.sh allow-old-kernel` on Linux 2.6 said "This Kindle has Linux 3.2 or newer and needs no permission". It now says that Tailscale does not run on this Kindle and that allowing it changes nothing (exit code 1); 2.6 stays refused.
+- `tests/run.sh` left stub `tailscaled` processes running (62 were found after earlier runs). The stubs end when their test folder is gone, the suite cleans up on every exit (trap), and a last check makes sure that no process of the suite is left over.
+
+### Changed
+
+- **Settings > Advanced**: the tun.ko choices are in the order Automatic, Do not use tun.ko, Own tun.ko, then **Choose a tun.ko file …**.
+
+### Added
+
+- **Show hints again** in the settings (section **Notes**) and `launch.sh hints-reset`: closed notes show again, also the note about the Taildrop folder, now for every folder (`taildrop_note=again`: the folder and whether the library shows its files), and the key expiry note (`expiry_note=show`).
+- `launch.sh restart` and the app action `restart`.
+
 ## [0.9.0] - Unreleased
 
 ### Fixed

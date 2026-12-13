@@ -384,11 +384,18 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
           /Settings/.test(p.ids["ak-overlay"].innerHTML) && /Advanced/.test(p.ids["ak-overlay"].innerHTML));
     check("the settings say in plain words why TUN works", /built for another firmware/.test(p.ids["set-tun-now"].innerHTML));
     check("Automatic is chosen", /sel/.test(p.ids["set-tm-auto"].className) && !/sel/.test(p.ids["set-tm-off"].className));
+    // Finger test of 0.9.0: the order is Automatic, Do not use tun.ko, Own
+    // tun.ko, then the button to choose the file.
+    var ov = p.ids["ak-overlay"].innerHTML;
+    check("the tun.ko options are in the order Automatic, Do not use, Own, Choose file", ov.indexOf('id="set-tm-auto"') > 0 &&
+          ov.indexOf('id="set-tm-auto"') < ov.indexOf('id="set-tm-off"') && ov.indexOf('id="set-tm-off"') < ov.indexOf('id="set-tm-custom"') &&
+          ov.indexOf('id="set-tm-custom"') < ov.indexOf('id="set-ko-pick"'));
     p.tap("set-tm-off");
     var r = p.pending("set");
     check("Do not use tun.ko sends tun_module=off", !!r && r.url.indexOf("set?k=tun_module&v=off&") > 0);
     r.answer(200, status({ tun_module: "off", tun_reason: "compatible" }));
-    check("a running Tailscale connects again for the new setting", !!p.pending("start"));
+    // restart, not start: start leaves a running Tailscale as it is (0.9.1).
+    check("a running Tailscale connects again for the new setting", !!p.pending("restart") && !p.pending("start"));
     check("the settings stay open with Off chosen", p.AK.dialogOpen() && /sel/.test(p.ids["set-tm-off"].className));
     p.tap("set-tm-custom");
     r = p.pending("dirs");
@@ -426,6 +433,33 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
           /sel/.test(p.ids["set-tm-custom"].className));
     p.tap("set-close");
     check("Close closes the settings", !p.AK.dialogOpen());
+}());
+
+// ------------------------------------------------------------ show hints again
+
+(function () {
+    // Finger test of 0.9.0: the Taildrop note was never seen (the folder
+    // was not documents/). "Show hints again" brings it back for any folder.
+    var p = page();
+    p.answerAll("status", status({ taildrop_dir: "/mnt/us/taildrop", taildrop_note: "done", expiry_note: "2027-06-01" }));
+    check("without hints again: no Taildrop note", p.hidden("tdnote"));
+    p.tap("b-settings");
+    check("the settings offer Show hints again", !!p.ids["set-hints"] && /Show hints again/.test(p.ids["set-hints"].innerHTML));
+    p.tap("set-hints");
+    var r = p.pending("hints-reset");
+    check("Show hints again asks hints-reset", !!r);
+    r.answer(200, status({ taildrop_dir: "/mnt/us/taildrop", taildrop_note: "again", expiry_note: "show" }));
+    check("after that the settings close and the Taildrop note shows the folder", !p.AK.dialogOpen() && !p.hidden("tdnote") &&
+          /Taildrop puts received files into \/mnt\/us\/taildrop\. The Kindle library does not show them/.test(p.ids["tdnote-text"].textContent));
+    check("a short note says the hints show again", /The notes show again/.test(p.ids.job.textContent));
+    p.tap("b-tdnote-use");
+    check("Choose a folder in that note starts at the folder in use", p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/taildrop");
+    p.tap("tddir-cancel");
+    p.answerAll("status", status({ taildrop_dir: "/mnt/us/documents/td", taildrop_note: "again" }));
+    check("a folder in documents: the note says the library shows the files", !p.hidden("tdnote") &&
+          /\/mnt\/us\/documents\/td\. The Kindle library shows them\./.test(p.ids["tdnote-text"].textContent));
+    p.tap("b-tdnote-close");
+    check("closing it stores done", !!p.pending("set") && p.pending("set").url.indexOf("set?k=taildrop_note&v=done&") > 0);
 }());
 
 (function () {
@@ -482,7 +516,7 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     var r = p.pending("set");
     check("a good device name is sent", !!r && r.url.indexOf("set?k=hostname&v=reader-2&") > 0);
     r.answer(200, status({ hostname: "reader-2" }));
-    check("after saving, Tailscale connects again", !!p.pending("start"));
+    check("after saving, Tailscale connects again", !!p.pending("restart") && !p.pending("start"));
 }());
 
 // ------------------------------------------------------------ assistant
