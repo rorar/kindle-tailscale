@@ -188,7 +188,15 @@ function page(lang) {
         return n;
     }
     function hidden(id) { return /(^| )hidden( |$)/.test(ids[id].className); }
-    return { AK: ctx.AK, body: body, ids: ids, requests: requests, advance: advance, tap: tap,
+    // swipe(id, from, to) moves a finger on an element from y FROM to y TO.
+    function swipe(id, from, to) {
+        var el = ids[id];
+        dispatch(el, { type: "mousedown", screenX: 100, screenY: from, which: 1, preventDefault: function () {} });
+        dispatch(el, { type: "mousemove", screenX: 100, screenY: to, which: 1, preventDefault: function () {} });
+        dispatch(el, { type: "mouseup", screenX: 100, screenY: to, which: 0, preventDefault: function () {} });
+        advance(300);
+    }
+    return { AK: ctx.AK, body: body, ids: ids, requests: requests, advance: advance, tap: tap, swipe: swipe,
              pending: pending, answerAll: answerAll, hidden: hidden };
 }
 
@@ -230,11 +238,16 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     // Finger test of 0.8.0: the note's button changed the folder without a
     // dialog, so it looked as if it did nothing. It must open the folder
     // dialog of "Change" at "Target folder".
-    check("the note's button is called Choose a folder", /Choose a folder/.test(p.ids["b-tdnote-use"].innerHTML) &&
-          /icons\/edit\.svg/.test(p.ids["b-tdnote-use"].innerHTML));
+    // Finger test of 0.9.1: the button gets a folder and is the next step.
+    check("the note's button is called Choose a folder, with the folder icon", /Choose a folder/.test(p.ids["b-tdnote-use"].innerHTML) &&
+          /icons\/folder\.svg/.test(p.ids["b-tdnote-use"].innerHTML) && !/icons\/edit\.svg/.test(p.ids["b-tdnote-use"].innerHTML));
+    check("the note's button is marked as the next step (black)", /(^| )next( |$)/.test(p.ids["b-tdnote-use"].className));
     p.tap("b-tdnote-use");
     check("Choose a folder in the note opens the folder dialog of Change, with /mnt/us/taildrop",
           p.AK.dialogOpen() && !!p.ids.tddirin && p.ids.tddirin.value === "/mnt/us/taildrop" && !!p.ids["tddir-pick"] && !p.pending("set"));
+    check("in the dialog Choose a folder is the next step, with the folder icon, Save is not",
+          /(^| )next( |$)/.test(p.ids["tddir-pick"].className) && !/(^| )ok( |$)/.test(p.ids["tddir-save"].className) &&
+          /id="tddir-pick"><img class="ficon" src="icons\/folder\.svg"/.test(p.ids["ak-overlay"].innerHTML));
     p.tap("tddir-pick");
     var r = p.pending("dirs");
     check("its Choose a folder button opens the folder picker", !!r && r.url.indexOf("dirs?p=" + hexOf("/mnt/us/taildrop")) > 0);
@@ -243,6 +256,8 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     p.pending("dirs").answer(200, { ok: true, path: "/mnt/us/taildrop", parent: "/mnt/us", fixed: false, dirs: [], more: false });
     p.tap("ak-folder-ok");
     check("the chosen folder comes back into the dialog at once", p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/taildrop");
+    check("after choosing, Save is the next step", /(^| )ok( |$)/.test(p.ids["tddir-save"].className) &&
+          !/(^| )next( |$)/.test(p.ids["tddir-pick"].className));
     p.tap("tddir-save");
     r = p.pending("set");
     check("Save sets /mnt/us/taildrop as hex", !!r && r.url.indexOf("set?k=taildrop_dir&v=" + hexOf("/mnt/us/taildrop") + "&") > 0);
@@ -281,6 +296,38 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     p.tap("b-tdnote-close");
     var r = p.pending("set");
     check("closing the Taildrop note keeps documents", !!r && r.url.indexOf("set?k=taildrop_note&v=done&") > 0);
+    // Finger test of 0.9.1: the note took about 5 s to close (it waited
+    // for the answer with the status).
+    check("× hides the Taildrop note at once, before the answer", p.hidden("tdnote"));
+    p.advance(11000);
+    p.answerAll("status", status());
+    check("a status from before the answer does not bring it back", p.hidden("tdnote"));
+    r.answer(200, status({ taildrop_note: "done" }));
+    check("after the answer it stays closed", p.hidden("tdnote"));
+}());
+
+(function () {
+    var p = page();
+    p.answerAll("status", status());
+    p.tap("b-tdnote-close");
+    p.pending("set").answer(500, null);
+    check("if storing fails, the Taildrop note comes back", !p.hidden("tdnote"));
+}());
+
+(function () {
+    var p = page();
+    p.answerAll("status", status({ key_expiry: "2027-06-01T10:00:00Z" }));
+    check("the expiry note shows", !p.hidden("expiry"));
+    p.tap("b-expiry-close");
+    var r = p.pending("set");
+    check("× hides the expiry note at once and stores the date", p.hidden("expiry") && !!r && r.url.indexOf("set?k=expiry_note&v=2027-06-01&") > 0);
+    r.answer(0, null);
+    check("if storing fails, the expiry note comes back", !p.hidden("expiry"));
+    p.tap("b-expiry-close");
+    p.pending("set").answer(200, status({ key_expiry: "2027-06-01T10:00:00Z", expiry_note: "2027-06-01" }));
+    p.advance(11000);
+    p.answerAll("status", status({ key_expiry: "2027-12-01T10:00:00Z" }));
+    check("a new expiry date shows the note again", !p.hidden("expiry"));
 }());
 
 // ------------------------------------------------------------ TUN note
@@ -446,6 +493,28 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
           /sel/.test(p.ids["set-tm-custom"].className));
     p.tap("set-close");
     check("Close closes the settings", !p.AK.dialogOpen());
+}());
+
+// ------------------------------------------------------------ settings scroll
+
+(function () {
+    // Finger test of 0.9.1: the settings were longer than the screen and
+    // could not be scrolled. Every dialog is a scroll box of the kit now.
+    var p = page(), ov, n;
+    p.answerAll("status", status());
+    p.tap("b-settings");
+    ov = p.ids["ak-overlay"];
+    check("the settings dialog is a scroll box", p.AK.dialogOpen() && /(^| )ak-scroll( |$)/.test(ov.className));
+    n = p.requests.length;
+    p.swipe("set-hints", 1300, 500);
+    check("a swipe over the settings scrolls them and presses nothing", ov.scrollTop === 800 && p.requests.length === n);
+    p.tap("set-tm-off");
+    p.pending("set").answer(200, status({ tun_module: "off" }));
+    check("choosing a module redraws the settings where they were", p.AK.dialogOpen() && ov.scrollTop === 800 &&
+          /sel/.test(p.ids["set-tm-off"].className));
+    p.tap("set-close");
+    p.tap("b-settings");
+    check("opened again, the settings start at the top", ov.scrollTop === 0);
 }());
 
 // ------------------------------------------------------------ show hints again

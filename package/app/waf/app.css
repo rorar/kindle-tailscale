@@ -12,6 +12,7 @@
 .note { position: relative; padding-right: 90px; }
 button.close { position: absolute; right: 8px; top: 8px; width: 72px; height: 72px; font-size: 44px; line-height: 40px; padding: 0; }
 button.notebtn { margin: 12px 12px 0 0; padding: 0 24px; }
+button.notebtn img.ficon { width: 44px; height: 44px; vertical-align: middle; margin-right: 14px; }
 #tunnote, #oknote { padding-right: 18px; }
 .nhelp { font-size: 24px; line-height: 32px; margin-top: 8px; }
 

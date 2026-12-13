@@ -16,10 +16,15 @@
     var obOffered = false;
     var back = null;            // redraws the dialog that a sub-dialog returns to
     var tddirValue = "";        // text of the Taildrop folder dialog
+    var hidden = {};            // notes closed with × whose answer is still out
     var TAILDROP_OLD_DIR = "/mnt/us/documents";
     var TAILDROP_NEW_DIR = "/mnt/us/taildrop";
 
     function pencil() { return '<img class="eicon" src="icons/edit.svg" alt="">'; }
+
+    // folderIcon() is the kit's folder (white inside, so it shows on the
+    // black button of the next step too).
+    function folderIcon() { return '<img class="ficon" src="icons/folder.svg" alt="">'; }
 
     function settingsIcon() { return '<img class="picon" src="icons/settings.svg" alt="">'; }
 
@@ -137,8 +142,8 @@
         var tdNote = s.onboarding === "done" && ((tdOld && s.taildrop_note === "show") || s.taildrop_note === "again");
         setText("tdnote-text", !tdNote ? "" : tdOld ? t("tdNote", TAILDROP_NEW_DIR) :
                 t(inLibrary(s.taildrop_dir) ? "tdNoteDir" : "tdNoteDirNoLib", s.taildrop_dir));
-        AK.setHtml("b-tdnote-use", esc(t("tdNoteUse")) + pencil());
-        show("tdnote", tdNote);
+        AK.setHtml("b-tdnote-use", folderIcon() + esc(t("tdNoteUse")));
+        show("tdnote", tdNote && !hidden.tdnote);
 
         // TUN: no module for this kernel build, or it did not load. Proxy
         // mode works; the note offers the module index and a device report.
@@ -171,7 +176,7 @@
             expiryText = expiryHint(s);
         }
         setText("expiry-text", expiryText);
-        show("expiry", expiryText !== "");
+        show("expiry", expiryText !== "" && hidden.expiry !== s.key_expiry);
 
         setText("l-logout", t("logout"));
         setText("s-logout", t("logoutSub"));
@@ -350,6 +355,7 @@
     function hintsAgain() {
         AK.api("hints-reset", function (d) {
             if (!d || !d.ok) { return; }
+            hidden = {};
             closeOverlay();
             note = t("hintsDone");
             noteUntil = new Date().getTime() + 10000;
@@ -593,16 +599,18 @@
         return true;
     }
 
-    function openTaildropDirDialog(value) {
+    // The next step is black: first "Choose a folder …", after a folder
+    // was chosen in the picker (picked) "Save".
+    function openTaildropDirDialog(value, picked) {
         if (!status) { return; }
         tddirValue = value !== undefined ? value : status.taildrop_dir;
         AK.dialog('<div class="dtitle">' + esc(t("tddirTitle")) + "</div>" +
             '<div class="dhint">' + esc(t("tddirHelp")) + "</div>" +
             '<input type="text" id="tddirin" class="textin" maxlength="512" value="' + esc(tddirValue) + '">' +
             '<div class="dline" id="tddirerr"></div>' +
-            AK.button("pick", esc(t("tddirPick")), "", "tddir-pick") +
+            AK.button("pick", folderIcon() + esc(t("tddirPick")), picked ? "mid" : "next", "tddir-pick") +
             AK.buttonPair(AK.button("cancel", esc(t("cancel")), "cancel", "tddir-cancel"),
-                          AK.button("save", esc(t("save")), "ok", "tddir-save")),
+                          AK.button("save", esc(t("save")), picked ? "ok" : "mid", "tddir-save")),
             function (a) {
                 var v = $("tddirin").value.replace(/^\s+|\s+$/g, "").replace(/\/+$/, "");
                 if (a === "cancel") { closeOverlay(); return; }
@@ -612,7 +620,7 @@
                     tddirValue = v;
                     var again = function () { openTaildropDirDialog(tddirValue); };
                     AK.folderPicker(validTaildropDir(v) ? v : "/mnt/us",
-                                    function (path) { tddirValue = path; again(); },
+                                    function (path) { tddirValue = path; openTaildropDirDialog(path, true); },
                                     { title: t("tddirTitle"), edit: true, onCancel: again });
                     return;
                 }
@@ -908,15 +916,27 @@
     AK.bindPress("b-tddir", function () { openTaildropDirDialog(); });
     AK.bindPress("b-host", openHostDialog);
     AK.bindPress("b-logout", openLogoutDialog);
+    // closeNote(id, value, query): × hides a note at once and then stores
+    // that (the answer, with the status, takes seconds on a Kindle). If
+    // storing fails, the note comes back. hidden[id] holds value until
+    // "Show hints again".
+    function closeNote(id, value, query) {
+        hidden[id] = value;
+        show(id, false);
+        AK.api(query, function (d) {
+            if (!d || !d.ok) { delete hidden[id]; render(); return; }
+            took(d);
+        });
+    }
     // Closing the note hides it until the expiry date changes.
     AK.bindPress("b-expiry-close", function () {
         if (!status || !status.key_expiry) { return; }
-        AK.api("set?k=expiry_note&v=" + status.key_expiry.substring(0, 10), took);
+        closeNote("expiry", status.key_expiry, "set?k=expiry_note&v=" + status.key_expiry.substring(0, 10));
     });
     // The Taildrop note: keep documents/ (close), or choose a folder: the
     // same dialog as "Change" at "Target folder", with the folder of new
     // installs filled in. Saving a folder answers the note.
-    AK.bindPress("b-tdnote-close", function () { AK.api("set?k=taildrop_note&v=done", took); });
+    AK.bindPress("b-tdnote-close", function () { closeNote("tdnote", true, "set?k=taildrop_note&v=done"); });
     AK.bindPress("b-tdnote-use", function () {
         openTaildropDirDialog(status && status.taildrop_dir !== TAILDROP_OLD_DIR ? undefined : TAILDROP_NEW_DIR);
     });
