@@ -380,8 +380,13 @@ do_taildrop() {
         msg taildrop_tagged
         return 1
     fi
+    # get checks the folder (valid_taildrop_dir); the path can have spaces,
+    # so it is quoted everywhere.
     _dir=$KT_ROOT$(get taildrop_dir)
-    mkdir -p "$_dir"
+    if ! mkdir -p "$_dir" || [ ! -d "$_dir" ]; then
+        msg taildrop_folder_failed "$(get taildrop_dir)"
+        return 1
+    fi
     rm -f "$RUN_DIR/taildrop.cancel"
     msg taildrop_waiting
     # The PID file lets the app cancel the wait (app/api.sh, action cancel).

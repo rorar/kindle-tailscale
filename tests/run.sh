@@ -89,7 +89,12 @@ case "\$1" in
         fi
         [ -f "\$STUB/up_fails" ] && exit 1
         echo Running >"\$STUB/state" ;;
-    file) shift; echo "file \$*" >>"\$STUB/calls"; [ -f "\$STUB/taildrop_slow" ] && sleep 30; [ ! -f "\$STUB/taildrop_none" ] ;;
+    file) shift; echo "file \$*" >>"\$STUB/calls"; [ -f "\$STUB/taildrop_slow" ] && sleep 30
+        # The target is the last argument, one word also with spaces.
+        for a in "\$@"; do d=\$a; done
+        printf '%s' "\$d" >"\$STUB/file_dir"
+        [ -f "\$STUB/taildrop_deliver" ] && [ -d "\$d" ] && printf book >"\$d/Buch 1.epub"
+        [ ! -f "\$STUB/taildrop_none" ] ;;
 esac
 EOF
     if [ "${3:-}" = broken ]; then
@@ -422,10 +427,10 @@ check "an old install without taildrop_dir line gets documents written" 'grep -q
 setup newinstall
 sh "$PKG_DIR/install.sh" >/dev/null 2>&1
 check "a new install receives Taildrop files in /mnt/us/taildrop" '[ "$(lib get taildrop_dir)" = /mnt/us/taildrop ] && ! lib taildrop_in_library'
-for good in /mnt/us/taildrop /mnt/us/documents/Taildrop /mnt/us/a_b-c.d/e; do
+for good in /mnt/us/taildrop /mnt/us/documents/Taildrop /mnt/us/a_b-c.d/e "/mnt/us/Neue Bücher" "/mnt/us/Hörbücher/Kinder 2" "/mnt/us/A & B (2)" /mnt/us/books/; do
     check "Taildrop folder $good is accepted" "lib valid_setting taildrop_dir '$good'"
 done
-for bad in /mnt/us /mnt/us/ /etc /mnt/us/../etc "/mnt/us/my books" "/mnt/us/a;reboot" /mnt/us//x "/mnt/us/\$(reboot)"; do
+for bad in /mnt/us /mnt/us/ /etc /mnt/us/../etc /mnt/us/x/.. /mnt/us/. /mnt/us/.hidden "/mnt/us/ lead" "/mnt/us/trail /x" /mnt/us/dot. "/mnt/us/a:b" "/mnt/us/a*b" "/mnt/us/a?b" '/mnt/us/a"b' "/mnt/us/a<b" "/mnt/us/a>b" "/mnt/us/a|b" '/mnt/us/a\b' /mnt/us//x /mnt/usx/y; do
     check "Taildrop folder '$bad' is rejected" "! lib valid_setting taildrop_dir '$bad'"
 done
 
@@ -909,6 +914,19 @@ lib set_setting taildrop_dir /mnt/us/documents/Taildrop
 : >"$STUB/calls"
 sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
 check "taildrop to a folder in documents scans the library" 'grep -q "file get --wait --conflict=rename $R/mnt/us/documents/Taildrop" "$STUB/calls" && grep -q doFullScan "$STUB/calls" && [ -d "$R/mnt/us/documents/Taildrop" ]'
+# 0.9.1: folder names with spaces and umlauts (the user's decision after
+# the finger test). The folder is created and gets the file, one argument.
+lib set_setting taildrop_dir "/mnt/us/Hörbücher/Kinder 2"
+touch "$STUB/taildrop_deliver"
+sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
+check "taildrop receives a file into a new folder with a space and umlauts" '[ "$(cat "$STUB/file_dir")" = "$R/mnt/us/Hörbücher/Kinder 2" ] && [ "$(cat "$R/mnt/us/Hörbücher/Kinder 2/Buch 1.epub")" = book ] && grep -qx "Files received in /mnt/us/Hörbücher/Kinder 2." "$R/out" && grep -qxF "taildrop_dir=/mnt/us/Hörbücher/Kinder 2" "$R/mnt/us/kindle-tailscale/settings.txt"'
+printf '\357\273\277hostname=kindle\r\ntaildrop_dir=/mnt/us/documents/Neue Bücher\r\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
+check "a folder with a space in a settings file with BOM and CRLF works, in documents with a library scan" '[ "$(lib get taildrop_dir)" = "/mnt/us/documents/Neue Bücher" ] && [ -f "$R/mnt/us/documents/Neue Bücher/Buch 1.epub" ] && grep -q "The library updates" "$R/out"'
+ln -s /etc "$R/mnt/us/outside"
+printf 'taildrop_dir=/mnt/us/outside/x\n' >"$R/mnt/us/kindle-tailscale/settings.txt"
+check "a folder behind a link out of /mnt/us is not used (default instead)" '[ "$(lib get taildrop_dir)" = /mnt/us/taildrop ]'
+rm -f "$R/mnt/us/outside" "$STUB/taildrop_deliver"
 touch "$STUB/tagged"
 : >"$STUB/calls"
 sh "$PKG_DIR/launch.sh" taildrop >"$R/out" 2>&1
@@ -1234,9 +1252,13 @@ done
 check "a mode value with shell characters is refused" '[ "$(code "/api/set?k=mode&v=userspace;reboot&t=$AK_TOKEN")" = 400 ] && grep -q "^mode=auto\$" "$R/mnt/us/kindle-tailscale/settings.txt"'
 check "status reports the Taildrop folder" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"taildrop_dir\":\"/mnt/us/taildrop\",\"taildrop_note\":\"show\""'
 check "set taildrop_dir with a hex path" '[ "$(code "/api/set?k=taildrop_dir&v=$(hx /mnt/us/documents/Taildrop/)&t=$AK_TOKEN")" = 200 ] && grep -qx "taildrop_dir=/mnt/us/documents/Taildrop" "$R/mnt/us/kindle-tailscale/settings.txt" && grep -qx "taildrop_note=done" "$R/mnt/us/kindle-tailscale/settings.txt"'
-for bad in /etc "/mnt/us/../etc" "/mnt/us/my books" "/mnt/us/a|b"; do
+ln -s /etc "$R/mnt/us/outside"
+for bad in /etc "/mnt/us/../etc" "/mnt/us/a:b" "/mnt/us/a|b" "/mnt/us/Neu " /mnt/us/outside /mnt/us/outside/new; do
     check "set taildrop_dir '$bad' is refused" '[ "$(code "/api/set?k=taildrop_dir&v=$(hx "'"$bad"'")&t=$AK_TOKEN")" = 400 ] && grep -qx "taildrop_dir=/mnt/us/documents/Taildrop" "$R/mnt/us/kindle-tailscale/settings.txt"'
 done
+rm -f "$R/mnt/us/outside"
+check "set taildrop_dir with spaces and umlauts (hex) is stored exactly and reported" '[ "$(code "/api/set?k=taildrop_dir&v=$(hx "/mnt/us/Neue Bücher")&t=$AK_TOKEN")" = 200 ] && grep -qxF "taildrop_dir=/mnt/us/Neue Bücher" "$R/mnt/us/kindle-tailscale/settings.txt" && req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -qF "\"taildrop_dir\":\"/mnt/us/Neue Bücher\""'
+lib set_setting taildrop_dir /mnt/us/documents/Taildrop
 check "set taildrop_dir without hex is refused" '[ "$(code "/api/set?k=taildrop_dir&v=/mnt/us/x&t=$AK_TOKEN")" = 400 ]'
 : >"$R/mnt/us/afile"
 check "set taildrop_dir to a file is refused" 'req "/api/set?k=taildrop_dir&v=$(hx /mnt/us/afile)&t=$AK_TOKEN" | tail -n 1 | grep -q "\"error\":\"notdir\""'

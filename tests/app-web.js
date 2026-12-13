@@ -317,9 +317,22 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     p.answerAll("status", status({ taildrop_dir: "/mnt/us/taildrop", taildrop_note: "done" }));
     p.tap("b-tddir");
     check("the folder dialog shows the folder in a text field", p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/taildrop");
-    p.ids.tddirin.value = "/mnt/us/my books";
+    p.ids.tddirin.value = "/mnt/us/my books/a:b";
     p.tap("tddir-save");
-    check("a folder with a space is refused in the page", p.ids.tddirerr.textContent.indexOf("Not possible") === 0 && !p.pending("set"));
+    check("a folder with a colon is refused in the page", p.ids.tddirerr.textContent.indexOf("Not possible") === 0 && !p.pending("set"));
+    ["/mnt/us/. x", "/mnt/us/x.", "/mnt/us/ x", "/mnt/us/a//b", "/etc", "/mnt/us/a|b", "/mnt/us/a\u0001b"].forEach(function (bad) {
+        p.ids.tddirin.value = bad;
+        p.tap("tddir-save");
+        check("the page refuses the folder " + JSON.stringify(bad), /Not possible/.test(p.ids.tddirerr.textContent) && !p.pending("set"));
+    });
+    // 0.9.1: spaces and umlauts are allowed (finger test of 0.9.0).
+    p.ids.tddirin.value = "/mnt/us/Hörbücher/Kinder 2";
+    p.tap("tddir-save");
+    var r0 = p.pending("set");
+    check("a folder with spaces and umlauts is sent as hex", !!r0 && r0.url.indexOf("v=" + hexOf("/mnt/us/Hörbücher/Kinder 2") + "&") > 0);
+    r0.answer(200, status({ taildrop_dir: "/mnt/us/Hörbücher/Kinder 2" }));
+    check("the row shows the folder with spaces and umlauts", p.ids["s-tddir"].textContent === "/mnt/us/Hörbücher/Kinder 2 · not in the library");
+    p.tap("b-tddir");
     p.ids.tddirin.value = "/mnt/us/documents/Taildrop/";
     p.tap("tddir-save");
     var r = p.pending("set");

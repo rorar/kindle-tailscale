@@ -27,8 +27,9 @@ proxy=127.0.0.1:1055
 # Kindle, if your tailnet policy allows it. on or off. Default: off
 ssh=off
 
-# Folder for files received with Taildrop. Must be below /mnt/us; letters,
-# digits, ".", "_", "-" and "/" only. Files in /mnt/us/documents (or a
+# Folder for files received with Taildrop. Must be below /mnt/us. Spaces
+# and umlauts are fine; not allowed: \ : * ? " < > | and a folder name
+# that starts or ends with a dot or a space. Files in /mnt/us/documents (or a
 # folder in it) appear in the Kindle library; files elsewhere are for
 # KOReader or other readers. The app can choose the folder.
 # Default: /mnt/us/taildrop (installs before 0.8.0 keep /mnt/us/documents)

@@ -126,15 +126,47 @@ app_valid_setting() {
     return 0
 }
 
-# valid_taildrop_dir PATH returns 0 for a folder below /mnt/us with only
-# A-Z a-z 0-9 . _ - / in its name and without "..".
+# valid_taildrop_dir PATH returns 0 for a folder below /mnt/us whose
+# parts follow the rules of the kit's folder names (ak_valid_name): any
+# UTF-8 text with spaces and umlauts, but no control characters, none of
+# \ : * ? " < > | (FAT), no part that starts with "." or a space or ends
+# with "." or a space (so no "." or ".."), no "//"; one "/" at the end is
+# ignored; at most 512 bytes. It must also stay in /mnt/us on disk
+# (taildrop_dir_inside). Before 0.9.1 only A-Z a-z 0-9 . _ - / passed.
 valid_taildrop_dir() {
+    valid_taildrop_text "$1" && taildrop_dir_inside "${1%/}"
+}
+
+# valid_taildrop_text PATH: the text rules of valid_taildrop_dir.
+valid_taildrop_text() {
+    case "$1" in /mnt/us/?*) ;; *) return 1 ;; esac
+    [ "$(printf '%s' "$1" | wc -c)" -le 512 ] || return 1
     case "$1" in
-        /mnt/us/?*) ;;
-        *) return 1 ;;
+        *["$_ak_cc"]*|*//*) return 1 ;;
+        *\\*|*:*|*\**|*\?*|*\"*|*\<*|*\>*|*\|*) return 1 ;;
     esac
-    case "$1" in *[!A-Za-z0-9._/-]*|*..*|*//*) return 1 ;; esac
-    [ "${#1}" -le 200 ]
+    _td_rest=${1#/mnt/us/}
+    _td_rest=${_td_rest%/}
+    [ -n "$_td_rest" ] || return 1
+    while [ -n "$_td_rest" ]; do
+        _td_seg=${_td_rest%%/*}
+        case "$_td_seg" in ""|.*|" "*|*.|*" ") return 1 ;; esac
+        case "$_td_rest" in */*) _td_rest=${_td_rest#*/} ;; *) _td_rest="" ;; esac
+    done
+    return 0
+}
+
+# taildrop_dir_inside PATH returns 0 if PATH stays in /mnt/us on disk: the
+# part that exists resolves (symbolic links too, ak_resolve) to a folder in
+# /mnt/us, and no part that is missing yet is a link or a file.
+taildrop_dir_inside() {
+    _td_p=$1
+    while [ ! -d "$KT_ROOT$_td_p" ]; do
+        { [ -L "$KT_ROOT$_td_p" ] || [ -e "$KT_ROOT$_td_p" ]; } && return 1
+        _td_p=${_td_p%/*}
+        case "$_td_p" in "$AK_US_ROOT"|"$AK_US_ROOT"/*) ;; *) return 1 ;; esac
+    done
+    ak_resolve "$_td_p"
 }
 
 # hints_reset shows the notes of the app again that the user closed: the

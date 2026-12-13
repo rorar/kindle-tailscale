@@ -17,6 +17,7 @@ Fixes after the finger test of 0.9.0 on a Paperwhite 4.
 
 ### Changed
 
+- **Taildrop folders with spaces and umlauts** (decision after the finger test): `taildrop_dir` follows the rules of the kit's folder names per part, for example `/mnt/us/Hörbücher/Kinder 2`. Not allowed: control characters, `\ : * ? " < > |`, a part that starts or ends with a dot or a space (so no `.`, `..` or hidden folders), `//`, more than 512 bytes; the folder must stay in `/mnt/us` on disk, also through links (checked at every use). Before, only `A-Z a-z 0-9 . _ - /` passed, so folders made with **New folder** could not be chosen. The path is quoted at every use; `set_setting` of the app kit 2.1 writes it to `settings.txt` exactly (it used sed, where `&` broke the value). If the folder cannot be created, Taildrop says so instead of waiting. Tests: valid and refused paths, the hex transport, a round trip through a settings file with BOM and CRLF, a link out of `/mnt/us`, and a received file in a new folder with a space and umlauts (stub).
 - **Settings > Advanced**: the tun.ko choices are in the order Automatic, Do not use tun.ko, Own tun.ko, then **Choose a tun.ko file …**.
 
 ### Added

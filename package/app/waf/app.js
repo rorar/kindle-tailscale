@@ -576,10 +576,21 @@
 
     // ---------------------------------------------------------- Taildrop folder
 
-    // The same rule as valid_taildrop_dir in lib.sh: below /mnt/us, only
-    // A-Z a-z 0-9 . _ - / and no "..".
+    // The text rules of valid_taildrop_text in lib.sh (the server also
+    // checks that the folder stays in /mnt/us on disk): below /mnt/us, any
+    // letters with spaces and umlauts, but no control characters, none of
+    // \ : * ? " < > |, no part that starts with "." or a space or ends with
+    // "." or a space, no "//", at most 512 bytes. One "/" at the end is
+    // removed before.
     function validTaildropDir(v) {
-        return /^\/mnt\/us\/[A-Za-z0-9._\/-]+$/.test(v) && v.indexOf("..") < 0 && v.indexOf("//") < 0 && v.length <= 200;
+        var parts, i;
+        if (v.indexOf("/mnt/us/") !== 0 || /[\x00-\x1f\x7f\\:*?"<>|]/.test(v) || v.indexOf("//") >= 0) { return false; }
+        if (unescape(encodeURIComponent(v)).length > 512) { return false; }
+        parts = v.substring(8).split("/");
+        for (i = 0; i < parts.length; i++) {
+            if (parts[i] === "" || /^[. ]/.test(parts[i]) || /[. ]$/.test(parts[i])) { return false; }
+        }
+        return true;
     }
 
     function openTaildropDirDialog(value) {
@@ -587,7 +598,7 @@
         tddirValue = value !== undefined ? value : status.taildrop_dir;
         AK.dialog('<div class="dtitle">' + esc(t("tddirTitle")) + "</div>" +
             '<div class="dhint">' + esc(t("tddirHelp")) + "</div>" +
-            '<input type="text" id="tddirin" class="textin" maxlength="200" value="' + esc(tddirValue) + '">' +
+            '<input type="text" id="tddirin" class="textin" maxlength="512" value="' + esc(tddirValue) + '">' +
             '<div class="dline" id="tddirerr"></div>' +
             AK.button("pick", esc(t("tddirPick")), "", "tddir-pick") +
             AK.buttonPair(AK.button("cancel", esc(t("cancel")), "cancel", "tddir-cancel"),

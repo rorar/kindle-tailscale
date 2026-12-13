@@ -56,8 +56,9 @@ status_json() {
 set_taildrop_dir() {
     _dir=$(param_hex v) || fail "400 Bad Request" "value"
     _dir=${_dir%/}
-    valid_taildrop_dir "$_dir" || fail "400 Bad Request" "value"
+    valid_taildrop_text "$_dir" || fail "400 Bad Request" "value"
     [ -e "$KT_ROOT$_dir" ] && [ ! -d "$KT_ROOT$_dir" ] && fail "400 Bad Request" "notdir"
+    taildrop_dir_inside "$_dir" || fail "400 Bad Request" "value"
     set_setting taildrop_dir "$_dir" || fail "400 Bad Request" "value"
     # A chosen folder answers the note about the folder of old installs.
     set_setting taildrop_note "done"
