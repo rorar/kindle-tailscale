@@ -1,6 +1,6 @@
 # App kit vendored from kindle-devkit by tools/sync-appkit.sh.
-# commit d88c25c566a8ead6a9d4d0456c6e8765a48cbb7a
-1f06e736f67ffa0ef99ad41d34b98712e55440f736c92804692e911c01c3bb54  package/appkit/appkit.sh
+# commit e6b1671e6c9947703e37479a217f2cc8668cd7bf
+01c9f118f092a4634c70c386343c76f535c09a41d7f7956a0648fe18cf3d6f29  package/appkit/appkit.sh
 5d5bf9ad4ddbc227b5f3cb3b424656d9352a71e46a806f605e1c2979df0677ee  package/appkit/i18n/de.txt
 96bf6b2240323f33c600e23b8cbf32ce9c113ab14c94fc4e803712ab1596634e  package/appkit/i18n/en.txt
 a68417c45e20ec51ae2459bedb1724a6e5767d7c11c88760cc3dff51bdfe076f  package/appkit/server.sh

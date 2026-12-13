@@ -24,7 +24,7 @@ setup() {
     mkdir -p "$R/pkg" "$R/stubs" "$R/stubstate" "$R/mnt/us/documents" \
         "$R/var/local" "$R/tmp" "$R/etc/upstart" "$R/var/run"
     cp -R "$REPO/package/." "$R/pkg/"
-    export KT_ROOT="$R" PKG_DIR="$R/pkg" STUB="$R/stubstate" KT_STUBS="$R/stubs"
+    export KT_ROOT="$R" PKG_DIR="$R/pkg" STUB="$R/stubstate" KT_STUBS="$R/stubs" AK_STOP_WAIT=1
     export STUB_KERNEL=4.1.15-lab126
     PATH="$R/stubs:$ORIG_PATH"
     export PATH
