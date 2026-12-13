@@ -155,6 +155,9 @@ function page(lang, windowName) {
         return { addData: function () {}, make: function () {}, getModuleCount: function () { return 25; },
                  createImgTag: function () { return '<img src="qr.gif">'; } };
     };
+    // The kindle object of mesquite: appmgrd's go and pause, the browser.
+    var starts = [];
+    ctx.kindle = { appmgr: { start: function (u) { starts.push(u); } }, messaging: { sendMessage: function () {} } };
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(path.join(ROOT, "appkit", "web", "appkit.js"), "utf8") + "\nthis.AK = AK;", ctx);
     vm.runInContext(fs.readFileSync(path.join(ROOT, "app", "waf", "app.js"), "utf8"), ctx);
@@ -215,7 +218,9 @@ function page(lang, windowName) {
     }
     return { AK: ctx.AK, body: body, ids: ids, requests: requests, advance: advance, tap: tap, swipe: swipe,
              pending: pending, answerAll: answerAll, hidden: hidden, scripts: scripts, reloads: reloads,
-             loadScript: loadScript, window: window };
+             loadScript: loadScript, window: window, starts: starts,
+             pauseApp: function () { if (ctx.kindle.appmgr.onpause) { ctx.kindle.appmgr.onpause(); } },
+             goApp: function () { if (ctx.kindle.appmgr.ongo) { ctx.kindle.appmgr.ongo(); } } };
 }
 
 // A status like the one of a Kindle that ran 0.7.1: connected, Taildrop in
@@ -522,6 +527,72 @@ function failStatus(p) {
     check("answer 205 reloads the page", p.reloads.length === 1);
 }());
 
+// Finger test of 0.9.1 (2026-12-13 evening): opened again, the app showed
+// "No connection to the app" at the top until the first answer. The paused
+// page had polled its stopped server and shown the error in the background.
+(function () {
+    var p = page(), n;
+    p.goApp();
+    p.answerAll("status", status());
+    check("closed: the page covers itself with the loading screen", (p.pauseApp(), /ak-busy/.test(p.body.className)));
+    // app_watch stopped the server and removed session.js.
+    p.advance(11000);
+    failStatus(p);
+    p.loadScript(null);
+    n = p.requests.length;
+    p.advance(120000);
+    check("closed: no connection error and no requests while paused",
+          !/No connection/.test(p.ids["state-text"].textContent) && p.requests.length === n);
+    p.goApp();
+    check("opened again: the loading screen shows, not the old page or an error",
+          /ak-busy/.test(p.body.className) && !/No connection/.test(p.ids["state-text"].textContent));
+    p.advance(4000);
+    failStatus(p);
+    p.loadScript(SESSION);
+    p.advance(1000);
+    check("opened again: a failed first request while connecting shows no error",
+          /ak-busy/.test(p.body.className) && !/No connection/.test(p.ids["state-text"].textContent));
+    p.answerAll("status", status());
+    check("opened again: the first answer shows the page", !/ak-busy/.test(p.body.className) && p.ids.main.textContent === "Disconnect");
+}());
+
+(function () {
+    // Really lost: after lostAfter without any answer the error shows.
+    var p = page();
+    p.goApp();
+    p.answerAll("status", status());
+    p.pauseApp();
+    p.goApp();
+    var i;
+    for (i = 0; i < 12; i++) { p.advance(1000); if (failStatus(p)) { p.loadScript(SESSION); } }
+    check("opened again, the server does not answer for 10 s: then the error shows",
+          !/ak-busy/.test(p.body.className) && /No connection to the app/.test(p.ids["state-text"].textContent));
+}());
+
+(function () {
+    var p = page(), html;
+    p.answerAll("status", status());
+    p.tap("b-info");
+    html = p.ids["ak-overlay"].innerHTML;
+    check("info: the trademark note names WireGuard", /WireGuard® protocol/.test(html) && /Jason A\. Donenfeld/.test(html));
+    check("info: links to the repository, README, user guide, troubleshooting and devices",
+          /github\.com\/rorar\/kindle-tailscale</.test(html) && /README\.en\.md/.test(html) && /docs\/en\/user-guide\.md/.test(html) &&
+          /docs\/en\/troubleshooting\.md/.test(html) && /docs\/en\/devices\.md/.test(html));
+    p.tap("ak-link-2");
+    check("info: a link asks before it opens the browser", !!p.ids["ak-link-ok"] && p.starts.length === 0);
+    p.tap("ak-link-ok");
+    check("info: Open starts the browser with the user guide and shows the info again",
+          p.starts.length === 1 && p.starts[0] === "app://com.lab126.browser?view=https://github.com/rorar/kindle-tailscale/blob/main/docs/en/user-guide.md" &&
+          !!p.ids["info-close"]);
+    p.tap("info-close");
+    check("info: Close closes it", !p.AK.dialogOpen());
+    var q = page("de");
+    q.answerAll("status", status({ lang: "de" }));
+    q.tap("b-info");
+    check("info: in German the links go to the German documents", /docs\/de\/user-guide\.md/.test(q.ids["ak-overlay"].innerHTML) &&
+          /blob\/main\/README\.md/.test(q.ids["ak-overlay"].innerHTML));
+}());
+
 // ------------------------------------------------------------ settings
 
 (function () {
@@ -769,7 +840,10 @@ function failStatus(p) {
 (function () {
     var p = page();
     p.advance(10500);
-    check("without an answer for 10 s the page says it has no connection",
+    check("a request still waiting after 10 s: the page is still connecting (loading screen, no error)",
+          /ak-busy/.test(p.body.className) && !/No connection/.test(p.ids["state-text"].textContent));
+    p.advance(20000);
+    check("without an answer for 30 s the page says it has no connection",
           !/ak-busy/.test(p.body.className) && /No connection/.test(p.ids["state-text"].textContent));
 }());
 

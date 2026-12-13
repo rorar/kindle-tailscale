@@ -22,6 +22,7 @@ kindle-tailscale itself is published under the MIT license, see [LICENSE](LICENS
 - **License:** BSD-3-Clause.
 - **Source:** <https://github.com/tailscale/tailscale>
 - **How the package uses them:** The package does not contain and does not redistribute the programs. At the installation or on **Versions** in the app, it downloads the archive from <https://pkgs.tailscale.com/stable/> to the Kindle and checks its SHA-256. The pinned version and its checksum are in `package/tailscale.version`. The archive from Tailscale contains its own license files.
+- **WireGuard:** Tailscale uses the WireGuard® protocol. WireGuard is a registered trademark of Jason A. Donenfeld.
 
 ## tun.ko
 

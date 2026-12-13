@@ -7,6 +7,7 @@
 kindle-tailscale is an unofficial app. It is not made, endorsed, or supported by Tailscale Inc. or by Amazon.
 
 - "Tailscale" is a trademark of Tailscale Inc.
+- Tailscale uses the WireGuard® protocol. "WireGuard" is a registered trademark of Jason A. Donenfeld.
 - "Kindle" and "Amazon" are trademarks of Amazon.com, Inc. or its affiliates.
 - Other names and trademarks belong to their owners.
 
@@ -35,6 +36,7 @@ The package contains or uses parts of third parties. [THIRD_PARTY.md](THIRD_PART
 kindle-tailscale ist eine inoffizielle App. Sie stammt nicht von Tailscale Inc. oder Amazon und wird von ihnen weder empfohlen noch unterstützt.
 
 - „Tailscale“ ist eine Marke von Tailscale Inc.
+- Tailscale nutzt das Protokoll WireGuard®. „WireGuard“ ist eine eingetragene Marke von Jason A. Donenfeld.
 - „Kindle“ und „Amazon“ sind Marken von Amazon.com, Inc. oder verbundenen Unternehmen.
 - Andere Namen und Marken gehören ihren Inhabern.
 

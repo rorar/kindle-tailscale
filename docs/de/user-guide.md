@@ -7,7 +7,7 @@
 
 Tippe in der Bibliothek auf den Eintrag **Tailscale**. Nach einigen Sekunden zeigt der Kindle die App. Auf einem Kindle Paperwhite 4 dauert das etwa 4 Sekunden.
 
-**Ladebildschirm:** Bis die App den ersten Zustand hat, zeigt sie das App-Symbol in der Mitte des Bildschirms, den Namen „Tailscale“ und darunter 3 Punkte. Die Punkte werden nacheinander groß. In der Bibliothek hat der Eintrag **Tailscale** eine Kachel mit demselben Symbol und dem Namen, wie der Eintrag von Jobman. Ist der erste Zustand da, zeigt die App den Hauptbildschirm. Antwortet der App-Server nicht innerhalb von etwa 10 Sekunden, zeigt die App „Keine Verbindung zur App. „Neu laden“ antippen oder App schließen und neu öffnen.“ und statt **Verbinden** den Knopf **Neu laden**. **Neu laden** lädt die Seite neu, ohne die App zu schließen. Diese Meldung zeigt die App auch, wenn der App-Server später nicht mehr antwortet. Antwortet der App-Server wieder, zeigt die App wieder den Zustand. Schließt du die App und öffnest sie wieder, findet die Seite ihre neue Sitzung selbst (wenn nötig, lädt sie sich einmal neu).
+**Ladebildschirm:** Bis die App den ersten Zustand hat, zeigt sie das App-Symbol in der Mitte des Bildschirms, den Namen „Tailscale“ und darunter 3 Punkte. Die Punkte werden nacheinander groß. In der Bibliothek hat der Eintrag **Tailscale** eine Kachel mit demselben Symbol und dem Namen, wie der Eintrag von Jobman. Ist der erste Zustand da, zeigt die App den Hauptbildschirm. Antwortet der App-Server nicht innerhalb von etwa 10 Sekunden (bis zu 30 Sekunden, solange seine Antwort unterwegs ist), zeigt die App „Keine Verbindung zur App. „Neu laden“ antippen oder App schließen und neu öffnen.“ und statt **Verbinden** den Knopf **Neu laden**. **Neu laden** lädt die Seite neu, ohne die App zu schließen. Diese Meldung zeigt die App auch, wenn der App-Server später nicht mehr antwortet. Antwortet der App-Server wieder, zeigt die App wieder den Zustand. Schließt du die App und öffnest sie wieder, zeigt sie wieder den Ladebildschirm bis zum ersten Zustand, nie die alte Seite oder „Keine Verbindung“; die Seite findet ihre neue Sitzung selbst (wenn nötig, lädt sie sich einmal neu).
 
 Die App fragt den Zustand alle 10 Sekunden ab. Während einer Aktion oder einer Anmeldung fragt sie alle 2,5 Sekunden. Du musst nichts neu laden.
 
@@ -541,9 +541,10 @@ Tippe am Fuß der App auf **Über**. Der Dialog „Über diese App“ zeigt:
 
 - die Version des Pakets, zum Beispiel „kindle-tailscale 0.7.0“
 - den Hinweis, dass dies eine inoffizielle App ist, die nicht von Tailscale Inc. oder Amazon stammt und von ihnen weder empfohlen noch unterstützt wird
-- die Marken von Tailscale Inc. und Amazon
+- die Marken von Tailscale Inc. und Amazon und dass Tailscale das Protokoll WireGuard® nutzt („WireGuard“ ist eine eingetragene Marke von Jason A. Donenfeld)
 - die Lizenz der App: MIT
 - eine kurze Liste der Teile von Dritten: die Tailscale-Programme (BSD-3-Clause, heruntergeladen, nicht im Paket), `tun.ko` (GPL-2.0), qrcode-generator (MIT) und tailscale_kual (MIT)
 - wo die vollen Texte stehen
+- Links zum Quellcode auf GitHub, zur README, zu diesem Benutzerhandbuch, zur Fehlerbehebung und zur Geräteliste, in der Sprache der App. Ein Link fragt zuerst („Im Browser öffnen?“) und öffnet die Seite dann im Browser des Kindle; dafür braucht es WLAN. Zurück zur App: den Browser schließen.
 
 **Schließen** schließt den Dialog. Die vollen Texte stehen in den Dateien `LICENSE`, `NOTICE.md` und `THIRD_PARTY.md`. Sie liegen im Paketordner `kmc/kpm/packages/kindle-tailscale/` im USB-Speicher und im Repository. Der Lizenztext von `tun.ko` ist `kmod/LICENSE-GPL-2.0` im Paketordner.

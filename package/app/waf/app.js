@@ -464,6 +464,19 @@
 
     // ---------------------------------------------------------- info
 
+    // docLinks() for the info dialog: the repository and the guides in the
+    // language in use, on GitHub (opened in the Kindle's browser after a
+    // question; the package carries no copy of the documents).
+    var REPO = "https://github.com/rorar/kindle-tailscale";
+    function docLinks() {
+        var d = AK.lang() === "de" ? "de" : "en", base = REPO + "/blob/main/";
+        return [{ label: t("linkRepo"), url: REPO },
+                { label: t("linkReadme"), url: base + (d === "de" ? "README.md" : "README.en.md") },
+                { label: t("linkGuide"), url: base + "docs/" + d + "/user-guide.md" },
+                { label: t("linkTrouble"), url: base + "docs/" + d + "/troubleshooting.md" },
+                { label: t("linkDevices"), url: base + "docs/" + d + "/devices.md" }];
+    }
+
     function openInfoDialog() {
         var keys = ["infoTailscale", "infoTun", "infoQr", "infoKual", "infoKit"], i;
         var html = '<div class="dtitle">' + esc(t("infoTitle")) + "</div>" +
@@ -474,8 +487,14 @@
             '<div class="dsub">' + esc(t("infoThird")) + "</div>";
         for (i = 0; i < keys.length; i++) { html += '<div class="dinfo">' + esc(t(keys[i])) + "</div>"; }
         html += '<div class="dinfo">' + esc(t("infoFiles")) + "</div>" +
+            '<div class="dsub">' + esc(t("linksTitle")) + "</div>" +
+            '<div class="dinfo">' + esc(t("linksHint")) + "</div>" +
+            AK.linkButtons(docLinks()) +
             AK.button("close", esc(t("close")), "cancel", "info-close");
-        AK.dialog(html, closeOverlay);
+        AK.dialog(html, function (a) {
+            if (AK.linkAction(a, docLinks(), openInfoDialog)) { return; }
+            if (a === "close") { closeOverlay(); }
+        });
     }
 
     // ---------------------------------------------------------- language
