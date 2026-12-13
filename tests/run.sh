@@ -426,6 +426,41 @@ check "autostart-off removes the job" '[ ! -e "$JOB" ]'
 sh "$PKG_DIR/launch.sh" autostart-off >"$R/out" 2>&1
 check "autostart-off without a job does not touch the root file system" '! grep -q mntroot "$STUB/calls"'
 
+# Firmware 5.14 and older (Paperwhite 5 with 5.14.1.1): mntroot greps "ro"
+# anywhere in the options, and with errors=remount-ro "mntroot ro" leaves /
+# writable. The app kit remounts / read-only itself if it was read-only
+# before. Stand-ins: proc/mounts, such a mntroot, and mount.
+mkdir -p "$R/proc"
+printf 'rootfs / rootfs rw 0 0\n/dev/root / ext3 ro,noatime,nodiratime,errors=remount-ro,data=ordered 0 0\n' >"$R/proc/mounts"
+cat >"$R/stubs/mntroot" <<'EOS'
+#!/bin/sh
+echo "mntroot $*" >>"$STUB/calls"
+opts=$(awk '$2 == "/" { o = $4 } END { print o }' "$KT_ROOT/proc/mounts")
+case "$1:$opts" in
+    rw:*ro*) sed -i 's|^\(/dev/root / [^ ]* \)ro,|\1rw,|' "$KT_ROOT/proc/mounts" ;;
+    ro:*ro*) ;;
+    ro:*) sed -i 's|^\(/dev/root / [^ ]* \)rw,|\1ro,|' "$KT_ROOT/proc/mounts" ;;
+esac
+exit 0
+EOS
+cat >"$R/stubs/mount" <<'EOS'
+#!/bin/sh
+echo "mount $*" >>"$STUB/calls"
+[ "$*" = "-o remount,ro /" ] || exit 1
+sed -i 's|^\(/dev/root / [^ ]* \)rw,|\1ro,|' "$KT_ROOT/proc/mounts"
+EOS
+chmod 755 "$R/stubs/mntroot" "$R/stubs/mount"
+root_first() { awk '$2 == "/" { o = $4 } END { split(o, a, ","); print a[1] }' "$R/proc/mounts"; }
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" autostart-on >"$R/out" 2>&1
+check "old firmware: autostart-on leaves / read-only (the kit remounts it)" '[ -f "$JOB" ] && [ "$(root_first)" = ro ] && [ "$(tr "\n" , <"$STUB/calls")" = "mntroot rw,mntroot ro,mount -o remount,ro /," ]'
+check "old firmware: the remount is in the log" 'grep -q "still writable after mntroot ro: remounted read-only" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+: >"$STUB/calls"
+sh "$PKG_DIR/launch.sh" autostart-off >"$R/out" 2>&1
+check "old firmware: autostart-off leaves / read-only (the kit remounts it)" '[ ! -e "$JOB" ] && [ "$(root_first)" = ro ] && [ "$(tr "\n" , <"$STUB/calls")" = "mntroot rw,mntroot ro,mount -o remount,ro /," ]'
+rm -f "$R/stubs/mount" "$R/proc/mounts"
+printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntroot"
+
 touch "$R/mnt/us/kindle-tailscale/NO_AUTOSTART"
 sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
 check "the kill switch stops autostart-run" '[ ! -e "$STUB/daemon" ]'

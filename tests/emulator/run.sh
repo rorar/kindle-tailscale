@@ -42,7 +42,7 @@ TS_SOCK=/var/run/tailscale/tailscaled.sock
 TS_WAF=io.github.rorar.kindletailscale
 TS_RUN=/tmp/kindle-tailscale
 
-ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_upgrade ts_uninstall"
+ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_rootfs ts_upgrade ts_uninstall"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -62,7 +62,7 @@ set_scenarios() {
     case "$1" in
         full) echo "$ALL" ;;
         install) echo "env kpkg ts_install ts_userspace ts_tun ts_launcher ts_uninstall" ;;
-        device) echo "env ts_install ts_userspace ts_tun ts_app ts_uninstall" ;;
+        device) echo "env ts_install ts_userspace ts_tun ts_app ts_rootfs ts_uninstall" ;;
         oldkernel) echo "env ts_install ts_oldkernel ts_uninstall" ;;
         *) return 1 ;;
     esac
@@ -426,6 +426,30 @@ sc_ts_autostart() {
     g "cd /tmp; sh $TS_PKG/launch.sh autostart-off 2>&1"
     check "autostart-off removed the job" '! test -e /etc/upstart/kindle-tailscale.conf'
     check "root file system read-only again" 'grep " / " /proc/mounts | grep -q " ro,"'
+}
+
+# The autostart job from a read-only /, like a Kindle whose boot left it
+# read-only: / must be read-only again after autostart-on and after
+# autostart-off. On firmware whose mntroot greps "ro" in the options
+# (5.14 and older, errors=remount-ro) "mntroot ro" does nothing there and
+# the app kit remounts / itself; the log must say so.
+sc_ts_rootfs() {
+    ensure_installed
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh autostart-off >/dev/null 2>&1; mkdir -p $TS_RUN; : >$TS_RUN/kindle-tailscale.log; mount -o remount,ro /; true"
+    g 'grep " / " /proc/mounts; grep -c "grep .ro." /usr/sbin/mntroot'
+    check "no autostart job, / read-only before" '! test -e /etc/upstart/kindle-tailscale.conf && grep " / " /proc/mounts | grep -q " ro,"'
+    g "cd /tmp; sh $TS_PKG/launch.sh autostart-on 2>&1"
+    check "autostart-on wrote the job /etc/upstart/kindle-tailscale.conf" 'grep -q "start on framework_ready" /etc/upstart/kindle-tailscale.conf'
+    check "root file system read-only after the job was written" 'grep " / " /proc/mounts | grep -q " ro,"'
+    g "cd /tmp; sh $TS_PKG/launch.sh autostart-off 2>&1"
+    check "autostart-off removed the job" '! test -e /etc/upstart/kindle-tailscale.conf'
+    check "root file system read-only after the job was removed" 'grep " / " /proc/mounts | grep -q " ro,"'
+    g "grep 'root file system' $TS_RUN/kindle-tailscale.log"
+    if vm_ssh 'grep -q "grep .ro." /usr/sbin/mntroot && grep " / " /proc/mounts | grep -q "errors=remount-ro"'; then
+        check "mntroot ro did nothing; the kit remounted / read-only (log, twice)" "[ \$(grep -c 'still writable after mntroot ro: remounted read-only' $TS_RUN/kindle-tailscale.log) = 2 ]"
+    else
+        check "mntroot ro was enough; the kit did not remount /" "! grep -q 'still writable after mntroot ro' $TS_RUN/kindle-tailscale.log"
+    fi
 }
 
 sc_ts_upgrade() {
