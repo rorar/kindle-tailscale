@@ -545,6 +545,7 @@ Tap **Info** at the foot of the app. The dialog "About this app" shows:
 - the license of the app: MIT
 - a short list of the third-party parts: the Tailscale programs (BSD-3-Clause, downloaded, not in the package), `tun.ko` (GPL-2.0), qrcode-generator (MIT), and tailscale_kual (MIT)
 - where the full texts are
+- links in the text itself: **MIT license** and **LICENSE** open `LICENSE`, **Changes** opens `CHANGELOG.md`, **Third-party parts** and **THIRD_PARTY.md** open `THIRD_PARTY.md`, **NOTICE.md** opens `NOTICE.md`, each on GitHub (bold and underlined; same question as the links below)
 - links to the source code on GitHub, the README, this user guide, troubleshooting and the device list, in the language of the app. A link asks first ("Open in the browser?"), then opens the page in the Kindle's browser; that needs Wi-Fi. Close the browser to come back to the app.
 
 **Close** closes the dialog. The full texts are in the files `LICENSE`, `NOTICE.md`, and `THIRD_PARTY.md`. They are in the package folder `kmc/kpm/packages/kindle-tailscale/` on the USB storage, and in the repository. The license text of `tun.ko` is `kmod/LICENSE-GPL-2.0` in the package folder.

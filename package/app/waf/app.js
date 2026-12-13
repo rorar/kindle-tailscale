@@ -466,15 +466,18 @@
 
     // docLinks() for the info dialog: the repository and the guides in the
     // language in use, on GitHub (opened in the Kindle's browser after a
-    // question; the package carries no copy of the documents).
-    var REPO = "https://github.com/rorar/kindle-tailscale";
+    // question; the package carries no copy of the documents). FILES: the
+    // license, the notices, the third-party list and the changes, linked in
+    // the words of the license and third-party texts (AK.linkText, kit 2.1).
+    var REPO = "https://github.com/rorar/kindle-tailscale", FILES = AK.repoLinks(REPO);
     function docLinks() {
-        var d = AK.lang() === "de" ? "de" : "en", base = REPO + "/blob/main/";
+        var d = AK.lang() === "de" ? "de" : "en";
+        function doc(f) { return AK.repoFile(REPO, f); }
         return [{ label: t("linkRepo"), url: REPO },
-                { label: t("linkReadme"), url: base + (d === "de" ? "README.md" : "README.en.md") },
-                { label: t("linkGuide"), url: base + "docs/" + d + "/user-guide.md" },
-                { label: t("linkTrouble"), url: base + "docs/" + d + "/troubleshooting.md" },
-                { label: t("linkDevices"), url: base + "docs/" + d + "/devices.md" }];
+                { label: t("linkReadme"), url: doc(d === "de" ? "README.md" : "README.en.md") },
+                { label: t("linkGuide"), url: doc("docs/" + d + "/user-guide.md") },
+                { label: t("linkTrouble"), url: doc("docs/" + d + "/troubleshooting.md") },
+                { label: t("linkDevices"), url: doc("docs/" + d + "/devices.md") }];
     }
 
     function openInfoDialog() {
@@ -483,16 +486,16 @@
             '<div class="dline"><b>kindle-tailscale ' + esc(status ? status.package : "") + "</b></div>" +
             '<div class="dinfo">' + esc(t("infoUnofficial")) + "</div>" +
             '<div class="dinfo">' + esc(t("infoTrademarks")) + "</div>" +
-            '<div class="dinfo">' + esc(t("infoLicense")) + "</div>" +
-            '<div class="dsub">' + esc(t("infoThird")) + "</div>";
-        for (i = 0; i < keys.length; i++) { html += '<div class="dinfo">' + esc(t(keys[i])) + "</div>"; }
-        html += '<div class="dinfo">' + esc(t("infoFiles")) + "</div>" +
+            '<div class="dinfo">' + AK.linkText(t("infoLicense"), FILES) + "</div>" +
+            '<div class="dsub">' + AK.linkText(t("infoThird"), FILES) + "</div>";
+        for (i = 0; i < keys.length; i++) { html += '<div class="dinfo">' + AK.linkText(t(keys[i]), FILES) + "</div>"; }
+        html += '<div class="dinfo">' + AK.linkText(t("infoFiles"), FILES) + "</div>" +
             '<div class="dsub">' + esc(t("linksTitle")) + "</div>" +
             '<div class="dinfo">' + esc(t("linksHint")) + "</div>" +
             AK.linkButtons(docLinks()) +
             AK.button("close", esc(t("close")), "cancel", "info-close");
         AK.dialog(html, function (a) {
-            if (AK.linkAction(a, docLinks(), openInfoDialog)) { return; }
+            if (AK.linkAction(a, docLinks(), openInfoDialog) || AK.linkAction(a, FILES, openInfoDialog)) { return; }
             if (a === "close") { closeOverlay(); }
         });
     }

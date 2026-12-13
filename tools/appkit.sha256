@@ -1,11 +1,11 @@
 # App kit vendored from kindle-devkit by tools/sync-appkit.sh.
-# commit 376716e11a6dc162ce097d25767e6adb82940228
+# commit 0b24451fe502c3052cc0d6e0b07c9ee25dd03b89
 e7209388da1af461ba723b050e64dad6e1f511985edef5517edd7a67323e9cd0  package/appkit/appkit.sh
 8bf71880a8cc47f6abe2fca4b9e93433812a484b38b2a3c2d85cd131e24b6de4  package/appkit/i18n/de.txt
 015c30d82c691230b9b297f7b3233d04645fd087a8be3d222d9622696f2b6991  package/appkit/i18n/en.txt
 f28b46d8b3e56a7087b31d6710b7089656575f94c9827d78ea2096fc52bad6a2  package/appkit/server.sh
-64e9263441c7a768a0b5ef5583042ad63f58a38f6871e30cd304d61e001abe93  package/appkit/web/appkit.css
-02d9cfcc2f69be5ceacaff78ee6da34fafbd2f6b0aa5fa06fd78851e4298f633  package/appkit/web/appkit.js
+9a1eabcd54c79430ebbde9d887c289456fc690f2dbaa3b419d946b575cb86c76  package/appkit/web/appkit.css
+e6307e5b9a3a7ac22ab293e2ca256a19a51f4da6e350fbdbb57d545c21f1e255  package/appkit/web/appkit.js
 dd118fad4c82e3ee5adf4449fcf9d0234c4f359af7d8ba095aee5311139ebdad  package/appkit/web/flags/de.svg
 918eadf95d29eaf55fc52361ea284a73d0c6a83dbad1838a200f47d2603649b0  package/appkit/web/flags/gb.svg
 d05a1718adc49ab3da2b9c74b16acc8f4e7adbd75c03327f4d9bc0112a4a8514  package/appkit/web/flags/none.svg
@@ -18,5 +18,5 @@ e3d1b86a679688352029a850bb7723a8bf44c43a17fcb8a0ea90ba2d3561ddaf  package/appkit
 4cb2462812e1518694f82235e6a5000d385d2eec7539c0d7e2bac3b4170e6e63  package/appkit/web/icons/state-ok.svg
 0e20afc1741fb503e33b251dd2ce79145d65a8897e449384abaa09a382fa1732  package/appkit/web/icons/state-wait.svg
 f0c88f846a2ca5a98fe6cf58d4afa0f310b54166d8411c217a0111e0529c5d3e  package/appkit/web/icons/up.svg
-811ce7cfaea2c576345b7b974e821102f0aa4fa0fa595dc188aca51a8037811e  tests/kit-web.js
+af937437c7ba7eb146e2b430fa3000a5e1e86beb5f3108a5014ea623c8b0bb94  tests/kit-web.js
 1c0021f6c30189966b1c5c76f3d20f9796e1adc9310d22b006d2872d6509bb64  tools/make-icon.py

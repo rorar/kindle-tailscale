@@ -593,6 +593,46 @@ function failStatus(p) {
           /blob\/main\/README\.md/.test(q.ids["ak-overlay"].innerHTML));
 }());
 
+// Links in the words of the license and third-party texts (finger test of
+// the info dialogs 2026-12-13): LICENSE, NOTICE.md, THIRD_PARTY.md and
+// CHANGELOG.md on GitHub, with the same question as the link buttons.
+(function () {
+    var R = "https://github.com/rorar/kindle-tailscale/blob/main/", p = page(), q, html, n = 0;
+    function words(x, id) { var h = x.ids["ak-overlay"].innerHTML.split('id="' + id + '">')[1]; return h && h.split("<")[0]; }
+    p.answerAll("status", status());
+    p.tap("b-info");
+    html = p.ids["ak-overlay"].innerHTML;
+    check("info links: MIT license, Changes, Third-party parts, LICENSE, NOTICE.md and THIRD_PARTY.md are links in the text",
+          words(p, "ak-link-license") === "MIT license" && words(p, "ak-link-changes") === "Changes" &&
+          words(p, "ak-link-third") === "Third-party parts" && words(p, "ak-link-third-2") === "THIRD_PARTY.md" &&
+          words(p, "ak-link-license-2") === "LICENSE" && words(p, "ak-link-notice") === "NOTICE.md" &&
+          words(p, "ak-link-third-3") === "THIRD_PARTY.md" && /class="ilink"/.test(html));
+    check("info links: no marker is left and nothing is disabled", !/\]\(|\[[A-Z]/.test(html) && !/disabled/.test(html));
+    p.tap("ak-link-notice");
+    check("info links: a tap asks first and opens nothing yet", !!p.ids["ak-link-ok"] && p.starts.length === 0 &&
+          p.ids["ak-overlay"].innerHTML.indexOf(">" + R + "NOTICE.md<") >= 0);
+    p.tap("ak-link-cancel");
+    check("info links: Cancel shows the info again", !!p.ids["info-close"] && !!p.ids["ak-link-notice"] && p.starts.length === 0);
+    [["ak-link-license", "LICENSE"], ["ak-link-license-2", "LICENSE"], ["ak-link-notice", "NOTICE.md"],
+     ["ak-link-third", "THIRD_PARTY.md"], ["ak-link-third-2", "THIRD_PARTY.md"], ["ak-link-third-3", "THIRD_PARTY.md"],
+     ["ak-link-changes", "CHANGELOG.md"]].forEach(function (l) {
+        p.tap(l[0]);
+        p.tap("ak-link-ok");
+        if (p.starts[n] === "app://com.lab126.browser?view=" + R + l[1] && p.ids["info-close"]) { n++; }
+    });
+    check("info links: Open starts the browser with each file and shows the info again", n === 7 && p.starts.length === 7);
+    p.tap("ak-link-0");
+    p.tap("ak-link-ok");
+    check("info links: the link buttons below still open the repository",
+          p.starts[7] === "app://com.lab126.browser?view=https://github.com/rorar/kindle-tailscale");
+    q = page("de");
+    q.answerAll("status", status({ lang: "de" }));
+    q.tap("b-info");
+    check("info links: in German the words are MIT-Lizenz, Änderungen and Teile von Dritten",
+          words(q, "ak-link-license") === "MIT-Lizenz" && words(q, "ak-link-changes") === "Änderungen" &&
+          words(q, "ak-link-third") === "Teile von Dritten" && words(q, "ak-link-notice") === "NOTICE.md");
+}());
+
 // ------------------------------------------------------------ settings
 
 (function () {
