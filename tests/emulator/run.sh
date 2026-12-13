@@ -61,7 +61,7 @@ DEFAULT_MACHINES="pw4-5.18.1-jb260 pw4-5.18.1"
 set_scenarios() {
     case "$1" in
         full) echo "$ALL" ;;
-        install) echo "env kpkg ts_install ts_userspace ts_tun ts_launcher ts_uninstall" ;;
+        install) echo "env kpkg ts_install ts_userspace ts_tun ts_launcher ts_rootfs ts_uninstall" ;;
         device) echo "env ts_install ts_userspace ts_tun ts_app ts_rootfs ts_uninstall" ;;
         oldkernel) echo "env ts_install ts_oldkernel ts_uninstall" ;;
         *) return 1 ;;
