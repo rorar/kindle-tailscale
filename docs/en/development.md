@@ -16,6 +16,8 @@
 | optional: Python `Pillow`, `rsvg-convert`, DejaVu Serif | Draw the app icon and the quick action tiles with `sh tools/icons.sh` (calls `tools/make-icon.py`; symbols in `tools/icons/`: `tailscale.svg` and `qa-*.svg`), and the test that the icons are made from their symbols |
 | optional: a kindle-devkit checkout | Update the app kit with `tools/sync-appkit.sh` |
 | optional: a Kindle with SSH | Test on real hardware |
+
+`tools/dev-requirements.tsv` lists every tool of the checks with its lowest version, the version of the development container, what is skipped without it, and the Arch and Debian packages. `sh tools/dev-check.sh` shows which of them this computer has (see "All checks in one run" below).
 | optional: `docker` or `podman`, `curl`, `python3`, GNU `nm` | Build `tun.ko` for a new kernel, see below |
 
 ## Style rules
@@ -38,6 +40,39 @@ sh tests/run.sh
 sh tests/check-i18n.sh
 sh tests/check-docs.sh
 ```
+
+### All checks in one run
+
+```sh
+sh tools/dev-check.sh            # which tools are there, which tests are skipped without the others
+sh tools/check-all.sh --fast     # static checks, about 15 s
+sh tools/check-all.sh            # --full: also tests/run.sh, about 4 min
+sh tools/check-all.sh --strict   # a skipped test counts as a failure (CI)
+```
+
+`tools/dev-check.sh` reads `tools/dev-requirements.tsv` and prints each tool with its version, or what is missing and which tests are skipped without it. It exits with 1 if a required tool is missing.
+
+`tools/check-all.sh` runs every check and ends with a summary: each step with its time, the tests passed, failed and skipped, and the reason of each skip. The profiles:
+
+- `--fast`: `tools/dev-check.sh`, `shellcheck` (the command above, and the other scripts at severity warning), `ruff` with `tools/dev/ruff.toml`, `actionlint` for `.github/workflows/`, the versions of the Containerfile, `tests/check-i18n.sh`, `tests/check-docs.sh`, the vendored app kit, the shared files (below), `tests/emulator/selftest.py`.
+- `--full` (default): `--fast` and `tests/run.sh`, once with busybox 1.28.3 and once with busybox 1.34.1 as `BUSYBOX`. Kindles with firmware 5.11 to 5.15 have busybox 1.28.3, firmware 5.16 to 5.19 has 1.34.1 (read in the emulator). `sh tools/dev/build-busybox.sh 1.28.3 ~/.local/opt/busybox-1.28.3` builds one (static, from busybox.net, checked by SHA-256); `tools/check-all.sh` finds it there, in `/opt` or in `KINDLE_BUSYBOX_DIR`.
+- `--emu`: `--full` and `tests/emulator/run.sh` (after `tests/emulator/setup.sh`). Not part of `--strict` in CI: it needs 15 to 30 min and a few GB of RAM; the nightly timer in `tests/emulator/ci/` runs it.
+
+Each block of tests that cannot run prints `skip - GROUP: needs TOOL`, and the last line of `tests/run.sh` counts them ("666 passed, 0 failed, 0 skipped"). `--strict` turns every skip into a failure, also a missing busybox or a missing kindle-devkit checkout. Without `ruff` or `actionlint` on `PATH`, `tools/check-all.sh` uses the pinned version through `uvx`, if it is installed.
+
+The icon tests compare the PNG files byte for byte. The committed PNGs were made on Arch Linux: compressed by zlib-ng-compat 2.3.3, the names drawn with the DejaVu Serif Bold of `ttf-dejavu` 2.37+18+g9b5d1b2f. Another zlib gives the same pixels in other bytes, and Debian's DejaVu 2.37 has other outlines for some letters; with them these tests fail. `tools/dev-check.sh` shows it in the lines `zlib-ng-compat` and `dejavu-arch-build`; the container has both.
+
+**Development container.** `tools/dev/Containerfile` (Ubuntu 24.04) has every tool of `--full` at a fixed version: Ubuntu packages from a dated snapshot, `shellcheck`, `ruff`, `actionlint` and `node` from their release pages, busybox 1.28.3 and 1.34.1 and zlib-ng built from source, each download checked by SHA-256. In it `tools/check-all.sh --strict` runs with nothing skipped:
+
+```sh
+podman build -t kindle-dev -f tools/dev/Containerfile tools/dev
+podman run --rm --userns=keep-id -v "$PWD:/src/kindle-tailscale:Z" -v "$PWD/../kindle-devkit:/src/kindle-devkit:Z" \
+    -w /src/kindle-tailscale kindle-dev sh tools/check-all.sh --strict
+```
+
+The second command also mounts the kindle-devkit checkout next to this one, for the shared files. `.github/workflows/check.yml` does the same on every push to `main` and every pull request, with the image cached between runs.
+
+**Shared files.** `tools/dev-check.sh`, `tools/check-all.sh`, `tools/dev-requirements.tsv`, `tools/sync-devtools.sh`, `tools/dev/` and `.github/workflows/check.yml` are the same in kindle-tailscale and kindle-devkit. Change them in kindle-devkit, run `sh tools/sync-devtools.sh --write` there, commit, and copy them here with `sh tools/sync-devtools.sh <kindle-devkit checkout> [commit]`. `sh tools/sync-devtools.sh --check [<kindle-devkit checkout>]` (part of `--fast`) fails if a file was changed in one repository only.
 
 For each test, `tests/run.sh` builds a fake Kindle in a temporary folder. Placeholder programs replace `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, `setsid`, `insmod`, `rmmod`, `modprobe`, `mknod`, and `pidof`. For the KOReader proxy, the tests build a fake KOReader folder. Its `luajit` calls the `luajit` of the computer, and a small stand-in replaces `frontend/dump.lua`. No test changes the real system.
 
@@ -73,6 +108,8 @@ New in 0.9.0: the TUN order of the system, the module checks by vermagic and CRC
 - without Pillow: the size check of the icons; without `rsvg-convert` or DejaVu Serif: the check that the icons are made from the symbol
 - without `python3`: the module checks with changed copies (`tests/ko-variant.py`); without GNU `tar`: the checks of the package archive
 - without busybox: the pipe test of `launch.sh start` runs with the shell of the computer (bash keeps no copy of the output and would not show the old error)
+
+`tools/check-all.sh` lists these skips; `tools/dev-check.sh` shows beforehand which tools are missing.
 
 The server tests send a complete HTTP request through stdin to `appkit/server.sh`. They need no network.
 

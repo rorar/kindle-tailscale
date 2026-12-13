@@ -16,6 +16,10 @@ TMP_BASE=${TMPDIR:-/tmp}/kts-test.$$
 ok() { PASS=$((PASS + 1)); echo "ok   - $1"; }
 not_ok() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { if eval "$2"; then ok "$1"; else not_ok "$1"; fi; }
+# skip GROUP WHAT: a block of tests that cannot run here. tools/check-all.sh
+# counts these lines; with --strict each one fails the check.
+SKIP=0
+skip() { SKIP=$((SKIP + 1)); echo "skip - $1: needs $2"; }
 
 # setup builds a fresh fake Kindle and exports the stub environment.
 setup() {
@@ -629,6 +633,8 @@ if command -v python3 >/dev/null 2>&1; then
     : >"$STUB/calls"
     check "back to auto: the own module is removed and the package module loads" '[ "$(tunr)" = compatible ] && grep -q "^rmmod tun" "$STUB/calls" && grep -q "insmod .*kmod/4.1.15-lab126_a45d9def/tun.ko" "$STUB/calls"'
     rm -rf "$CU" "$SYSMOD" "$R/var/local/kindle-tailscale/kmod/kernel" "$R/tmp/kindle-tailscale/kernel."* "$PKG_DIR/kmod/4.1.15-lab126_a45d9def" "$R/proc/misc" "$R/proc/modules" "$TL"
+else
+    skip "TUN module and DNS: module checks with changed copies of tun.ko" "python3"
 fi
 rm -rf "$R/lib/modules"
 
@@ -720,6 +726,8 @@ if command -v bash >/dev/null 2>&1; then
     rm -rf "$DL" "$R/lib/modules" "$R/tmp/kindle-tailscale/kernel."*
     : >"$R/mnt/us/kindle-tailscale/settings.txt"
     printf '%s\n' "$PV" >"$R/proc/version"
+else
+    skip "TUN module and DNS: index of package/kmod read by kmod-fetch" "bash"
 fi
 mkdir -p "$R/etc"
 echo "5.99.0" >"$R/etc/prettyversion.txt"
@@ -750,6 +758,8 @@ if command -v bash >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU; t
     check "make-index.sh writes the same index twice and copies the assets" '[ -s "$KI/a.json" ] && [ "$(bash "$REPO/tools/kmod/make-index.sh" 2>/dev/null)" = "$(cat "$KI/a.json")" ] && cmp -s "$KI/out/tun-4.1.15-lab126_a45d9def.ko" "$REPO/package/kmod/4.1.15-lab126_a45d9def/tun.ko" && grep -q "\"url\": \"https://example.invalid/v1/tun-4.1.15-lab126_a45d9def.ko\"" "$KI/out/kmod-index.json"'
     if command -v python3 >/dev/null 2>&1; then
         check "the module index is valid JSON" 'python3 -I -m json.tool "$KI/out/kmod-index.json" >/dev/null'
+    else
+        skip "TUN module and DNS: module index is valid JSON" "python3"
     fi
     mkdir -p "$KI/bad" && cp -R "$REPO/package/kmod/4.1.15-lab126_a45d9def" "$KI/bad/"
     echo 0000 >"$KI/bad/4.1.15-lab126_a45d9def/sha256"
@@ -773,6 +783,8 @@ if command -v bash >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU; t
     check "build-tun.sh refuses a source key of another build than the report" 'grep -q "from build 5.18.1_4417610025, but the source key is 5.18.1.1.1_4769680023" "$KI/w3.out" && [ -z "$(ls "$KI/w3/src")" ]'
     KMOD_WORK="$KI/w4" sh "$REPO/tools/kmod/build-tun.sh" "$KI/ver.tar.gz" file:///nonexistent/src.tar.gz 00000000000000000000000000000000 >"$KI/w4.out" 2>&1
     check "build-tun.sh accepts the report file version and reads the build from it" '! grep -q "unexpected files" "$KI/w4.out" && grep -qx "build: 5.18.1_4417610025" "$KI/w4.out"'
+else
+    skip "TUN module and DNS: make-index.sh and build-tun.sh" "bash and GNU tar"
 fi
 
 # firmware.tsv: every line names a package and a line of sources.tsv.
@@ -830,7 +842,11 @@ if command -v python3 >/dev/null 2>&1; then
         check "build-tun.sh accepts a report from report-from-firmware.sh" '! grep -q "unexpected files" "$KF/w.out" && grep -qx "build: 9.9.9_1234560025" "$KF/w.out"'
         rm "$KF/pkg/imx6sll_rex/boot.img"
         check "report-from-firmware.sh stops on a package without boot.img" '! KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r3.tar.gz" 2>/dev/null && [ ! -e "$KF/r3.tar.gz" ]'
+    else
+        skip "TUN module and DNS: report-from-firmware.sh" "lzop, debugfs, mke2fs and GNU tar"
     fi
+else
+    skip "TUN module and DNS: kimage.py" "python3"
 fi
 
 printf 'nameserver 192.0.2.1\n' >"$R/var/run/resolv.conf"
@@ -1091,7 +1107,7 @@ LUA
     printf 'return {}\n' >"$KO/settings.reader.lua"
     check "only the 5 newest backups stay" '[ "$(ls "$BK"/settings.reader.lua.* | wc -l | tr -d " ")" -eq 5 ]'
 else
-    echo "skip - KOReader proxy tests need luajit"
+    skip "KOReader proxy" "luajit"
 fi
 
 setup koreader_missing
@@ -1121,6 +1137,8 @@ check "i18n.js defines AK_I18N with all languages" 'grep -q "^var AK_I18N = {\"d
 check "i18n.js has the texts of the kit" 'grep -q "\"kit.folderChoose\":\"Diesen Ordner wählen\"" "$R/i18n.js"'
 if command -v node >/dev/null 2>&1; then
     check "i18n.js is valid JavaScript" 'node -e "eval(require(\"fs\").readFileSync(process.argv[1],\"utf8\"))" "$R/i18n.js"'
+else
+    skip "languages: i18n.js is valid JavaScript" "node"
 fi
 check "all language files are complete" 'sh "$REPO/tests/check-i18n.sh" >/dev/null'
 
@@ -1164,6 +1182,8 @@ req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
 check "status is JSON with the fields of the app" 'grep -q "^{\"ok\":true,\"package\":" "$R/status.json" && grep -q "\"quick_actions\":\"\"" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
 if command -v python3 >/dev/null 2>&1; then
     check "status parses as JSON" 'python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$R/status.json"'
+else
+    skip "app server: status parses as JSON" "python3"
 fi
 check "a wrong token is refused" '[ "$(code "/api/status?t=ffff")" = 403 ]'
 check "a missing token is refused" '[ "$(code "/api/status")" = 403 ]'
@@ -1230,6 +1250,8 @@ if command -v node >/dev/null 2>&1; then
         req "$_u" | tail -n 1
     }
     check "New folder and Rename of the page work through the app server (test, Testordner, Neue Bücher 2)" '[ "$(preq mkdir-test)" = "{\"ok\":true,\"path\":\"/mnt/us/music/test\"}" ] && [ "$(preq mkdir-Testordner)" = "{\"ok\":true,\"path\":\"/mnt/us/music/Testordner\"}" ] && [ "$(preq rename-Testordner)" = "{\"ok\":true,\"path\":\"/mnt/us/music/Neue Bücher 2\"}" ] && [ -d "$R/mnt/us/music/test" ] && [ -d "$R/mnt/us/music/Neue Bücher 2" ] && [ ! -e "$R/mnt/us/music/Testordner" ]'
+else
+    skip "app server: New folder and Rename of the page" "node"
 fi
 check "hints-reset shows the notes again" 'lib set_setting taildrop_note done && req "/api/hints-reset?t=$AK_TOKEN" | tail -n 1 | grep -q "\"taildrop_note\":\"again\"" && grep -qx "taildrop_note=again" "$R/mnt/us/kindle-tailscale/settings.txt"'
 check "set taildrop_note accepts show, done, again only" '[ "$(code "/api/set?k=taildrop_note&v=again&t=$AK_TOKEN")" = 200 ] && [ "$(code "/api/set?k=taildrop_note&v=x&t=$AK_TOKEN")" = 400 ]'
@@ -1334,7 +1356,7 @@ if command -v node >/dev/null 2>&1; then
     done <"$TMP_BASE/app.out"
     [ "$rc" = 0 ] || [ "$(grep -c "^FAIL " "$TMP_BASE/app.out")" != 0 ] || { cat "$TMP_BASE/app.out"; not_ok "tests/app-web.js ran"; }
 else
-    echo "skip - app page tests need node"
+    skip "app page: app.js, tests/kit-web.js, tests/app-web.js" "node"
 fi
 check "the vendored app kit matches tools/appkit.sha256" 'sh "$REPO/tools/sync-appkit.sh" --check >/dev/null 2>&1'
 check "the page loads the kit before app.js" 'grep -n "src=\"appkit.js\"\|src=\"app.js\"" "$REPO/package/app/waf/index.html" | head -n 1 | grep -q appkit.js && grep -q "href=\"appkit.css\"" "$REPO/package/app/waf/index.html"'
@@ -1353,6 +1375,8 @@ assert t.size == (477, 729) and a.size == (240, 240) and t.mode == \"L\" and a.m
         sh "$REPO/tools/icons.sh" "$TMP_BASE/icons" >/dev/null 2>&1
         check "tile and app icon are made from tools/icons/tailscale.svg" 'cmp -s "$TMP_BASE/icons/kts-app.sh" "$REPO/package/scriptlets/kts-app.sh" && cmp -s "$TMP_BASE/icons/app.png" "$REPO/package/app/waf/icons/app.png"'
         check "every quick action tile is made by tools/icons.sh from its symbol with the app badge" 'for _q in start stop status taildrop update autostart-on autostart-off; do cmp -s "$TMP_BASE/icons/kts-$_q.sh" "$REPO/package/scriptlets/kts-$_q.sh" || exit 1; done'
+    else
+        skip "app page: icons made from tools/icons/" "rsvg-convert and DejaVu Serif Bold"
     fi
     check "every quick action tile is a 477 x 729 PNG with its own symbol" 'for _q in start stop status taildrop update autostart-on autostart-off; do
         sed -n "s/^# Icon: data:image\/png;base64,//p" "$REPO/package/scriptlets/kts-$_q.sh" | base64 -d >"$TMP_BASE/q-$_q.png" || exit 1
@@ -1375,6 +1399,8 @@ for f in sys.argv[1:]:
     # the badge at x 329-459, y 480-610 is drawn
     assert im.crop((329, 480, 459, 610)).getextrema()[0] < 64, f
 " "$TMP_BASE"/q-*.png'
+else
+    skip "app page: library tile and quick action tiles" "python3 with Pillow"
 fi
 # The package archive: member names without "./" (KPM 0.2.2 of jb.sh 2.2.1
 # refuses "./manifest.json"), owner 0/0, the same bytes on a second build.
@@ -1389,6 +1415,8 @@ if command -v python3 >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU
     check "every member has owner 0/0" '! tar -tvzf "$KP" | awk "{print \$2}" | grep -qv "^0/0$"'
     check "two builds give the same archive" 'cmp -s "$KP" "$B/2/${KP##*/}"'
     check "the package version is the one of manifest.json" 'v=$(python3 -I -c "import json,sys; print(\".\".join(map(str, json.load(open(sys.argv[1]))[\"version\"])))" "$REPO/package/manifest.json"); [ "${KP##*/}" = "kindle-tailscale_$v.kpkg" ]'
+else
+    skip "app page: package archive" "python3 and GNU tar"
 fi
 check "the GPL text ships next to tun.ko" 'grep -q "GNU GENERAL PUBLIC LICENSE" "$REPO/package/kmod/LICENSE-GPL-2.0" && grep -q "Version 2, June 1991" "$REPO/package/kmod/LICENSE-GPL-2.0"'
 check "the build adds the legal files to the package" '[ -f "$REPO/LICENSE" ] && [ -f "$REPO/NOTICE.md" ] && [ -f "$REPO/THIRD_PARTY.md" ] && grep -qF "cp \"\$REPO/LICENSE\" \"\$REPO/NOTICE.md\" \"\$REPO/THIRD_PARTY.md\" \"\$STAGE/\"" "$REPO/tools/build.sh"'
@@ -1404,5 +1432,5 @@ check "no process of the suite is left over" '[ -z "$(leftover_pids)" ]'
 finish
 trap - EXIT
 echo
-echo "$PASS passed, $FAIL failed"
+echo "$PASS passed, $FAIL failed, $SKIP skipped"
 [ "$FAIL" -eq 0 ]

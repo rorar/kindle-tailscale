@@ -28,6 +28,8 @@ Fixes after the finger test of 0.9.0 on a Paperwhite 4.
 
 - **Show hints again** in the settings (section **Notes**) and `launch.sh hints-reset`: closed notes show again, also the note about the Taildrop folder, now for every folder (`taildrop_note=again`: the folder and whether the library shows its files), and the key expiry note (`expiry_note=show`).
 - `launch.sh restart` and the app action `restart`.
+- **Development tools in one place.** `tools/dev-requirements.tsv` lists every tool of the checks (lowest version, version in CI, required or optional, what is skipped without it, Arch and Debian packages). `tools/dev-check.sh` shows which are there and which tests are skipped without the others; it exits with 1 if a required tool is missing. `tools/check-all.sh` runs all checks (`--fast`: lint, texts, docs, vendored kit, shared files; `--full`: also `tests/run.sh` with the busybox 1.28.3 and 1.34.1 of the Kindles; `--emu`: also the emulator) and ends with a summary with the number of skipped tests; `--strict` makes every skip a failure. `tools/dev/Containerfile` (Ubuntu 24.04, fixed versions, both busybox versions built from source) runs `check-all.sh --strict` with nothing skipped; `.github/workflows/check.yml` does it on every push and pull request (not run on GitHub yet). The files come from kindle-devkit and are the same there; `tools/sync-devtools.sh` copies and checks them.
+- `tests/run.sh` prints `skip - GROUP: needs TOOL` for each block of tests that cannot run (before, most were left out without a word), and its last line counts them.
 
 ## [0.9.0] - Unreleased
 

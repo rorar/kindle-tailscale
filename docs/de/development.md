@@ -16,6 +16,8 @@
 | optional: Python `Pillow`, `rsvg-convert`, DejaVu Serif | Das App-Symbol und die Kacheln der Quick Actions mit `sh tools/icons.sh` zeichnen (ruft `tools/make-icon.py` auf; Symbole in `tools/icons/`: `tailscale.svg` und `qa-*.svg`), und der Test, dass die Symbole aus ihren Quellen stammen |
 | optional: ein Checkout von kindle-devkit | Den App-Bausatz mit `tools/sync-appkit.sh` erneuern |
 | optional: ein Kindle mit SSH | Test auf echter Hardware |
+
+`tools/dev-requirements.tsv` nennt jedes Werkzeug der Prüfungen mit der niedrigsten Version, der Version im Entwicklungs-Container, was ohne es übersprungen wird, und den Paketen für Arch und Debian. `sh tools/dev-check.sh` zeigt, welche davon dieser Rechner hat (siehe „Alle Prüfungen in einem Lauf“ unten).
 | optional: `docker` oder `podman`, `curl`, `python3`, GNU `nm` | `tun.ko` für einen neuen Kernel bauen, siehe unten |
 
 ## Stilregeln
@@ -38,6 +40,39 @@ sh tests/run.sh
 sh tests/check-i18n.sh
 sh tests/check-docs.sh
 ```
+
+### Alle Prüfungen in einem Lauf
+
+```sh
+sh tools/dev-check.sh            # welche Werkzeuge da sind, welche Tests ohne die anderen entfallen
+sh tools/check-all.sh --fast     # statische Prüfungen, etwa 15 s
+sh tools/check-all.sh            # --full: auch tests/run.sh, etwa 4 min
+sh tools/check-all.sh --strict   # ein übersprungener Test zählt als Fehler (CI)
+```
+
+`tools/dev-check.sh` liest `tools/dev-requirements.tsv` und zeigt jedes Werkzeug mit seiner Version, oder was fehlt und welche Tests ohne es übersprungen werden. Es endet mit 1, wenn ein Pflicht-Werkzeug fehlt.
+
+`tools/check-all.sh` führt alle Prüfungen aus und endet mit einer Zusammenfassung: jeder Schritt mit seiner Zeit, die bestandenen, fehlgeschlagenen und übersprungenen Tests und der Grund jedes Überspringens. Die Profile:
+
+- `--fast`: `tools/dev-check.sh`, `shellcheck` (der Befehl oben, und die übrigen Skripte mit Schwere warning), `ruff` mit `tools/dev/ruff.toml`, `actionlint` für `.github/workflows/`, die Versionen des Containerfile, `tests/check-i18n.sh`, `tests/check-docs.sh`, der kopierte App-Bausatz, die gemeinsamen Dateien (unten), `tests/emulator/selftest.py`.
+- `--full` (Standard): `--fast` und `tests/run.sh`, einmal mit busybox 1.28.3 und einmal mit busybox 1.34.1 als `BUSYBOX`. Kindles mit Firmware 5.11 bis 5.15 haben busybox 1.28.3, Firmware 5.16 bis 5.19 hat 1.34.1 (im Emulator gelesen). `sh tools/dev/build-busybox.sh 1.28.3 ~/.local/opt/busybox-1.28.3` baut eine (statisch, von busybox.net, per SHA-256 geprüft); `tools/check-all.sh` findet sie dort, in `/opt` oder in `KINDLE_BUSYBOX_DIR`.
+- `--emu`: `--full` und `tests/emulator/run.sh` (nach `tests/emulator/setup.sh`). In der CI nicht Teil von `--strict`: es braucht 15 bis 30 min und einige GB RAM; der nächtliche Timer in `tests/emulator/ci/` führt es aus.
+
+Jeder Testblock, der nicht laufen kann, schreibt `skip - GRUPPE: needs WERKZEUG`, und die letzte Zeile von `tests/run.sh` zählt sie („666 passed, 0 failed, 0 skipped“). `--strict` macht jedes Überspringen zum Fehler, auch eine fehlende busybox oder ein fehlender kindle-devkit-Checkout. Ohne `ruff` oder `actionlint` im `PATH` nutzt `tools/check-all.sh` die festgelegte Version über `uvx`, wenn es installiert ist.
+
+Die Symbol-Tests vergleichen die PNG-Dateien Byte für Byte. Die eingecheckten PNGs entstanden unter Arch Linux: komprimiert von zlib-ng-compat 2.3.3, die Namen gezeichnet mit dem DejaVu Serif Bold aus `ttf-dejavu` 2.37+18+g9b5d1b2f. Eine andere zlib ergibt dieselben Pixel in anderen Bytes, und Debians DejaVu 2.37 hat für einige Buchstaben andere Umrisse; damit schlagen diese Tests fehl. `tools/dev-check.sh` zeigt es in den Zeilen `zlib-ng-compat` und `dejavu-arch-build`; der Container hat beides.
+
+**Entwicklungs-Container.** `tools/dev/Containerfile` (Ubuntu 24.04) hat jedes Werkzeug von `--full` in einer festen Version: Ubuntu-Pakete aus einem datierten Snapshot, `shellcheck`, `ruff`, `actionlint` und `node` von ihren Release-Seiten, busybox 1.28.3 und 1.34.1 und zlib-ng aus den Quellen gebaut, jeder Download per SHA-256 geprüft. Darin läuft `tools/check-all.sh --strict` ohne übersprungenen Test:
+
+```sh
+podman build -t kindle-dev -f tools/dev/Containerfile tools/dev
+podman run --rm --userns=keep-id -v "$PWD:/src/kindle-tailscale:Z" -v "$PWD/../kindle-devkit:/src/kindle-devkit:Z" \
+    -w /src/kindle-tailscale kindle-dev sh tools/check-all.sh --strict
+```
+
+Der zweite Befehl bindet auch den kindle-devkit-Checkout daneben ein, für die gemeinsamen Dateien. `.github/workflows/check.yml` macht dasselbe bei jedem Push auf `main` und jedem Pull Request, mit dem Image im Cache zwischen den Läufen.
+
+**Gemeinsame Dateien.** `tools/dev-check.sh`, `tools/check-all.sh`, `tools/dev-requirements.tsv`, `tools/sync-devtools.sh`, `tools/dev/` und `.github/workflows/check.yml` sind in kindle-tailscale und kindle-devkit gleich. Ändere sie in kindle-devkit, führe dort `sh tools/sync-devtools.sh --write` aus, committe, und kopiere sie hierher mit `sh tools/sync-devtools.sh <kindle-devkit-Checkout> [Commit]`. `sh tools/sync-devtools.sh --check [<kindle-devkit-Checkout>]` (Teil von `--fast`) schlägt fehl, wenn eine Datei nur in einem Repository geändert wurde.
 
 `tests/run.sh` baut für jeden Test einen falschen Kindle in einem Temp-Ordner. Platzhalter-Programme ersetzen `tailscale`, `tailscaled`, `uname`, `df`, `curl`, `ps`, `mntroot`, `iptables`, `lipc-set-prop`, `lipc-get-prop`, `sqlite3`, `tcpsvd`, `setsid`, `insmod`, `rmmod`, `modprobe`, `mknod` und `pidof`. Für den KOReader-Proxy bauen die Tests einen falschen KOReader-Ordner. Sein `luajit` ruft das `luajit` des Computers auf, und ein kleiner Ersatz vertritt `frontend/dump.lua`. Kein Test verändert das echte System.
 
@@ -73,6 +108,8 @@ Neu in 0.9.0: die TUN-Reihenfolge des Systems, die Modul-Prüfung nach vermagic 
 - ohne Pillow: die Größenprüfung der Symbole; ohne `rsvg-convert` oder DejaVu Serif: die Prüfung, dass die Symbole aus der Quelle stammen
 - ohne `python3`: die Modul-Prüfungen mit geänderten Kopien (`tests/ko-variant.py`); ohne GNU `tar`: die Prüfungen des Paket-Archivs
 - ohne busybox: der Pipe-Test von `launch.sh start` läuft mit der Shell des Rechners (bash behält keine Kopie der Ausgabe und zeigte den alten Fehler nicht)
+
+`tools/check-all.sh` listet diese übersprungenen Tests; `tools/dev-check.sh` zeigt vorher, welche Werkzeuge fehlen.
 
 Die Server-Tests schicken eine fertige HTTP-Anfrage über stdin an `appkit/server.sh`. Sie brauchen kein Netz.
 
