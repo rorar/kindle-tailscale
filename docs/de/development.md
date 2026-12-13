@@ -46,7 +46,7 @@ sh tests/check-docs.sh
 ```sh
 sh tools/dev-check.sh            # welche Werkzeuge da sind, welche Tests ohne die anderen entfallen
 sh tools/check-all.sh --fast     # statische Prüfungen, etwa 15 s
-sh tools/check-all.sh            # --full: auch tests/run.sh, etwa 4 min
+sh tools/check-all.sh            # --full: auch zweimal tests/run.sh, etwa 6 min
 sh tools/check-all.sh --strict   # ein übersprungener Test zählt als Fehler (CI)
 ```
 
@@ -60,7 +60,7 @@ sh tools/check-all.sh --strict   # ein übersprungener Test zählt als Fehler (C
 
 Jeder Testblock, der nicht laufen kann, schreibt `skip - GRUPPE: needs WERKZEUG`, und die letzte Zeile von `tests/run.sh` zählt sie („666 passed, 0 failed, 0 skipped“). `--strict` macht jedes Überspringen zum Fehler, auch eine fehlende busybox oder ein fehlender kindle-devkit-Checkout. Ohne `ruff` oder `actionlint` im `PATH` nutzt `tools/check-all.sh` die festgelegte Version über `uvx`, wenn es installiert ist.
 
-Die Symbol-Tests vergleichen die PNG-Dateien Byte für Byte. Die eingecheckten PNGs entstanden unter Arch Linux: komprimiert von zlib-ng-compat 2.3.3, die Namen gezeichnet mit dem DejaVu Serif Bold aus `ttf-dejavu` 2.37+18+g9b5d1b2f. Eine andere zlib ergibt dieselben Pixel in anderen Bytes, und Debians DejaVu 2.37 hat für einige Buchstaben andere Umrisse; damit schlagen diese Tests fehl. `tools/dev-check.sh` zeigt es in den Zeilen `zlib-ng-compat` und `dejavu-arch-build`; der Container hat beides.
+Die Symbol-Tests vergleichen die PNG-Dateien Byte für Byte. Die eingecheckten PNGs entstanden unter Arch Linux: Pillow 13, komprimiert von zlib-ng-compat 2.3.3, die Namen gezeichnet mit dem DejaVu Serif Bold aus `ttf-dejavu` 2.37+18+g9b5d1b2f. Eine andere zlib ergibt dieselben Pixel in anderen Bytes, Pillow 10.2 (Ubuntu 24.04) setzt Text an eine gebrochene Position anders, und Debians DejaVu 2.37 hat für einige Buchstaben andere Umrisse; damit schlagen diese Tests fehl. `tools/dev-check.sh` zeigt es in den Zeilen `pillow`, `zlib-ng-compat` und `dejavu-arch-build`; der Container hat alle drei.
 
 **Entwicklungs-Container.** `tools/dev/Containerfile` (Ubuntu 24.04) hat jedes Werkzeug von `--full` in einer festen Version: Ubuntu-Pakete aus einem datierten Snapshot, `shellcheck`, `ruff`, `actionlint` und `node` von ihren Release-Seiten, busybox 1.28.3 und 1.34.1 und zlib-ng aus den Quellen gebaut, jeder Download per SHA-256 geprüft. Darin läuft `tools/check-all.sh --strict` ohne übersprungenen Test:
 

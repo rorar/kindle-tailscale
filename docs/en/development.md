@@ -46,7 +46,7 @@ sh tests/check-docs.sh
 ```sh
 sh tools/dev-check.sh            # which tools are there, which tests are skipped without the others
 sh tools/check-all.sh --fast     # static checks, about 15 s
-sh tools/check-all.sh            # --full: also tests/run.sh, about 4 min
+sh tools/check-all.sh            # --full: also tests/run.sh twice, about 6 min
 sh tools/check-all.sh --strict   # a skipped test counts as a failure (CI)
 ```
 
@@ -60,7 +60,7 @@ sh tools/check-all.sh --strict   # a skipped test counts as a failure (CI)
 
 Each block of tests that cannot run prints `skip - GROUP: needs TOOL`, and the last line of `tests/run.sh` counts them ("666 passed, 0 failed, 0 skipped"). `--strict` turns every skip into a failure, also a missing busybox or a missing kindle-devkit checkout. Without `ruff` or `actionlint` on `PATH`, `tools/check-all.sh` uses the pinned version through `uvx`, if it is installed.
 
-The icon tests compare the PNG files byte for byte. The committed PNGs were made on Arch Linux: compressed by zlib-ng-compat 2.3.3, the names drawn with the DejaVu Serif Bold of `ttf-dejavu` 2.37+18+g9b5d1b2f. Another zlib gives the same pixels in other bytes, and Debian's DejaVu 2.37 has other outlines for some letters; with them these tests fail. `tools/dev-check.sh` shows it in the lines `zlib-ng-compat` and `dejavu-arch-build`; the container has both.
+The icon tests compare the PNG files byte for byte. The committed PNGs were made on Arch Linux: Pillow 13, compressed by zlib-ng-compat 2.3.3, the names drawn with the DejaVu Serif Bold of `ttf-dejavu` 2.37+18+g9b5d1b2f. Another zlib gives the same pixels in other bytes, Pillow 10.2 (Ubuntu 24.04) places text at a fractional position differently, and Debian's DejaVu 2.37 has other outlines for some letters; with them these tests fail. `tools/dev-check.sh` shows it in the lines `pillow`, `zlib-ng-compat` and `dejavu-arch-build`; the container has all three.
 
 **Development container.** `tools/dev/Containerfile` (Ubuntu 24.04) has every tool of `--full` at a fixed version: Ubuntu packages from a dated snapshot, `shellcheck`, `ruff`, `actionlint` and `node` from their release pages, busybox 1.28.3 and 1.34.1 and zlib-ng built from source, each download checked by SHA-256. In it `tools/check-all.sh --strict` runs with nothing skipped:
 
