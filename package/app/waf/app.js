@@ -71,8 +71,13 @@
             setText("state-text", t("lost"));
             AK.setIcon($("dot"), "off");
             show("login-card", false);
+            show("main", false);
+            setText("b-reload", AK.kt("reload"));
+            show("b-reload", true);
             return;
         }
+        show("main", true);
+        show("b-reload", false);
         AK.setLang(s.lang);
         setText("state-text", t(s.state || "unknown"));
         AK.setIcon($("dot"), stateIcon(s));
@@ -313,8 +318,10 @@
         return (m === "custom" || m === "off") ? m : "auto";
     }
 
+    // Without a status (no connection to the app) the gear still opens:
+    // the settings need the status, so it shows the reason and Reload.
     function openSettings() {
-        if (!status) { return; }
+        if (!status) { openSettingsLost(); return; }
         var s = status, cur = tunModule(), html, i, m, sub;
         html = '<div class="dtitle">' + esc(t("settings")) + "</div>" +
             '<div class="dsub">' + esc(t("advanced")) + "</div>" +
@@ -336,9 +343,12 @@
         html += '<div class="dsub">' + esc(t("hints")) + "</div>" +
             '<div class="dinfo">' + esc(t("hintsHelp")) + "</div>" +
             AK.button("hints", esc(t("hintsAgain")), "", "set-hints");
+        html += '<div class="dinfo">' + esc(t("reloadHelp")) + "</div>" +
+            AK.button("reload", esc(AK.kt("reload")), "", "set-reload");
         html += AK.button("close", esc(t("close")), "cancel", "set-close");
         AK.dialog(html, function (a) {
             if (!a || a === "close") { closeOverlay(); return; }
+            if (a === "reload") { AK.reload(); return; }
             if (a === "pick") { pickKoFolder(); return; }
             if (a === "hints") { hintsAgain(); return; }
             if (a.indexOf("tm:") === 0) {
@@ -347,6 +357,17 @@
                 if (m === tunModule()) { return; }
                 setTunModule(m);
             }
+        });
+    }
+
+    function openSettingsLost() {
+        AK.dialog('<div class="dtitle">' + esc(t("settings")) + "</div>" +
+            '<div class="dinfo">' + esc(t("lost")) + "</div>" +
+            '<div class="dinfo">' + esc(t("reloadHelp")) + "</div>" +
+            AK.button("reload", esc(AK.kt("reload")), "next", "set-reload") +
+            AK.button("close", esc(t("close")), "cancel", "set-close"), function (a) {
+            if (a === "reload") { AK.reload(); return; }
+            closeOverlay();
         });
     }
 
@@ -944,6 +965,7 @@
     AK.bindPress("b-tun-report", function () { run("report"); });
     AK.bindPress("b-tun-settings", openSettings);
     AK.bindPress("b-settings", openSettings);
+    AK.bindPress("b-reload", function () { AK.reload(); });
     AK.bindPress("b-oknote", openOldKernelDialog);
     AK.bindPress("b-update", openVersionsDialog);
     AK.bindPress("b-ob", startOnboarding);

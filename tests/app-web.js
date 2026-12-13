@@ -37,8 +37,8 @@ function i18n() {
     return out;
 }
 
-function page(lang) {
-    var clock = 1000000, timers = [], seq = 0, ids = {}, requests = [];
+function page(lang, windowName) {
+    var clock = 1000000, timers = [], seq = 0, ids = {}, requests = [], scripts = [], reloads = [];
     var docCapture = {}, docBubble = {}, winListeners = {};
 
     function Elem(tag, id) {
@@ -85,7 +85,12 @@ function page(lang) {
     Elem.prototype.addEventListener = function (type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); };
     Elem.prototype.getAttribute = function (n) { return this.attrs.hasOwnProperty(n) ? this.attrs[n] : null; };
     Elem.prototype.setAttribute = function (n, v) { this.attrs[n] = String(v); };
-    Elem.prototype.appendChild = function (c) { if (c.id) { ids[c.id] = c; } };
+    Elem.prototype.appendChild = function (c) {
+        if (c.id) { ids[c.id] = c; }
+        c.parentNode = this;
+        if (c.tagName === "SCRIPT") { scripts.push(c); }
+    };
+    Elem.prototype.removeChild = function (c) { c.parentNode = null; };
     Elem.prototype.getElementsByTagName = function (tag) {
         return this.all.filter(function (e) { return e.tagName === tag.toUpperCase(); });
     };
@@ -122,6 +127,8 @@ function page(lang) {
         pageYOffset: 0, innerHeight: 1400,
         AK_SESSION: { port: 45000, token: "0123456789abcdef0123456789abcdef", autotest: "", lang: lang || "en" },
         AK_I18N: i18n(),
+        name: windowName || "",
+        location: { reload: function (force) { reloads.push({ at: clock, force: force }); } },
         scrollTo: function (x, y) { window.pageYOffset = y; },
         addEventListener: function (type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); }
     };
@@ -196,8 +203,19 @@ function page(lang) {
         dispatch(el, { type: "mouseup", screenX: 100, screenY: to, which: 0, preventDefault: function () {} });
         advance(300);
     }
+    // loadScript(sess) lets the last script the page added load: session.js
+    // with this AK_SESSION, or a missing file (null).
+    function loadScript(sess) {
+        var el = scripts[scripts.length - 1];
+        if (!el) { return false; }
+        if (sess === null) { el.onerror(); return true; }
+        window.AK_SESSION = sess;
+        el.onload();
+        return true;
+    }
     return { AK: ctx.AK, body: body, ids: ids, requests: requests, advance: advance, tap: tap, swipe: swipe,
-             pending: pending, answerAll: answerAll, hidden: hidden };
+             pending: pending, answerAll: answerAll, hidden: hidden, scripts: scripts, reloads: reloads,
+             loadScript: loadScript, window: window };
 }
 
 // A status like the one of a Kindle that ran 0.7.1: connected, Taildrop in
@@ -322,6 +340,9 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
     var r = p.pending("set");
     check("× hides the expiry note at once and stores the date", p.hidden("expiry") && !!r && r.url.indexOf("set?k=expiry_note&v=2027-06-01&") > 0);
     r.answer(0, null);
+    // No answer: the kit reads session.js first (app kit 2.1); the same
+    // session, so the app gets the failure.
+    p.loadScript({ port: 45000, token: "0123456789abcdef0123456789abcdef" });
     check("if storing fails, the expiry note comes back", !p.hidden("expiry"));
     p.tap("b-expiry-close");
     p.pending("set").answer(200, status({ key_expiry: "2027-06-01T10:00:00Z", expiry_note: "2027-06-01" }));
@@ -429,6 +450,76 @@ function hexOf(text) { return Buffer.from(text, "utf8").toString("hex"); }
           p.AK.dialogOpen() && p.ids.tddirin.value === "/mnt/us/documents");
     p.tap("tddir-cancel");
     check("Cancel closes the folder dialog", !p.AK.dialogOpen() && !p.pending("set"));
+}());
+
+// ------------------------------------------------------------ connection and reload
+
+// Finger test of 0.9.1 (2026-12-13 19:35, Paperwhite 4): the app said "No
+// connection to the app", also after closing and opening it again, and
+// the gear did nothing. The paused page held the port and token of an
+// earlier opening; the new session.js named another.
+var SESSION = { port: 45000, token: "0123456789abcdef0123456789abcdef", autotest: "", lang: "en" };
+function failStatus(p) {
+    var r = p.pending("status");
+    if (r) { r.answer(0, null); }
+    return !!r;
+}
+
+(function () {
+    var p = page();
+    p.answerAll("status", status());
+    check("with a status the Reload button is hidden and the main button shows", p.hidden("b-reload") && !p.hidden("main"));
+    p.advance(11000);
+    failStatus(p);
+    check("no answer: the page reads session.js again", p.scripts.length === 1 && /^session\.js\?_=/.test(p.scripts[0].src));
+    p.loadScript(SESSION);
+    check("the same session: the page says there is no connection", /No connection to the app/.test(p.ids["state-text"].textContent));
+    check("with the connection error the page shows Reload instead of the main button",
+          !p.hidden("b-reload") && p.hidden("main") && p.ids["b-reload"].textContent === "Reload");
+    p.tap("b-settings");
+    check("the gear opens also without a connection: the reason and Reload",
+          p.AK.dialogOpen() && /Settings/.test(p.ids["ak-overlay"].innerHTML) &&
+          /No connection to the app/.test(p.ids["ak-overlay"].innerHTML) && !!p.ids["set-reload"]);
+    p.tap("set-reload");
+    check("Reload in the settings reloads the page", p.reloads.length === 1 && p.reloads[0].force === true);
+    p.tap("set-close");
+    p.tap("b-reload");
+    check("the Reload button reloads the page", p.reloads.length === 2);
+}());
+
+(function () {
+    var p = page();
+    p.answerAll("status", status());
+    p.advance(11000);
+    failStatus(p);
+    p.loadScript({ port: 46367, token: "ffffffffffffffffffffffffffffffff", autotest: "", lang: "en" });
+    check("reopened with a new session: the page reloads once by itself", p.reloads.length === 1);
+    check("and does not show the connection error before that", !/No connection/.test(p.ids["state-text"].textContent));
+}());
+
+(function () {
+    // The page right after an automatic reload still got the old session.
+    var p = page("en", "ak-reload:" + (1000000 - 2000)), r;
+    failStatus(p);
+    p.loadScript({ port: 46367, token: "ffffffffffffffffffffffffffffffff", autotest: "", lang: "en" });
+    r = p.pending("status");
+    check("no second reload within 30 s: the status goes to the new port with the new token",
+          p.reloads.length === 0 && r && /127\.0\.0\.1:46367\/api\/status\?t=ffffffffffffffffffffffffffffffff&/.test(r.url));
+    r.answer(200, status());
+    check("then the page shows the status", p.ids.main.textContent === "Disconnect" && !/ak-busy/.test(p.body.className));
+    p.tap("b-settings");
+    check("and the gear opens the full settings", p.AK.dialogOpen() && /Advanced/.test(p.ids["ak-overlay"].innerHTML));
+    check("the settings have Reload at the end", !!p.ids["set-reload"] &&
+          p.ids["ak-overlay"].innerHTML.indexOf('id="set-reload"') < p.ids["ak-overlay"].innerHTML.indexOf('id="set-close"'));
+}());
+
+(function () {
+    // app_reload (kdev app reload kindle-tailscale): answer 205.
+    var p = page();
+    p.answerAll("status", status());
+    p.advance(11000);
+    p.pending("status").answer(205, null);
+    check("answer 205 reloads the page", p.reloads.length === 1);
 }());
 
 // ------------------------------------------------------------ settings

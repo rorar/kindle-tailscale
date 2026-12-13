@@ -42,7 +42,7 @@ TS_SOCK=/var/run/tailscale/tailscaled.sock
 TS_WAF=io.github.rorar.kindletailscale
 TS_RUN=/tmp/kindle-tailscale
 
-ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_autostart ts_upgrade ts_uninstall"
+ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_upgrade ts_uninstall"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -344,6 +344,63 @@ sc_ts_render() {
     info "dark share of the screen: ${ink:-?} (screenshot $VM_ROW/ts-app.png)"
     hcheck "screen shows content (dark share > 0.01)" python3 -I -c "import sys; sys.exit(0 if float('${ink:-0}') > 0.01 else 1)"
     rm -f "$shot.ppm"
+}
+
+# page_clients PORT: the client ports of connections to the app server on
+# PORT (netstat keeps closed ones for a minute as TIME_WAIT).
+page_clients() {
+    vm_ssh "netstat -tn 2>/dev/null | awk '\$4 == \"127.0.0.1:$1\" { print \$5 }' | sort -u"
+}
+
+# Finger test of 0.9.1 (Paperwhite 4, 2026-12-13): "No connection to the
+# app", also after closing and opening it again. The paused page kept the
+# port and token of its first opening, while each opening wrote a new
+# session.js and server (the kit's ps did not see mesquite, which runs as
+# framework). Open, close and open again five times: every time the page
+# must ask the server of the port in session.js (new client connections
+# on it), and at the end the settings open (AK_AUTOTEST taps the gear).
+sc_ts_reopen() {
+    ensure_installed
+    local i port before after new shot kept
+    vm_ssh "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; sleep 3; true"
+    local l0
+    l0=$(vm_ssh "cat $TS_RUN/kindle-tailscale.log 2>/dev/null | wc -l")
+    for i in 1 2 3 4 5 6; do
+        vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+        port=$(session_field port)
+        before=$(page_clients "$port")
+        # The page asks every 10 s (2.5 s while Tailscale starts).
+        new=""
+        local n=0
+        while [ "$n" -lt 8 ]; do
+            sleep 5
+            after=$(page_clients "$port")
+            new=$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep -c . || true)
+            [ "${new:-0}" -gt 0 ] && break
+            n=$((n + 1))
+        done
+        hcheck "opening $i: the page asks the server of session.js (port $port, $new new connections)" test "${new:-0}" -gt 0
+        if [ "${new:-0}" -eq 0 ]; then
+            g "date; cat /var/local/mesquite/kindle-tailscale/session.js; netstat -tn | grep ':$port '; ps -ef | grep -v grep | grep -e mesquite -e tcpsvd -e app-watch; tail -n 8 $TS_RUN/kindle-tailscale.log; tail -n 30 /var/log/messages | grep -i -e appmgr -e mesquite -e kindletailscale"
+        fi
+        check "opening $i: the app is in front" "lipc-get-prop com.lab126.appmgrd activeApp | grep -qx $TS_WAF"
+        shot=$LOG_DIR/$VM_ROW/ts-reopen-$i
+        vm_screenshot "$shot.png"
+        # Close: back to the home screen; the watcher ends the session.
+        vm_ssh "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
+        vm_wait_guest 20 "! lipc-get-prop com.lab126.appmgrd activeApp | grep -qx $TS_WAF && test ! -e /var/local/mesquite/kindle-tailscale/session.js" || true
+        sleep 2
+    done
+    kept=$(vm_ssh "tail -n +$((${l0:-0} + 1)) $TS_RUN/kindle-tailscale.log | grep -c 'page kept'" || true)
+    info "openings that kept the paused page: ${kept:-0} of 6"
+    hcheck "the paused page was kept at least four times (the kit sees mesquite)" test "${kept:-0}" -ge 4
+    check "no Application Error of the app" "! grep -q 'default_alert_displayed:app_lipc_id=$TS_WAF:' /var/log/messages"
+    # The settings: the page loads again with the test hook, which taps the gear.
+    vm_ssh "cd /tmp; AK_AUTOTEST=b-settings sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+    sleep 15
+    vm_screenshot "$LOG_DIR/$VM_ROW/ts-reopen-settings.png"
+    info "screenshots $VM_ROW/ts-reopen-1..6.png and ts-reopen-settings.png (the settings)"
+    vm_ssh "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
 }
 
 sc_ts_autostart() {

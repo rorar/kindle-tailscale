@@ -829,6 +829,9 @@ case "${1:-}" in
     kmod-fetch) do_kmod_fetch ;;
     app) do_app ;;
     app-watch) app_watch "${2:-}" "${3:-}" ;;
+    # The open page loads again without closing the app (app kit 2.1,
+    # kdev app reload kindle-tailscale); exit 1: not open, 2: no request.
+    app-reload) app_reload ;;
     quick-on) do_quick on ;;
     quick-off) do_quick off ;;
     quick) do_quick "${2:-}" ;;

@@ -365,6 +365,52 @@ backend_state() {
         sed -n 's/.*"BackendState"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
 }
 
+# self_status prints "tailscale status --json --peers=false" once; the
+# helpers below read BackendState, the IPv4 address, the tag and the key
+# expiry from it (each start of the tailscale program takes about 0.25 s
+# on a Paperwhite 4; the app's status asked six times, about 4 s).
+self_status() {
+    ts status --json --peers=false 2>/dev/null
+}
+
+# state_of, ip4_of, tagged_of, expiry_of JSON: fields of self_status.
+state_of() {
+    printf '%s\n' "$1" | sed -n 's/.*"BackendState"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
+ip4_of() {
+    printf '%s\n' "$1" | awk '/"TailscaleIPs"/ { f = 1; next }
+        f && /\]/ { exit }
+        f && match($0, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/) { print substr($0, RSTART, RLENGTH); exit }'
+}
+tagged_of() {
+    printf '%s\n' "$1" | grep -q '"tag:'
+}
+expiry_of() {
+    printf '%s\n' "$1" | sed -n 's/.*"KeyExpiry"[[:space:]]*:[[:space:]]*"\([0-9T:.Z+-]*\)".*/\1/p' | head -n 1
+}
+
+# ts_version_cached prints the first line of "tailscale version" and
+# returns 0 if both programs are present and it runs (as binaries_ok). The
+# answer is kept in $RUN_DIR/tsver for the same two files (inode, size and
+# time in "ls -lin"), so the app's status starts the program only after a
+# change.
+ts_version_cached() {
+    [ -f "$TS" ] && [ -f "$TSD" ] || return 1
+    # Two fixed paths; ls -lin is the fingerprint (find -printf is not in busybox).
+    # shellcheck disable=SC2012
+    _tk=$(ls -lin "$TS" "$TSD" 2>/dev/null | tr -s ' ' | tr '\n' '|')
+    if [ -f "$RUN_DIR/tsver" ] && [ "$(head -n 1 "$RUN_DIR/tsver")" = "$_tk" ]; then
+        sed -n 2p "$RUN_DIR/tsver"
+        return 0
+    fi
+    _tv=$("$TS" version 2>/dev/null) || return 1
+    _tv=$(printf '%s\n' "$_tv" | head -n 1)
+    mkdir -p "$RUN_DIR" &&
+        printf '%s\n%s\n' "$_tk" "$_tv" >"$RUN_DIR/tsver.$$" &&
+        mv -f "$RUN_DIR/tsver.$$" "$RUN_DIR/tsver"
+    printf '%s\n' "$_tv"
+}
+
 # self_tagged returns 0 if this Kindle has an ACL tag in the tailnet.
 # Taildrop does not work with tagged devices.
 self_tagged() {

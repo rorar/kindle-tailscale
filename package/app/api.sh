@@ -17,20 +17,27 @@ status_json() {
     _running=false
     _state=Stopped
     _ip=""
+    _self=""
+    _tagged=false
+    _expiry=""
     if daemon_pid >/dev/null; then
         _running=true
-        _state=$(backend_state)
+        # One start of the tailscale program for all of its fields.
+        _self=$(self_status)
+        _state=$(state_of "$_self")
         [ -n "$_state" ] || _state=Starting
-        _ip=$(ts ip -4 2>/dev/null | head -n 1)
+        _ip=$(ip4_of "$_self")
+        tagged_of "$_self" && _tagged=true
+        _expiry=$(expiry_of "$_self")
     fi
-    _tsver=""
-    binaries_ok && _tsver=$("$TS" version 2>/dev/null | head -n 1)
+    _bin=false
+    _tsver=$(ts_version_cached) && _bin=true
     _url=""
     [ "$_state" != Running ] && _url=$(head -n 1 "$LOGIN_URL_FILE" 2>/dev/null)
     printf '{"ok":true,%s,"kernel_ok":%s,"kernel_level":%s,"kernel_usable":%s,"old_kernel":%s,"kernel":%s,"kernel_short":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"mode_setting":%s,"tun_reason":%s,"tun_module":%s,"tun_system":%s,"custom_ko":%s,"custom_vermagic":%s,"custom_same_kernel":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"taildrop_dir":%s,"taildrop_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,%s}' \
         "$(kit_status_fields)" "$(json_bool kernel_ok)" "$(json_str "$(kernel_level)")" "$(json_bool kernel_usable)" \
         "$(json_str "$(get old_kernel)")" "$(json_str "$(sys uname -r)")" "$(json_str "$(kernel_short)")" \
-        "$(json_bool binaries_ok)" "$_running" \
+        "$_bin" "$_running" \
         "$(json_str "$_state")" "$(json_str "$_ip")" "$(json_str "$(get hostname)")" \
         "$(json_str "$([ "$_running" = true ] && current_mode)")" "$(json_str "$(get mode)")" "$(json_str "$(tun_reason)")" \
         "$(json_str "$(get tun_module)")" "$(json_str "$(system_tun)")" \
@@ -42,8 +49,8 @@ status_json() {
         "$(json_str "$(ak_quick_selected | tr '\n' ',' | sed 's/,$//')")" \
         "$([ "$(get ssh)" = on ] && echo true || echo false)" \
         "$(json_str "$(get auto_update)")" "$(json_str "$(get onboarding)")" \
-        "$([ "$_running" = true ] && self_tagged && echo true || echo false)" \
-        "$(json_str "$([ "$_running" = true ] && key_expiry)")" "$(json_str "$(get expiry_note)")" \
+        "$_tagged" \
+        "$(json_str "$_expiry")" "$(json_str "$(get expiry_note)")" \
         "$(json_str "$(get taildrop_dir)")" "$(json_str "$(get taildrop_note)")" \
         "$(json_str "$(koreader_proxy_state)")" "$([ -f "$KO_PREV" ] && echo true || echo false)" \
         "$(json_bool koreader_running)" \

@@ -84,6 +84,7 @@ logs in to a tailnet; no auth key exists.
 | `ts_launcher` | the tiles **Tailscale Start** and **Tailscale Stop** opened as the library opens them (appmgrd starts the jailbreak's sh_integration launcher), in userspace and in TUN mode; the launcher's run must end |
 | `ts_app` | app server on 127.0.0.1 only, token, Origin and Host checks, 405/404/400 |
 | `ts_render` | appmgrd puts the app in front, mesquite shows the page (screenshot not blank) |
+| `ts_reopen` | open, close and open the app again (6 openings): each time the page asks the server of the port in `session.js` (new connections on it), the paused page is kept at least 4 times, no "Application Error"; then `AK_AUTOTEST=b-settings` (screenshots `ts-reopen-*.png`) |
 | `ts_autostart` | the upstart job starts tailscaled after a real guest reboot |
 | `ts_upgrade` | `kpm install` of version +1 keeps settings, restarts tailscaled |
 | `ts_uninstall` | everything removed except node state and settings |

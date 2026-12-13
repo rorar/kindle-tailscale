@@ -63,15 +63,42 @@ make_ts_stubs() {
     cat >"$1/tailscale" <<EOF
 #!/bin/sh
 case "\$1" in --socket=*) shift ;; esac
+# Every start is counted: the app's status must not start it often.
+[ -n "\${STUB:-}" ] && [ -d "\$STUB" ] && echo "\$*" >>"\$STUB/runs"
 case "\$1" in
     version) echo "$2"; echo "  tailscale commit: test" ;;
     status)
         [ -f "\$STUB/daemon" ] || exit 1
+        # The layout of tailscale 1.106 (status --json --peers=false).
         tags=""
-        [ -f "\$STUB/tagged" ] && tags=', "Tags": ["tag:kindle"]'
+        [ -f "\$STUB/tagged" ] && tags='    "Tags": [
+      "tag:kindle"
+    ],'
         exp=""
-        [ -f "\$STUB/expiry" ] && exp=', "Self": {"KeyExpiry": "2027-06-01T10:00:00Z"}'
-        echo "{\"BackendState\": \"\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)\"\$tags\$exp}" ;;
+        [ -f "\$STUB/expiry" ] && exp='    "KeyExpiry": "2027-06-01T10:00:00Z",'
+        cat <<EOJ
+{
+  "Version": "1.106.4",
+  "BackendState": "\$(cat "\$STUB/state" 2>/dev/null || echo NeedsLogin)",
+  "TailscaleIPs": [
+    "fd7a:115c:a1e0::1",
+    "100.64.0.1"
+  ],
+  "Self": {
+    "TailscaleIPs": [
+      "100.64.0.1",
+      "fd7a:115c:a1e0::1"
+    ],
+    "Addrs": [
+      "10.0.0.5:41641"
+    ],
+\$tags
+\$exp
+    "Online": true
+  }
+}
+EOJ
+        ;;
     ip) echo 100.64.0.1 ;;
     logout) echo NeedsLogin >"\$STUB/state"; echo logout >>"\$STUB/calls" ;;
     up)
@@ -1199,7 +1226,24 @@ n=0
 while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done
 echo Running >"$STUB/state"; touch "$STUB/expiry"
 check "status reports the key expiry" 'lib key_expiry | grep -qx "2027-06-01T10:00:00Z"'
-rm -f "$STUB/expiry"
+# The app's status took about 4 s on a Paperwhite 4: six starts of the
+# tailscale program (0.25 s each). Now one status --json for state,
+# address, tag and expiry, and the version once per program file.
+touch "$STUB/tagged"
+SJ=$(lib self_status)
+check "status fields from one status --json: state, IPv4 (not the IPv6 first), tag, key expiry" '[ "$(lib state_of "$SJ")" = Running ] && [ "$(lib ip4_of "$SJ")" = 100.64.0.1 ] && lib tagged_of "$SJ" && [ "$(lib expiry_of "$SJ")" = "2027-06-01T10:00:00Z" ]'
+req "/api/status?t=$AK_TOKEN" >/dev/null
+: >"$STUB/runs"
+req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
+check "a status of a running Tailscale starts the tailscale program once" '[ "$(cat "$STUB/runs")" = "status --json --peers=false" ]'
+check "that status has state, address, tag, expiry and version" 'grep -q "\"binaries\":true,\"running\":true,\"state\":\"Running\",\"ip\":\"100.64.0.1\"" "$R/status.json" && grep -q "\"ts_version\":\"$PIN\"" "$R/status.json" && grep -q "\"tagged\":true,\"key_expiry\":\"2027-06-01T10:00:00Z\"" "$R/status.json"'
+make_ts_stubs "$R/newbin" 9.9.9
+mv -f "$R/newbin/tailscale" "$R/mnt/us/kindle-tailscale/bin/tailscale"
+check "a new tailscale program: the status reads its version again" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"ts_version\":\"9.9.9\""'
+make_ts_stubs "$R/newbin" "$PIN"
+mv -f "$R/newbin/tailscale" "$R/mnt/us/kindle-tailscale/bin/tailscale"
+rm -f "$STUB/expiry" "$STUB/tagged"
+check "without tag and expiry the status says so" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"tagged\":false,\"key_expiry\":\"\""'
 check "closing the expiry note stores the date" '[ "$(code "/api/set?k=expiry_note&v=2027-06-01&t=$AK_TOKEN")" = 200 ] && grep -q "^expiry_note=2027-06-01" "$R/mnt/us/kindle-tailscale/settings.txt"'
 check "a bad expiry_note value is refused" '[ "$(code "/api/set?k=expiry_note&v=x;y&t=$AK_TOKEN")" = 400 ]'
 check "no key expiry is reported when it is off" '[ -z "$(lib key_expiry)" ]'
