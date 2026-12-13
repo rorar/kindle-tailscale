@@ -375,7 +375,10 @@ class FirmwareFacts(unittest.TestCase):
         row = {"key": "x-1", "tun": "no_match", "kernel": "ok"}
         same = {"tun": "no_match", "kernel": "ok", "release": "4.1.15-lab126", "how": "-"}
         self.assertEqual(matrix.derived_differs(row, same), "")
-        self.assertIn("tun bundled", matrix.derived_differs(row, dict(same, tun="bundled")))
+        # builtin and the kernel level are known in both repositories;
+        # bundled/compatible/no_match only where package/kmod exists.
+        self.assertIn("tun builtin", matrix.derived_differs(row, dict(same, tun="builtin")))
+        self.assertIn("kernel old", matrix.derived_differs(row, dict(same, tun="-", kernel="old")))
         self.assertEqual(matrix.derived_differs(row, {"error": "not imported"}), "")
 
 
