@@ -31,7 +31,7 @@ mkdir -p "$BADGES"
 
 $MI --symbol "$ICONS/tailscale.svg" --name "Tailscale" --scriptlet "$SCR/kts-app.sh" --square "$APP_PNG"
 # The app tile with each update badge (app kit 3): one "# Icon:" line each.
-for st in available running failed updated; do
+for st in available running failed updated attention; do
     $MI --symbol "$ICONS/tailscale.svg" --name "Tailscale" --status "$st" --icon-line "$BADGES/$st.icon"
 done
 # Quick actions: NAME LABEL (short; the library list shows the full name of

@@ -193,8 +193,9 @@
         AK.setHtml("b-host", '<span class="hname">' + esc(s.hostname) + "</span>" + pencil());
         setActive("b-host", !s.job_running);
 
-        // Updates of the app itself (app kit 3): the note of an offered or
-        // finished update, and the row that opens "App updates".
+        // Updates of the app itself (app kit 3.1): the banner at the top
+        // (offered, running, failed or finished update, an action still to
+        // do after an update), and the row that opens "App updates".
         AK.updateNote("upd", s, { done: function () { schedule(300); } });
         setText("l-appupd", AK.kt("updTitle"));
         setText("s-appupd", appUpdateLine(s.update));
@@ -276,6 +277,9 @@
     // appUpdateLine(u) is the short line of the row "App updates".
     function appUpdateLine(u) {
         if (!u || !u.enabled) { return ""; }
+        if (u.pending === "restart-device" || u.pending === "restart-app") {
+            return AK.kt(u.pending === "restart-device" ? "updPendDevice" : "updPendApp", u.pending_version);
+        }
         if (u.state === "available") { return AK.kt("updAvailable", u.version); }
         if (u.state === "running") { return AK.kt("updRunning", u.version); }
         if (u.auto === "off") { return t("appUpdatesOff"); }

@@ -367,7 +367,7 @@ Das JSON hat einen Schlüssel und einen Wert je Zeile. Die App kann es also mit 
 ## Release
 
 1. Version in `package/manifest.json` erhöhen.
-2. `CHANGELOG.md` ergänzen.
+2. `CHANGELOG.md` ergänzen. Muss nach diesem Update der Kindle oder die App neu gestartet werden, die Markierung in den Abschnitt der Version setzen (HTML-Kommentare; siehe „Aktionen nach einem Update“ unten).
 3. Prüfen, testen, bauen.
 4. Die Dateien in `dist/` und das entpackte Paket nach persönlichen Daten durchsuchen: E-Mail-Adressen, Heimatpfade, echte IP-Adressen, Tailnet-Namen.
 5. Den Modul-Index schreiben: `bash tools/kmod/make-index.sh -o dist/kmod`.
@@ -376,3 +376,20 @@ Das JSON hat einen Schlüssel und einen Wert je Zeile. Die App kann es also mit 
 8. Prüfen: `curl -fsSL https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json` zeigt die neue Version; auf einem Kindle mit der Version davor bietet **Jetzt prüfen** in **App-Updates** sie an.
 
 Für einen Test ohne Release `dist/repo/` auf den Kindle kopieren und `update_url=file:///mnt/us/ORDNER/manifest.v2.json` setzen; eine `file://`-Quelle braucht kein WLAN. Das Emulator-Szenario `ts_selfupdate` macht genau das (siehe `tests/emulator/README.md`).
+
+### Aktionen nach einem Update
+
+Ein Release kann der App sagen, was nach dem Update zu tun ist (App-Baukasten 3.1 von kindle-devkit, Einzelheiten in dessen `docs/appkit.md`, „Actions after an update“). Im Abschnitt der Version in `CHANGELOG.md`:
+
+```markdown
+## [0.12.0] - 2027-01-10
+
+<!-- update-action: restart-device -->
+<!-- update-reason: The new tun.ko is loaded only at the start. -->
+<!-- update-reason-de: Das neue tun.ko wird erst beim Start geladen. -->
+```
+
+- `update-action`: `restart-device` (den Kindle neu starten), `restart-app` (die App schließen und wieder öffnen) oder `none` (wie keine Markierung). Alles andere bricht `tools/build.sh` ab.
+- `update-reason` (Englisch) und `update-reason-de` (Deutsch): je eine kurze Zeile, freiwillig; ein Grund ohne Aktion bricht den Build ab. Nur veröffentlichte Abschnitte (`## [X.Y.Z]`) zählen.
+
+`tools/build.sh` setzt einen Kopf vor `changes-VERSION.txt` (`Action: restart-device 0.12.0`, `Reason: …`, `Reason-de: …`, eine Leerzeile), eine `Action:`-Zeile je veröffentlichter Version mit Aktion, die neueste zuerst; ohne Markierung gibt es keinen. Die App nimmt die stärkste Aktion der Versionen, die sie überspringt. Vor dem Installieren zeigt sie einen schwarzen Hinweis („Nach diesem Update den Kindle neu starten.“) und fragt nach; danach steht oben im Banner **Bitte den Kindle neu starten, um das Update auf X abzuschließen.** mit **Neu starten**, und die Kachel in der Bibliothek trägt ein Warnzeichen, bis der Kindle neu gestartet wurde (eine andere Boot-ID) bzw. bei `restart-app` die App neu geöffnet wurde. Nur verwenden, wenn das Update ohne den Neustart nicht vollständig wirkt: Tailscale selbst startet `install.sh` bei Bedarf neu.

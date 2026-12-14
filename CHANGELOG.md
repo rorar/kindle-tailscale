@@ -6,6 +6,22 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-14
+
+<!-- update-action: none -->
+
+App updates that are easier to see and say what to do afterwards (app kit 3.1 of kindle-devkit 0.8.0).
+
+### Added
+
+- **Update banner at the top of the page**: an offered, running, failed or finished app update shows as one line with a state icon and its buttons at the very top of the app.
+- **"Update started"**: a tap on **Install** shows a short message at the bottom at once; it blocks nothing and goes away by itself.
+- **Actions after an update**: a release can say that the Kindle or the app must be restarted after it (a marker in `CHANGELOG.md`, see "Actions after an update" in `docs/en/development.md`; `tools/build.sh` writes it as a header of `changes-VERSION.txt`). The app then says so before the install and asks, shows **Restart the Kindle to finish the update to X.** with a **Restart** button afterwards, and puts a warning sign on the library tile until the Kindle was restarted (or the app opened again). Releases without the marker, like this one, need nothing.
+
+### Changed
+
+- **The buttons of App updates have icons and centred text**: **What is new**, **Check now**, **Install now**, **Try again**, **OK**, **Close**.
+
 ### Fixed (tools)
 
 - `tools/kindle-tap.sh` (development tool, not in the package): **a tap could corrupt the X server's memory and crash the user interface later.** It sent the multitouch tracking ID 4242; Amazon's X input driver (`multitouch.so`) indexes arrays of 16 entries with it, without a range check, so each tap wrote its position and time into the X server's heap (the fault behind the X crashes of a Paperwhite 4 on 2026-12-13 and 2026-12-14, found in the crash cores; the main cause there was the same bug in kindle-devkit 0.7.0). It now uses the ID 9, as kindle-devkit 0.7.1 does. It also appends (`>>`) instead of truncating, so a plain file can stand in for the device in a test, and stops if there is no touch device. Test: `tests/run.sh` reads the bytes it writes and checks every tracking ID. The package itself writes no touch events: after "Application Error" the app kit asks an installed kindle-devkit (`dismiss app-error`), whose 0.7.1 has the fix.

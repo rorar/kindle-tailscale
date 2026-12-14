@@ -1553,7 +1553,7 @@ assert t.size == (477, 729) and a.size == (240, 240) and t.mode == \"L\" and a.m
         sh "$REPO/tools/icons.sh" "$TMP_BASE/icons" >/dev/null 2>&1
         check "tile and app icon are made from tools/icons/tailscale.svg" 'cmp -s "$TMP_BASE/icons/kts-app.sh" "$REPO/package/scriptlets/kts-app.sh" && cmp -s "$TMP_BASE/icons/app.png" "$REPO/package/app/waf/icons/app.png"'
         check "every quick action tile is made by tools/icons.sh from its symbol with the app badge" 'for _q in start stop status taildrop update autostart-on autostart-off; do cmp -s "$TMP_BASE/icons/kts-$_q.sh" "$REPO/package/scriptlets/kts-$_q.sh" || exit 1; done'
-        check "the update badges of the app tile are made by tools/icons.sh" 'for _b in available running failed updated; do cmp -s "$TMP_BASE/icons/badges/$_b.icon" "$REPO/package/scriptlets/badges/$_b.icon" || exit 1; done'
+        check "the update badges of the app tile are made by tools/icons.sh" 'for _b in available running failed updated attention; do cmp -s "$TMP_BASE/icons/badges/$_b.icon" "$REPO/package/scriptlets/badges/$_b.icon" || exit 1; done'
     else
         skip "app page: icons made from tools/icons/" "rsvg-convert and DejaVu Serif Bold"
     fi

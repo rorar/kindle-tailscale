@@ -180,7 +180,9 @@ Die App selbst (nicht die Tailscale-Programme, siehe oben) schaut nach einer neu
 - **Wie oft:** **Täglich**, **Wöchentlich** (Standard) oder **Monatlich**.
 - **Jetzt prüfen.**
 
-Die App prüft nur mit WLAN. Gibt es eine neuere Version, steht oben in der App **Update verfügbar: X** mit den ersten Zeilen der Neuerungen, und die Kachel **Tailscale** in der Bibliothek hat unten rechts einen kleinen Pfeil. **Was ist neu** zeigt alles; **Jetzt installieren** startet das Update.
+Die App prüft nur mit WLAN. Gibt es eine neuere Version, steht ganz oben in der App ein Banner **Update verfügbar: X**, und die Kachel **Tailscale** in der Bibliothek hat unten rechts einen kleinen Pfeil. **Was ist neu** zeigt die Neuerungen; **Installieren** startet das Update, und unten erscheint kurz **Update gestartet**. Die Knöpfe des Dialogs haben Symbole: eine Liste (**Was ist neu**), eine Lupe (**Jetzt prüfen**), ein Pfeil in eine Schale (**Jetzt installieren**), ein Kreispfeil (**Nochmal versuchen**).
+
+**Wenn das Update einen Neustart braucht:** Ein Release kann sagen, dass danach der Kindle (oder die App) neu gestartet werden muss. Dann sagt ein schwarzer Kasten unter **Update verfügbar** das schon vor dem Installieren („Nach diesem Update den Kindle neu starten.“), und **Installieren** fragt noch einmal nach. Nach dem Update steht im Banner **Bitte den Kindle neu starten, um das Update auf X abzuschließen.** mit dem Knopf **Neu starten**, und die Kachel in der Bibliothek trägt ein Warnzeichen. Beides verschwindet von selbst, sobald der Kindle neu gestartet wurde (auch auf anderem Weg), bzw. bei einem Neustart der App, sobald du die App wieder öffnest.
 
 **Während des Updates** zeigt die Kachel drei Punkte, und die App arbeitet weiter. Tailscale bleibt verbunden: Das Update startet es nur neu, wenn die neue Version andere Tailscale-Programme oder eine andere Art zu starten mitbringt; der Modus (TUN, Userspace, Proxy) bleibt so oder so gleich. Ist das Update fertig, lädt die App neu und meldet **Aktualisiert auf X.**, und die Kachel zeigt ein Häkchen, bis du die App öffnest.
 

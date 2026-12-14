@@ -180,7 +180,9 @@ The app itself (not the Tailscale programs, see above) checks for a newer versio
 - **How often:** **Daily**, **Weekly** (default) or **Monthly**.
 - **Check now.**
 
-The app checks only with Wi-Fi. When a newer version exists, the top of the app says **Update available: X** with the first lines of what is new, and the tile **Tailscale** in the library has a small arrow at the bottom right. **What is new** shows all of it; **Install now** starts the update.
+The app checks only with Wi-Fi. When a newer version exists, a banner at the very top of the app says **Update available: X**, and the tile **Tailscale** in the library has a small arrow at the bottom right. **What is new** shows what changed; **Install** starts the update, and a short message at the bottom says **Update started**. The buttons of the dialog have icons: a list (**What is new**), a magnifier (**Check now**), an arrow into a tray (**Install now**), a circular arrow (**Try again**).
+
+**If the update needs a restart:** a release can say that the Kindle (or the app) must be restarted after it. Then a black box under **Update available** says so before you install ("After this update, restart the Kindle."), and **Install** asks once more. After the update the banner says **Restart the Kindle to finish the update to X.** with the button **Restart**, and the library tile shows a warning sign. Both go away by themselves once the Kindle was restarted (also when you restart it another way), or, for a restart of the app, when you open the app again.
 
 **During the update** the tile shows three dots and the app keeps working. Tailscale stays connected: the update starts it again only when the new version brings other Tailscale programs or another way to start them; the mode (TUN, userspace, proxy) stays the same either way. When the update is done, the app loads again and says **Updated to X.**, and the tile shows a check mark until you open the app.
 
