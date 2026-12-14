@@ -296,8 +296,10 @@ require_runtime() {
 # daemon_pid prints the PID of the running tailscaled. If the PID file is
 # stale (for example after two starts at the same time), it takes the
 # running tailscaled and repairs the file. With Tailscale SSH on, the
-# daemon runs helpers of the same program ("tailscaled be-child
-# ssh-monitor"); pidof lists them too, they are never the daemon.
+# daemon starts children of the same program ("tailscaled be-child
+# ssh-monitor", and for a moment a plain fork before that); pidof lists
+# them too. A child of a tailscaled is never the daemon, nor is a process
+# that ended between pidof and the look at it.
 daemon_pid() {
     _p=$(cat "$RUN_DIR/tailscaled.pid" 2>/dev/null)
     if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
@@ -305,9 +307,12 @@ daemon_pid() {
         return 0
     fi
     _p=""
-    for _dp in $(sys pidof tailscaled 2>/dev/null); do
+    _da=" $(sys pidof tailscaled 2>/dev/null) "
+    for _dp in $_da; do
+        _dpp=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$_dp/status" 2>/dev/null)
+        [ -n "$_dpp" ] && case "$_da" in *" $_dpp "*) continue ;; esac
         case " $(tr '\000' ' ' <"/proc/$_dp/cmdline" 2>/dev/null)" in
-            *" be-child "*) ;;
+            " "|*" be-child "*) ;;  # ended meanwhile, or a helper
             *) _p=$_dp; break ;;
         esac
     done

@@ -625,9 +625,22 @@ sleep 1
 printf '#!/bin/sh\necho %s %s\n' "$HELPER" "$LIVE" >"$R/stubs/pidof"
 echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
 check "a be-child helper of Tailscale SSH is never taken for the daemon" '[ "$(lib daemon_pid)" = "$LIVE" ] && [ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$LIVE" ]'
+printf '#!/bin/sh\necho 999998 %s %s\n' "$HELPER" "$LIVE" >"$R/stubs/pidof"
+echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
+check "a helper that ended between pidof and the look is skipped too" '[ "$(lib daemon_pid)" = "$LIVE" ]'
 printf '#!/bin/sh\necho %s\n' "$HELPER" >"$R/stubs/pidof"
 echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
 check "only a be-child helper left: no daemon" '! lib daemon_pid >/dev/null'
+# A child of the daemon for a moment before its exec has the daemon's
+# command line; its parent is a tailscaled, so it is skipped.
+sh -c 'sleep 60' &
+FORK=$!
+sleep 1
+FPARENT=$(sed -n "s/^PPid:[[:space:]]*//p" /proc/$FORK/status)
+printf '#!/bin/sh\necho %s %s\n' "$FORK" "$FPARENT" >"$R/stubs/pidof"
+echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
+check "a child of a tailscaled (its parent is listed by pidof) is skipped: the parent is the daemon" '[ "$(lib daemon_pid)" = "$FPARENT" ]'
+kill "$FORK" 2>/dev/null; wait "$FORK" 2>/dev/null
 kill "$HELPER" "$LIVE" 2>/dev/null
 wait "$HELPER" "$LIVE" 2>/dev/null
 
