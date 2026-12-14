@@ -4,7 +4,7 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.10.0] - Unreleased
+## [0.10.0] - 2026-12-14
 
 Updates of the app itself, and Tailscale stays connected during them.
 
@@ -17,6 +17,7 @@ Updates of the app itself, and Tailscale stays connected during them.
 
 ### Changed
 
+- **English first:** `README.md` is the English README, the German one is `README.de.md`. The info dialog links the README in the language of the app. The READMEs show screenshots from the emulator (`docs/images/`). The internal planning notes (`docs/plan.md`) are no longer in the repository.
 - **A restart of the user interface no longer interrupts Tailscale.** The autostart job starts on `framework_ready`, which the Kindle emits again whenever the user interface restarts (kindle-devkit's UI watchdog after a white screen, `kdev ui-restart`, Power > Restart user interface). `autostart-run` began with `start_daemon`, whose first step kills tailscaled, so each such restart gave tailscaled a new PID and about 20 s without the tailnet (seen on a Paperwhite 4). Now `autostart-run` keeps a tailscaled that runs with BackendState Running or Starting, starts the DNS keeper again in TUN mode if it is gone, and logs it (`autostart: tailscaled already runs (Running, pid N); kept`); any other state, or no answer within 20 s, starts it as before. Tests with stubs (Running, Starting, NeedsLogin, no answer, none running, DNS keeper with busybox ash) and the emulator scenario `ts_uirestart` (`initctl restart lab126_gui`: with NeedsLogin the job starts tailscaled again, with Running the PID stays).
 - **An update of the app no longer interrupts Tailscale.** Up to 0.9.1 `uninstall.sh upgrade` stopped tailscaled and `install.sh upgrade` started it again: about 25 s without the tailnet on every app update. Now tailscaled keeps running (it runs from its copy in `/var/local`), and `install.sh upgrade` starts it again only when the Tailscale programs or the start logic changed (a checksum of both, written at the start: `tsd.stamp`). The DNS keeper and the page of an open app start again from the new package. The mode (TUN, userspace, proxy) stays. The first update from 0.9.1 or older still restarts Tailscale once, because the old `uninstall.sh` stops it.
 
@@ -25,7 +26,7 @@ Updates of the app itself, and Tailscale stays connected during them.
 - **A helper of Tailscale SSH could be taken for the daemon.** With SSH on, tailscaled runs `tailscaled be-child ssh-monitor` processes of the same program, and `pidof tailscaled` lists them too (seen on a Paperwhite 4 as two PIDs; it was one daemon and its helper, not a second daemon). `daemon_pid` took the first PID of `pidof` when the PID file was stale; it now skips children of a tailscaled (also the plain fork before a `be-child` starts), `be-child` processes and PIDs that ended meanwhile. Tests with such a helper, a fork and a vanished PID.
 - App kit 3 (kindle-devkit 295def7): **KPM's colour codes in `update.log`** are gone (busybox sed knows no `\x1b`; awk now), and **the tile keeps its mark during the whole update** (KPM's `install.sh` wrote the plain tile for about 2 s before the "running" mark came back; the app entry is now written with the mark at once while an update runs).
 
-## [0.9.1] - Unreleased
+## [0.9.1] - 2026-12-13 (not released separately; part of 0.10.0)
 
 Fixes after the finger test of 0.9.0 on a Paperwhite 4.
 
@@ -62,7 +63,7 @@ Fixes after the finger test of 0.9.0 on a Paperwhite 4.
 - **Development tools in one place.** `tools/dev-requirements.tsv` lists every tool of the checks (lowest version, version in CI, required or optional, what is skipped without it, Arch and Debian packages). `tools/dev-check.sh` shows which are there and which tests are skipped without the others; it exits with 1 if a required tool is missing. `tools/check-all.sh` runs all checks (`--fast`: lint, texts, docs, vendored kit, shared files; `--full`: also `tests/run.sh` with the busybox 1.28.3 and 1.34.1 of the Kindles; `--emu`: also the emulator) and ends with a summary with the number of skipped tests; `--strict` makes every skip a failure. `tools/dev/Containerfile` (Ubuntu 24.04, fixed versions, both busybox versions built from source) runs `check-all.sh --strict` with nothing skipped; `.github/workflows/check.yml` does it on every push and pull request (not run on GitHub yet). The files come from kindle-devkit and are the same there; `tools/sync-devtools.sh` copies and checks them.
 - `tests/run.sh` prints `skip - GROUP: needs TOOL` for each block of tests that cannot run (before, most were left out without a word), and its last line counts them.
 
-## [0.9.0] - Unreleased
+## [0.9.0] - 2026-12-10 (not released separately; part of 0.10.0)
 
 ### Fixed
 
@@ -85,7 +86,7 @@ Fixes after the finger test of 0.9.0 on a Paperwhite 4.
 - Emulator tests in `tests/emulator/`: the package built from the working tree runs on emulated Kindles (eink-emulator, Amazon's firmware, jb.sh with KPM 0.2.2 and a newer KPM) through install, userspace and TUN mode, the library tiles through the jailbreak's launcher, app, autostart, upgrade and uninstall, and on Linux 3.0 the experimental path (install with the warning, start refused until `launch.sh allow-old-kernel`, then `NeedsLogin`); `matrix.py` runs the scenarios over the pinned firmware rows of `firmware.tsv`. The emulator and the firmware are fetched into `~/.cache/kindle-emu`, not into the repository.
 - Tests: 586 (447 in 0.8.0).
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-10 (not released separately; part of 0.10.0)
 
 ### Changed
 

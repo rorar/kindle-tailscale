@@ -576,7 +576,7 @@ function failStatus(p) {
     html = p.ids["ak-overlay"].innerHTML;
     check("info: the trademark note names WireGuard", /WireGuard® protocol/.test(html) && /Jason A\. Donenfeld/.test(html));
     check("info: links to the repository, README, user guide, troubleshooting and devices",
-          /github\.com\/rorar\/kindle-tailscale</.test(html) && /README\.en\.md/.test(html) && /docs\/en\/user-guide\.md/.test(html) &&
+          /github\.com\/rorar\/kindle-tailscale</.test(html) && /blob\/main\/README\.md/.test(html) && !/README\.de\.md/.test(html) && /docs\/en\/user-guide\.md/.test(html) &&
           /docs\/en\/troubleshooting\.md/.test(html) && /docs\/en\/devices\.md/.test(html));
     p.tap("ak-link-2");
     check("info: a link asks before it opens the browser", !!p.ids["ak-link-ok"] && p.starts.length === 0);
@@ -590,7 +590,7 @@ function failStatus(p) {
     q.answerAll("status", status({ lang: "de" }));
     q.tap("b-info");
     check("info: in German the links go to the German documents", /docs\/de\/user-guide\.md/.test(q.ids["ak-overlay"].innerHTML) &&
-          /blob\/main\/README\.md/.test(q.ids["ak-overlay"].innerHTML));
+          /blob\/main\/README\.de\.md/.test(q.ids["ak-overlay"].innerHTML));
 }());
 
 // Links in the words of the license and third-party texts (finger test of

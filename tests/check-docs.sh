@@ -11,7 +11,7 @@ FAIL=0
 
 NAMES=$( (sed -n 's/^# Name: //p' "$REPO"/package/scriptlets/*.sh; echo "Tailscale Install") | sort -u)
 SETTINGS=$(sed -n 's/^\([a-z_]*\)=.*/\1/p' "$REPO/package/settings.default" | sort -u)
-DOCS=$(find "$REPO" -maxdepth 1 -name 'README*.md'; find "$REPO/docs" -name '*.md' ! -name plan.md)
+DOCS=$(find "$REPO" -maxdepth 1 -name 'README*.md'; find "$REPO/docs" -name '*.md')
 
 for doc in $DOCS; do
     rel=${doc#"$REPO"/}

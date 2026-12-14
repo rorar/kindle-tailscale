@@ -494,7 +494,7 @@
         var d = AK.lang() === "de" ? "de" : "en";
         function doc(f) { return AK.repoFile(REPO, f); }
         return [{ label: t("linkRepo"), url: REPO },
-                { label: t("linkReadme"), url: doc(d === "de" ? "README.md" : "README.en.md") },
+                { label: t("linkReadme"), url: doc(d === "de" ? "README.de.md" : "README.md") },
                 { label: t("linkGuide"), url: doc("docs/" + d + "/user-guide.md") },
                 { label: t("linkTrouble"), url: doc("docs/" + d + "/troubleshooting.md") },
                 { label: t("linkDevices"), url: doc("docs/" + d + "/devices.md") }];

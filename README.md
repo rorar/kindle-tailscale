@@ -1,103 +1,115 @@
 # kindle-tailscale
 
-[English](README.en.md)
+[Deutsch](README.de.md)
 
-> **Inoffizielle App.** kindle-tailscale stammt nicht von Tailscale Inc. oder Amazon und wird von ihnen weder empfohlen noch unterstützt. „Tailscale“ ist eine Marke von Tailscale Inc., „Kindle“ und „Amazon“ sind Marken von Amazon.com, Inc. oder verbundenen Unternehmen. Siehe [NOTICE.md](NOTICE.md) und [THIRD_PARTY.md](THIRD_PARTY.md).
+> **Unofficial app.** kindle-tailscale is not made, endorsed, or supported by Tailscale Inc. or by Amazon. "Tailscale" is a trademark of Tailscale Inc. "Kindle" and "Amazon" are trademarks of Amazon.com, Inc. or its affiliates. See [NOTICE.md](NOTICE.md) and [THIRD_PARTY.md](THIRD_PARTY.md).
 
-kindle-tailscale verbindet einen Kindle mit Jailbreak mit deinem [Tailscale](https://tailscale.com)-Netz. Danach erreicht KOReader deine Bücher-Server über eine feste, verschlüsselte Verbindung, zu Hause und unterwegs. Das Paket installierst du mit KPM, dem Paketmanager moderner Kindle-Jailbreaks. Du bedienst es über die App „Tailscale“ in der Bibliothek.
+kindle-tailscale connects a jailbroken Kindle to your [Tailscale](https://tailscale.com) network. KOReader can then reach your book servers over a fixed, encrypted connection, at home and on the road. You install the package with KPM, the package manager of modern Kindle jailbreaks. You operate it through the app "Tailscale" in the library.
 
-Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. Es enthält sie nicht.
+The package downloads the Tailscale programs from pkgs.tailscale.com and checks them. It does not contain them.
 
-## Funktionen
+<p>
+<img src="docs/images/app-main.png" width="260" alt="The app Tailscale: state Off, device name kindle, Connect, Taildrop, target folder, Tailscale programs, app updates, autostart, quick actions">
+<img src="docs/images/settings-advanced.png" width="260" alt="Settings, Advanced: TUN module Automatic, Do not use tun.ko, Own tun.ko">
+<img src="docs/images/taildrop-folder.png" width="260" alt="Folder for Taildrop: folder picker with One level up, New folder, Rename, Choose this folder">
+</p>
+<p>
+<img src="docs/images/app-start.gif" width="260" alt="Animation: the app opens with its loading screen, shows the state, then Change opens the folder picker for Taildrop">
+<img src="docs/images/library-tiles.png" width="390" alt="Library tiles of Tailscale and Kindle Devkit; the round mark at the bottom right shows an app update (arrow: available, check mark: updated)">
+</p>
 
-- **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick mit Status-Symbol und ein Knopf zum Verbinden und Trennen
-- **Einrichtungs-Assistent:** 9 Schritte von der Sprache bis zum Autostart, mit Anmeldung, Netzwerkmodus, KOReader-Proxy und einem Test deines Bücher-Servers über Tailscale
-- **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
-- **Gerätename:** gib dem Kindle einen eigenen Namen in deinem Tailnet, zum Beispiel kindle-anna, in der App und im Einrichtungs-Assistenten
-- **Quick Actions** auf Wunsch: bis zu 7 einzelne Einträge in der Bibliothek, einzeln wählbar in der App
-- **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Die App nutzt zuerst das eigene TUN des Kindle und lädt dann nichts herunter; unter **Einstellungen > Erweitert** lädt sie dein eigenes `tun.ko` oder gar kein Modul. Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung. Den **Netzwerkmodus** (Automatisch, TUN, Nur Proxy) wählst du in der App.
-- **Proxy für KOReader** auf `127.0.0.1:1055`, SOCKS5 und HTTP. Die App trägt ihn in KOReader ein, mit Sicherung und Rückgängig.
-- **Taildrop:** Dateien vom Handy an den Kindle schicken. Die App wartet bis zu 5 Minuten, und du kannst das Warten abbrechen. Den Zielordner wählst du in der App (Standard `/mnt/us/taildrop`). Nicht möglich auf einem Kindle mit ACL-Tag.
-- **Update** der Tailscale-Programme, mit Prüfsumme, auch offline
-- **Automatisches Update** einmal pro Woche, mit Prüfung: Läuft die neue Version nicht, kommt die alte zurück. Rückkehr zu einer von 2 gespeicherten Versionen oder Download einer älteren.
-- **App-Updates:** Die App schaut nach einer neueren Version von sich selbst (nur mit WLAN, standardmäßig wöchentlich), zeigt „Update verfügbar“ und ein Zeichen auf ihrer Kachel in der Bibliothek und aktualisiert sich über KPM, mit dem Weg zurück, falls die neue Version nicht funktioniert. Tailscale bleibt beim App-Update verbunden.
-- **Sprachen:** Deutsch und Englisch, automatisch wie der Kindle. Eine neue Sprache ist eine Datei und ein Flaggenbild.
-- **Autostart** auf Wunsch, mit Bestätigung und Notschalter
-- **Kein dauerhafter Dienst** mit root-Rechten: Der App-Server läuft nur, solange die App offen ist. Keine Änderung am Systembereich ohne deine Zustimmung
-- Geräteschlüssel **außerhalb des USB-Speichers**
+<sub>Screenshots from the emulator (Paperwhite 4, firmware 5.18.1, no network, not logged in). The device name is the default, kindle.</sub>
 
-## Geräte
+## Features
 
-**Regel:** Unterstützt ist jeder Kindle mit Jailbreak und KPM (Plattform `kindlepw2` oder `kindlehf`) und Linux 3.2 oder neuer (Tailscale ist in Go geschrieben, und Go nennt 3.2 als Minimum). Auf so einem Kindle geht der Proxy-Modus immer: KOReader und andere Programme mit Proxy-Einstellung erreichen das Tailnet. Der TUN-Modus (jedes Programm) hängt vom Kernel ab. Linux 3.0 ist experimentell (Gruppe 4). Ein älterer Kernel wird mit Grund abgelehnt.
+- **App "Tailscale":** one single entry in the library, the state at a glance with a status icon, and one button to connect and disconnect
+- **Setup assistant:** 9 steps from the language to the autostart, with login, network mode, KOReader proxy, and a test of your book server through Tailscale
+- **Login with a QR code:** scan it with your phone, or use an auth key file
+- **Device name:** give the Kindle its own name in your tailnet, for example kindle-anna, in the app and in the setup assistant
+- **Quick actions** if you want them: up to 7 single entries in the library, each one selectable in the app
+- **TUN for every program**, also on the Paperwhite 4 (bundled kernel module). The app uses the Kindle's own TUN first and downloads nothing then; **Settings > Advanced** can load your own `tun.ko` or no module at all. Every program on the Kindle reaches the tailnet and its names, without a proxy setting. You choose the **network mode** (Automatic, TUN, Proxy only) in the app.
+- **Proxy for KOReader** on `127.0.0.1:1055`, SOCKS5 and HTTP. The app enters it in KOReader, with backup and undo.
+- **Taildrop:** send files from your phone to the Kindle. The app waits up to 5 minutes, and you can cancel the wait. You choose the target folder in the app (default `/mnt/us/taildrop`). Not possible on a Kindle with an ACL tag.
+- **Update** of the Tailscale programs, with checksum, also offline
+- **Automatic update** once a week, with a check: if the new version does not work, the old one comes back. Go back to one of 2 kept versions, or download an older one.
+- **App updates:** the app checks for a newer version of itself (only with Wi-Fi, weekly by default), shows "Update available" and a mark on its library tile, and updates itself through KPM, with the way back if the new version does not work. Tailscale stays connected during an app update.
+- **Languages:** German and English, automatically like the Kindle. A new language is one file and a flag image.
+- **Autostart** if you want it, with confirmation and a kill switch
+- **No continuous service** with root rights: the app server runs only while the app is open. No change to the root file system without your consent
+- Node key **outside USB storage**
 
-Wie jeder Eintrag geprüft wurde:
+## Devices
 
-- **Gerät**: auf einem echten Kindle getestet. Nur der Paperwhite 4 mit Firmware 5.18.1.
-- **Emulator**: in einem Emulator mit Amazons Original-Firmware und Jailbreak getestet (Installation, Proxy-Modus, TUN-Modus, App-Server), nicht auf einem echten Gerät dieses Modells.
-- **Firmware**: aus Amazons Update-Paket gelesen (Kernel-Version und -Konfiguration), nicht ausgeführt.
+**Rule:** supported is every Kindle with a jailbreak and KPM (platform `kindlepw2` or `kindlehf`) and Linux 3.2 or newer (Tailscale is written in Go, which names 3.2 as its minimum). On such a Kindle the proxy mode always works: KOReader and other programs with a proxy setting reach the tailnet. TUN mode (every program) depends on the kernel. Linux 3.0 is experimental (group 4). An older kernel is refused with the reason.
 
-Vier Gruppen und der abgelehnte Rest:
+How each entry was checked:
 
-**1. TUN im Kernel eingebaut** (MediaTek, ab 2021): kein Modul, TUN geht sofort.
+- **device**: tested on a real Kindle. Only the Paperwhite 4 with firmware 5.18.1.
+- **emulator**: tested in an emulator with Amazon's original firmware and a jailbreak (install, proxy mode, TUN mode, app server), not on a real device of this model.
+- **firmware**: read from Amazon's update package (kernel version and configuration), not run.
 
-| Modell | Linux | Geprüft |
+Four groups and the refused rest:
+
+**1. TUN built into the kernel** (MediaTek, 2021 and later): no module, TUN works out of the box.
+
+| Model | Linux | Checked |
 | --- | --- | --- |
-| Kindle Paperwhite 5 (11. Gen., 2021), Firmware 5.19.2 | 4.9.77 | Emulator |
-| Kindle 11. Gen. (2022), 5.19.2.0.1 | 4.9.77 | Emulator |
-| Kindle Scribe (2022), 5.20.3 | 4.9.77 | Emulator |
-| Kindle 11. Gen. (2024), 5.20.3 | 4.9.77 | Emulator |
-| Kindle Paperwhite 6 (12. Gen., 2024), 5.20.3 | 5.15.41 | Emulator |
-| Kindle Colorsoft (2024), 5.20.3 | 5.15.41 | Emulator |
-| Kindle Scribe (2024), 5.20.3 | 4.9.77 | Emulator |
+| Kindle Paperwhite 5 (11th gen., 2021), firmware 5.19.2 | 4.9.77 | emulator |
+| Kindle 11th gen. (2022), 5.19.2.0.1 | 4.9.77 | emulator |
+| Kindle Scribe (2022), 5.20.3 | 4.9.77 | emulator |
+| Kindle 11th gen. (2024), 5.20.3 | 4.9.77 | emulator |
+| Kindle Paperwhite 6 (12th gen., 2024), 5.20.3 | 5.15.41 | emulator |
+| Kindle Colorsoft (2024), 5.20.3 | 5.15.41 | emulator |
+| Kindle Scribe (2024), 5.20.3 | 4.9.77 | emulator |
 
-**2. TUN mit einem Modul des Pakets** (i.MX, Linux 4.1.15, kein TUN im Kernel): Das Paket lädt ein `tun.ko`, das für den Kernel gebaut ist, nur in den Arbeitsspeicher.
+**2. TUN with a module of the package** (i.MX, Linux 4.1.15, no TUN in the kernel): the package loads a `tun.ko` built for the kernel, into memory only.
 
-| Modell | Linux | Geprüft |
+| Model | Linux | Checked |
 | --- | --- | --- |
-| Kindle Paperwhite 4 (10. Gen., 2018), Firmware 5.18.1 | 4.1.15 | **Gerät**: Modul im Paket, TUN-Modus getestet |
-| Kindle Paperwhite 4, Firmware 5.18.1.1.1 | 4.1.15 | Emulator: dasselbe Modul passt nach vermagic und CRCs und lädt ohne Download |
-| Kindle 10. Gen. (2019), 5.18.1.1.1 | 4.1.15 | Emulator: das Modul des Paperwhite 4 passt nach vermagic und CRCs zu seinem Kernel und lädt ohne Download |
-| Kindle Paperwhite 4, ältere Firmware (5.16.x, 5.17.x), Kindle 10. Gen. 5.11.1 | 4.1.15 | Emulator: Proxy-Modus; das Modul von 5.18.1 passt nicht zu diesen Kerneln (der Kernel lehnt es ab), ein Modul für sie ist noch nicht gebaut |
-| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | Emulator: Proxy-Modus; noch kein Modul |
-| Kindle Oasis 3 (2019), 5.18.2.1.1 | 4.1.15 | Emulator: Proxy-Modus; noch kein Modul |
+| Kindle Paperwhite 4 (10th gen., 2018), firmware 5.18.1 | 4.1.15 | **device**: module in the package, TUN mode tested |
+| Kindle Paperwhite 4, firmware 5.18.1.1.1 | 4.1.15 | emulator: the same module fits by vermagic and CRCs and loads without a download |
+| Kindle 10th gen. (2019), 5.18.1.1.1 | 4.1.15 | emulator: the module of the Paperwhite 4 fits its kernel by vermagic and CRCs and loads without a download |
+| Kindle Paperwhite 4, older firmware (5.16.x, 5.17.x), Kindle 10th gen. 5.11.1 | 4.1.15 | emulator: proxy mode; the module of 5.18.1 does not fit these kernels (the kernel refuses it), a module for them is not built yet |
+| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | emulator: proxy mode; no module yet |
+| Kindle Oasis 3 (2019), 5.18.2.1.1 | 4.1.15 | emulator: proxy mode; no module yet |
 
-**3. Vielleicht, oder später**
+**3. Maybe, or later**
 
-| Modell | Warum | Geprüft |
+| Model | Why | Checked |
 | --- | --- | --- |
-| Kindle 8. Gen. (2016), 5.16.2.1.1 | Linux 3.10: Proxy-Modus geht. TUN bräuchte ein Modul, und der Kernel hat kein Netfilter (das Paket setzt dann keine Firewall-Regeln); nicht versucht | Emulator (Proxy-Modus), TUN ungeprüft |
-| Kindle 2026, Paperwhite 2026, Colorsoft 2026 | Linux 5.15 mit eingebautem TUN, aber noch kein Jailbreak | Firmware |
-| Kindle Scribe 3, Scribe Colorsoft (2025) | 64-Bit-Kernel 6.6 ohne TUN; noch kein Jailbreak | Firmware |
+| Kindle 8th gen. (2016), 5.16.2.1.1 | Linux 3.10: proxy mode works. TUN would need a module, and the kernel has no netfilter (the package then sets no firewall rules); not tried | emulator (proxy mode), TUN unverified |
+| Kindle 2026, Paperwhite 2026, Colorsoft 2026 | Linux 5.15 with TUN built in, but no jailbreak yet | firmware |
+| Kindle Scribe 3, Scribe Colorsoft (2025) | 64-bit kernel 6.6 without TUN; no jailbreak yet | firmware |
 
-**4. Experimentell: Linux 3.0** (unter dem Minimum von Go): Das Paket installiert sich mit einer Warnung („Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“), und Tailscale startet erst, wenn du es einmal erlaubst: in der App (zwei Schritte) oder mit `launch.sh allow-old-kernel`. Nur Proxy-Modus, kein TUN.
+**4. Experimental: Linux 3.0** (below the minimum of Go): the package installs with a warning ("Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested."), and Tailscale starts only after you allow it once in the app (two steps) or with `launch.sh allow-old-kernel`. Proxy mode only, no TUN.
 
-| Modell | Linux | Geprüft |
+| Model | Linux | Checked |
 | --- | --- | --- |
-| Kindle Paperwhite 2, 3, Kindle 7. Gen., Voyage, Oasis 1 | 3.0.35 | Emulator: mit echter Anmeldung getestet (PW3, Firmware 5.16.2.1.1): Verbindung, Bücher-Server über den Proxy, 12 Minuten stabil inkl. WLAN-Unterbrechung. Nicht getestet: echtes Gerät, Standby, mehrstündiger Betrieb |
+| Kindle Paperwhite 2, 3, Kindle 7th gen., Voyage, Oasis 1 | 3.0.35 | emulator: tested with a real login (PW3, firmware 5.16.2.1.1): connection, book server through the proxy, 12 minutes stable including a Wi-Fi outage. Not tested: a real device, standby, running for hours |
 
-**5. Nicht unterstützt**
+**5. Not supported**
 
-| Modell | Warum | Geprüft |
+| Model | Why | Checked |
 | --- | --- | --- |
-| Kindle Touch, Paperwhite 1 | Linux 2.6.31, kein KPM | Firmware |
-| Kindle 4, Kindle Keyboard, Kindle 1 | kein KPM; Kernel nicht bekannt | – |
-| Kindle 2, Kindle DX | kein WLAN, Linux 2.6.22 | Firmware |
+| Kindle Touch, Paperwhite 1 | Linux 2.6.31, no KPM | firmware |
+| Kindle 4, Kindle Keyboard, Kindle 1 | no KPM; kernel not known | – |
+| Kindle 2, Kindle DX | no Wi-Fi, Linux 2.6.22 | firmware |
 
-Alle Einzelheiten, die Belege und wie du deinen eigenen Kindle prüfst: [docs/de/devices.md](docs/de/devices.md) und [docs/de/compatibility.md](docs/de/compatibility.md).
+All details, the evidence and how to check your own Kindle: [docs/en/devices.md](docs/en/devices.md) and [docs/en/compatibility.md](docs/en/compatibility.md).
 
-## Welches Dokument passt zu dir?
+## Which document fits you?
 
-| Du bist … | Lies … |
+| You are … | Read … |
 | --- | --- |
-| neu und willst einfach loslegen | [Schnellstart](docs/de/quickstart.md) |
-| Nutzer und willst alle Funktionen kennen | [Benutzerhandbuch](docs/de/user-guide.md) |
-| auf ein Problem gestoßen | [Fehlerbehebung](docs/de/troubleshooting.md) |
-| Verwalter deines Tailnets | [Für Tailnet-Verwalter](docs/de/tailnet-admins.md) |
-| vorsichtig mit Daten und Rechten | [Sicherheit](docs/de/security.md) |
-| Besitzer eines anderen Kindle-Modells | [Geräte](docs/de/devices.md) und [Kompatibilität](docs/de/compatibility.md) |
-| Nutzer einer anderen Tailscale-Lösung | [Umstieg](docs/de/migration.md) |
-| Entwickler oder Mitwirkender | [Architektur](docs/de/architecture.md) und [Entwicklung](docs/de/development.md) |
+| new and want to start | [Quick start](docs/en/quickstart.md) |
+| a user who wants to know all features | [User guide](docs/en/user-guide.md) |
+| stuck with a problem | [Troubleshooting](docs/en/troubleshooting.md) |
+| the admin of your tailnet | [For tailnet admins](docs/en/tailnet-admins.md) |
+| careful about data and rights | [Security](docs/en/security.md) |
+| the owner of another Kindle model | [Devices](docs/en/devices.md) and [Compatibility](docs/en/compatibility.md) |
+| a user of another Tailscale solution | [Migration](docs/en/migration.md) |
+| a developer or contributor | [Architecture](docs/en/architecture.md) and [Development](docs/en/development.md) |
 
-## Lizenz
+## License
 
-MIT, siehe [LICENSE](LICENSE). Teile der Startlogik stammen aus [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT). Der QR-Code-Generator `package/app/waf/qrcode.js` stammt von Kazuhiko Arase (MIT). Das mitgelieferte Kernel-Modul `tun.ko` steht unter der GPL-2.0; wo sein Quellcode liegt, steht in [THIRD_PARTY.md](THIRD_PARTY.md). Alle Teile von Dritten: [THIRD_PARTY.md](THIRD_PARTY.md). Marken und Hinweise: [NOTICE.md](NOTICE.md). Die App zeigt eine Kurzfassung unter **Über**.
+MIT, see [LICENSE](LICENSE). Parts of the start logic come from [tailscale_kual](https://github.com/mitanshu7/tailscale_kual) (MIT). The QR code generator `package/app/waf/qrcode.js` is by Kazuhiko Arase (MIT). The bundled kernel module `tun.ko` is under the GPL-2.0; [THIRD_PARTY.md](THIRD_PARTY.md) says where its source is. All third-party parts: [THIRD_PARTY.md](THIRD_PARTY.md). Trademarks and notices: [NOTICE.md](NOTICE.md). The app shows a short version under **Info**.
