@@ -1,0 +1,6 @@
+tun.ko for Linux version 3.0.35-lab126 (jenkins-official@sjc10-jbuild08) (collect2: error: ld returned 1 exit status) #1 PREEMPT Mon Apr 4 08:37:23 PDT 2016
+Source: https://fireos-eink-src.s3.amazonaws.com/OgDUr7uCNHplPs5RGHfHjTP0sd/Kindle_src_5.7.4_2929620018.tar.gz (MD5 757075396144540180a6d71fcc207d5b)
+Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
+Compiler: arm-linux-gnueabihf-gcc-4.9 (4.9.3) (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
+Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.
+License: GPL-2.0 (Linux kernel source).

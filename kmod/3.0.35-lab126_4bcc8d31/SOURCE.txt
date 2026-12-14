@@ -1,0 +1,6 @@
+tun.ko for Linux version 3.0.35-lab126 (builder@eink-builds) (gcc version 4.9.1 (GCC) ) #2 PREEMPT Fri Dec 3 04:41:57 UTC 2021
+Source: https://fireos-eink-src.s3.amazonaws.com/NKtzJ1atsnBYLMPuDCCRnGEY59/Kindle_src_5.12.2.2_3791510038.tar.gz (MD5 79151d5c719e145a3fc00016ead8ceae)
+Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
+Compiler: arm-linux-gnueabihf-gcc-4.9 (4.9.3) (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
+Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.
+License: GPL-2.0 (Linux kernel source).

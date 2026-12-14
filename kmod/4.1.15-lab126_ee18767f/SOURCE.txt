@@ -1,0 +1,8 @@
+Kernel build of Kindle Paperwhite 4, firmware 5.10.3:
+Linux version 4.1.15-lab126 (jenkins-official@sjc10-jbuild09.sjc10.amazon.com) (gcc version 4.9.1 (GCC) ) #1 SMP PREEMPT Wed Feb 6 22:53:11 PST 2019
+No tun.ko of its own: this kernel takes the module 4.1.15-lab126_13048e2d (file "module").
+Check: the kernel image of the firmware package has the CRC of every symbol
+that module imports (tools/kmod/kimage.py kcrcs), all equal, and the same
+vermagic (tools/kmod/verify-crcs.py check). A kernel without
+CONFIG_MODVERSIONS is only taken when its own source gives the same tun.ko,
+byte for byte.
