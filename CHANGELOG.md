@@ -6,7 +6,7 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
-App kit 3.2 of kindle-devkit 0.8.1: the app keeps its connection while it is open; App updates says what the app really knows.
+App kit 3.3 of kindle-devkit 0.8.2: the app keeps its connection while it is open; App updates checks when it opens and says what the app really knows.
 
 ### Fixed
 
@@ -16,6 +16,7 @@ App kit 3.2 of kindle-devkit 0.8.1: the app keeps its connection while it is ope
 
 - **Moving dots while something runs.** "Updating to X" in the banner and in **App updates**, and "Checking" after **Check now**, end in three dots that appear one after the other, like the loading screen; they stop as soon as the state changes.
 - **App updates no longer says "The app is up to date" without a check.** It says **Not checked yet.** before the first check, **The app is up to date.** only after a check that worked (with its time), and **The check on TIME did not work.** after a failed one, with the reason and the last successful check.
+- **App updates checks when it opens.** "The app is up to date." only said what the last check found, which could be days old, and invited closing the dialog without a check. Now, with Wi-Fi, opening **App updates** starts a check at once (**Checking** with the moving dots, then the result with its time); it installs nothing, is left out when a check that worked ended less than a minute ago, and a check that already runs is followed, not started twice. Without Wi-Fi it starts no check and says **At the last check on TIME the app was up to date.** with **No Wi-Fi. Switch Wi-Fi on to check.** (German: **Beim letzten Prüfen am ZEIT war die App aktuell.**, **Kein WLAN. Zum Prüfen WLAN einschalten.**). The banner and the library tile never claimed the app was up to date; "Tailscale X is up to date." of **Versions** comes from a fresh look at pkgs.tailscale.com, so it stays.
 
 ## [0.11.0] - 2026-12-14
 
