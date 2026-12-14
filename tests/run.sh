@@ -912,6 +912,16 @@ if command -v bash >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU; t
     sha "$KI/bad/4.1.15-lab126_a45d9def/tun.ko" >"$KI/bad/4.1.15-lab126_a45d9def/sha256"
     mv "$KI/bad/4.1.15-lab126_a45d9def" "$KI/bad/4.1.15-lab126_2025-03-14"
     check "make-index.sh stops on a folder name that does not fit proc_version" '! bash "$REPO/tools/kmod/make-index.sh" "$KI/bad" >/dev/null 2>&1'
+    # Several folders, and a kernel build that takes the module of another
+    # folder (file "module"): its own entry, the same asset.
+    mkdir -p "$KI/rel/4.1.15-lab126_3e4c7426"
+    cp "$REPO/kmod/4.1.15-lab126_3e4c7426/proc_version" "$KI/rel/4.1.15-lab126_3e4c7426/" 2>/dev/null ||
+        printf 'Linux version 4.1.15-lab126 (builder@eink-builds) (gcc version 4.9.1 (GCC) ) #1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026\n' >"$KI/rel/4.1.15-lab126_3e4c7426/proc_version"
+    echo 4.1.15-lab126_a45d9def >"$KI/rel/4.1.15-lab126_3e4c7426/module"
+    bash "$REPO/tools/kmod/make-index.sh" -o "$KI/two" "$REPO/package/kmod" "$KI/rel" >/dev/null 2>&1
+    check "make-index.sh: a folder with \"module\" gets its own entry with the asset of that module" '[ "$(grep -c "\"asset\": \"tun-4.1.15-lab126_a45d9def.ko\"" "$KI/two/kmod-index.json")" = 2 ] && grep -q "\"proc_version_sha256\": \"3e4c7426" "$KI/two/kmod-index.json" && [ "$(ls "$KI/two" | grep -c "\.ko$")" = 1 ]'
+    echo 4.1.15-lab126_00000000 >"$KI/rel/4.1.15-lab126_3e4c7426/module"
+    check "make-index.sh stops on a \"module\" that names no module folder" '! bash "$REPO/tools/kmod/make-index.sh" "$REPO/package/kmod" "$KI/rel" >/dev/null 2>&1'
     # build-tun.sh must refuse a report with other files before it downloads or builds anything
     mkdir -p "$KI/rep/modules" && echo x >"$KI/rep/proc_version" && echo x >"$KI/rep/uname_r" && echo x >"$KI/rep/notes.txt"
     tar -czf "$KI/extra.tar.gz" -C "$KI/rep" .
@@ -956,6 +966,8 @@ if command -v python3 >/dev/null 2>&1; then
         python3 -I "$REPO/tools/kmod/kimage.py" banner "$KF/gz/vmlinux" >"$KF/gz/pv" &&
         python3 -I "$REPO/tools/kmod/kimage.py" ikconfig "$KF/gz/vmlinux" "$KF/gz/config.gz"
     check "kimage.py reads banner and config from a gzip kernel in a boot.img" 'cmp -s "$KF/gz/pv" "$KF/gz/banner" && [ "$(gzip -dc "$KF/gz/config.gz")" = "$(cat "$KF/gz/config")" ]'
+    check "kimage.py reads the kernel's own symbol CRCs (kcrcs)" 'python3 -I "$REPO/tools/kmod/kimage.py" kcrcs "$KF/gz/vmlinux" | cmp -s - "$KF/gz/kcrcs"'
+    check "kimage.py unpacks the kernel of a uImage" 'python3 -I "$REPO/tools/kmod/kimage.py" vmlinux "$KF/gz/uImage" "$KF/gz/vm2" >/dev/null && cmp -s "$KF/gz/vm2" "$KF/gz/vmlinux"'
     head -c 3000 "$KF/gz/boot.img" >"$KF/short.img"
     check "kimage.py stops on a cut-off boot.img" '! python3 -I "$REPO/tools/kmod/kimage.py" split "$KF/short.img" "$KF/gz/k" 2>/dev/null'
     check "kimage.py stops on a file without a kernel" '! python3 -I "$REPO/tools/kmod/kimage.py" vmlinux "$KF/gz/config" "$KF/none" 2>/dev/null && [ ! -e "$KF/none" ]'
@@ -981,12 +993,18 @@ if command -v python3 >/dev/null 2>&1; then
         KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r2.tar.gz" >/dev/null 2>&1
         mkdir -p "$KF/r" && tar -xzf "$KF/r1.tar.gz" -C "$KF/r" 2>/dev/null
         check "report-from-firmware.sh writes the files of a device report" 'cmp -s "$KF/r/proc_version" "$KF/lzo/banner" && [ "$(gzip -dc "$KF/r/config.gz")" = "$(cat "$KF/lzo/config")" ] && [ "$(cat "$KF/r/uname_r")" = 9.9.9-test ] && [ "$(cat "$KF/r/firmware")" = "Kindle 9.9.9 (~~otaVersion~~)" ] && [ "$(wc -l <"$KF/r/firmware")" -eq 1 ] && [ "$(cat "$KF/r/version")" = "System Software Version: 025-test_rex-123456" ] && [ "$(ls "$KF/r/modules")" = "$(printf "a.ko\nb-c.ko")" ] && grep -q "build 1234560025; 2 modules" "$KF/r1.out"'
+        check "report-from-firmware.sh adds the kernel's symbol CRCs (kcrcs)" 'cmp -s "$KF/r/kcrcs" "$KF/lzo/kcrcs"'
         check "report-from-firmware.sh writes the same bytes twice" 'cmp -s "$KF/r1.tar.gz" "$KF/r2.tar.gz"'
         check "report-from-firmware.sh leaves no work folder behind" '[ -z "$(find "$KF" -maxdepth 1 -name "kmod-fw.*")" ]'
         KMOD_WORK="$KF/w" sh "$REPO/tools/kmod/build-tun.sh" "$KF/r1.tar.gz" file:///nonexistent/src.tar.gz 00000000000000000000000000000000 >"$KF/w.out" 2>&1
         check "build-tun.sh accepts a report from report-from-firmware.sh" '! grep -q "unexpected files" "$KF/w.out" && grep -qx "build: 9.9.9_1234560025" "$KF/w.out"'
+        # The older packages: a uImage instead of boot.img.
         rm "$KF/pkg/imx6sll_rex/boot.img"
-        check "report-from-firmware.sh stops on a package without boot.img" '! KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r3.tar.gz" 2>/dev/null && [ ! -e "$KF/r3.tar.gz" ]'
+        cp "$KF/lzo/uImage" "$KF/pkg/imx6sll_rex/uImage"
+        KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r4.tar.gz" >/dev/null 2>&1
+        check "report-from-firmware.sh takes a uImage (older packages)" '[ "$(tar -xzOf "$KF/r4.tar.gz" ./proc_version 2>/dev/null)" = "$(cat "$KF/lzo/banner")" ]'
+        rm "$KF/pkg/imx6sll_rex/uImage"
+        check "report-from-firmware.sh stops on a package without boot.img and uImage" '! KINDLETOOL="$KF/kindletool" TMPDIR=$KF sh "$REPO/tools/kmod/report-from-firmware.sh" "$KF/update.bin" "$KF/r3.tar.gz" 2>/dev/null && [ ! -e "$KF/r3.tar.gz" ]'
     else
         skip "TUN module and DNS: report-from-firmware.sh" "lzop, debugfs, mke2fs and GNU tar"
     fi
