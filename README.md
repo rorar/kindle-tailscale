@@ -27,6 +27,15 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 
 <sub>Connecting and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the address 100.64.0.1 comes from that server, and the login link, shaped like Tailscale's, ended with it.</sub>
 
+<p>
+<img src="docs/images/onboarding/assistant.gif" width="300" alt="Animation: the setup assistant from step 1 to 9: language, check of the Kindle, Tailscale programs, login with QR code, Connected, network mode, KOReader, book server test, quick actions, autostart; at the end the app is connected">
+<img src="docs/images/onboarding/check.png" width="200" alt="Setup assistant, step 2 of 9, Check this Kindle: kernel new enough, Tailscale programs present, KOReader not installed">
+<img src="docs/images/onboarding/login.png" width="200" alt="Setup assistant, step 4 of 9, Log in: Login needed, device name kindle, QR code and login link">
+<img src="docs/images/onboarding/connected.png" width="200" alt="Setup assistant, step 4 of 9, Log in: Connected, device name kindle, the login does not expire">
+</p>
+
+<sub>The setup assistant, recorded the same way.</sub>
+
 ## Features
 
 - **App "Tailscale":** one single entry in the library, the state at a glance with a status icon, and one button to connect and disconnect

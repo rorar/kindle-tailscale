@@ -27,6 +27,15 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 <sub>Verbinden und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Die Adresse 100.64.0.2 stammt von diesem Server, und der Anmeldelink, geformt wie der von Tailscale, ist mit ihm erloschen.</sub>
 
+<p>
+<img src="docs/images/onboarding/assistant.de.gif" width="300" alt="Animation: der Einrichtungs-Assistent von Schritt 1 bis 9: Sprache, Kindle prüfen, Tailscale-Programme, Anmelden mit QR-Code, Verbunden, Netzwerkmodus, KOReader, Bücher-Server testen, Quick Actions, Autostart; am Ende ist die App verbunden">
+<img src="docs/images/onboarding/check.de.png" width="200" alt="Einrichtungs-Assistent, Schritt 2 von 9, Diesen Kindle prüfen: Kernel neu genug, Tailscale-Programme vorhanden, KOReader nicht installiert">
+<img src="docs/images/onboarding/login.de.png" width="200" alt="Einrichtungs-Assistent, Schritt 4 von 9, Anmelden: Anmeldung nötig, Gerätename kindle, QR-Code und Anmeldelink">
+<img src="docs/images/onboarding/connected.de.png" width="200" alt="Einrichtungs-Assistent, Schritt 4 von 9, Anmelden: Verbunden, Gerätename kindle, die Anmeldung läuft nicht ab">
+</p>
+
+<sub>Der Einrichtungs-Assistent, genauso aufgenommen.</sub>
+
 ## Funktionen
 
 - **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick mit Status-Symbol und ein Knopf zum Verbinden und Trennen
