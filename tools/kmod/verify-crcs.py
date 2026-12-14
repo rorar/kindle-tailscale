@@ -7,8 +7,11 @@
 
   verify-crcs.py check MODULE REPORT_DIR BUILD_DIR
       compare the vermagic and the __versions CRCs of MODULE with the
-      reference modules in REPORT_DIR/modules and with BUILD_DIR.
-      Exit code 1 on any mismatch.
+      reference modules in REPORT_DIR/modules and with BUILD_DIR, and,
+      if the report has the file kcrcs (report-from-firmware.sh), every
+      import with the kernel's own CRC table, as insmod does.
+      A kernel without CONFIG_MODVERSIONS (no CRCs in its modules nor in
+      MODULE) is checked by vermagic only. Exit code 1 on any mismatch.
 
   verify-crcs.py vermagic MODULE
       print the vermagic string of MODULE
@@ -91,6 +94,27 @@ def main():
     errors = []
     if vermagic(module) not in magics:
         errors.append("vermagic %r not in %r" % (vermagic(module), magics))
+    if not dev and not mine and " modversions" not in vermagic(module):
+        print("vermagic: %s" % vermagic(module))
+        print("kernel without CONFIG_MODVERSIONS: no CRCs to compare, vermagic only (%d reference modules)" % len(refs))
+        for e in errors:
+            print("ERROR: " + e)
+        return 1 if errors else 0
+    kfile = os.path.join(report, "kcrcs")
+    if os.path.isfile(kfile):
+        kern = {}
+        for line in open(kfile):
+            p = line.split()
+            if len(p) == 2:
+                kern[p[0]] = int(p[1], 16)
+        absent = [n for n in mine if n not in kern]
+        differ = [n for n in mine if n in kern and kern[n] != mine[n]]
+        print("module imports checked against the kernel's CRC table: %d of %d, different: %d, not exported: %d"
+              % (len(mine) - len(absent), len(mine), len(differ), len(absent)))
+        if differ:
+            errors.append("module CRCs differ from the kernel: %s" % differ[:10])
+        if absent:
+            errors.append("the kernel does not export: %s" % absent[:10])
     common = [s for s in dev if s in ours]
     bad_build = [s for s in common if ours[s] not in dev[s]]
     cross = [s for s in mine if s in dev]

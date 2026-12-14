@@ -5,6 +5,8 @@ usage: kimage.py split BOOT.IMG OUTDIR      write OUTDIR/kernel (and ramdisk, se
        kimage.py vmlinux KERNEL OUT         unpack the zImage/uImage payload to OUT
        kimage.py banner VMLINUX             print the banner, as in /proc/version
        kimage.py ikconfig VMLINUX OUT.gz    write the embedded config.gz, as /proc/config.gz
+       kimage.py kcrcs VMLINUX              print "NAME 0xCRC" for every exported symbol
+                                            (the kernel's own table, as insmod checks it)
 
 report-from-firmware.sh uses it on the boot.img of an Amazon update package.
 The input is untrusted: run it with "python3 -I". Only the standard library
@@ -126,7 +128,67 @@ def ikconfig(path, out):
     write(out, blob)
 
 
-COMMANDS = {"split": (split, 2), "vmlinux": (vmlinux, 2), "banner": (banner, 1), "ikconfig": (ikconfig, 2)}
+SYMNAME = re.compile(rb"[A-Za-z0-9_.$]{1,127}")
+
+
+def kcrc_table(d):
+    """Return {symbol: crc} from the kernel's own export tables.
+
+    The linker script puts __ksymtab, __ksymtab_gpl (and the unused and
+    gpl_future tables) next to each other, then __kcrctab and its siblings
+    with one 32-bit CRC per exported symbol in the same order, then
+    __ksymtab_strings. A struct kernel_symbol is {value, name} (two 32-bit
+    words on ARM). The table is found from the string "module_layout" and
+    accepted only if the strings start right after the last CRC. These are
+    the CRCs that insmod compares with the __versions of a module.
+    """
+    def name_at(va, base):
+        o = va - base
+        if not 0 < o < len(d):
+            return None
+        m = SYMNAME.match(d, o)
+        return m.group(0) if m and d[m.end():m.end() + 1] == b"\0" else None
+
+    for m in re.finditer(rb"\0module_layout\0", d):
+        for page_offset in (0xC0000000, 0x80000000, 0x40000000, 0xB0000000):
+            base = page_offset + 0x8000  # TEXT_OFFSET of ARM kernels
+            ref = struct.pack("<I", base + m.start() + 1)
+            p = d.find(ref)
+            while p >= 4:
+                def is_sym(o, base=base, page_offset=page_offset):
+                    if o < 0 or o + 8 > len(d):
+                        return False
+                    v, n = struct.unpack_from("<II", d, o)
+                    return page_offset <= v < page_offset + 0x40000000 and name_at(n, base) is not None
+                if (p - 4) % 4 == 0 and is_sym(p - 4):
+                    s = e = p - 4
+                    while is_sym(s - 8):
+                        s -= 8
+                    while is_sym(e):
+                        e += 8
+                    n = (e - s) // 8
+                    names = [name_at(struct.unpack_from("<I", d, s + 8 * k + 4)[0], base) for k in range(n)]
+                    strings = min(struct.unpack_from("<I", d, s + 8 * k + 4)[0] for k in range(n)) - base
+                    if strings == e + 4 * n:
+                        crcs = struct.unpack_from("<%dI" % n, d, e)
+                        return {nm.decode(): c for nm, c in zip(names, crcs)}
+                p = d.find(ref, p + 1)
+    return None
+
+
+def kcrcs(path):
+    """Print "NAME 0xCRC" for every exported symbol of the kernel."""
+    tab = kcrc_table(read(path))
+    if not tab:
+        fail("no symbol CRC table in %s (CONFIG_MODVERSIONS off, or an unknown layout)" % path)
+    if len(set(tab.values())) < len(tab) // 2:
+        fail("the CRC table of %s does not look like CRCs" % path)
+    for name in sorted(tab):
+        print("%s 0x%08x" % (name, tab[name]))
+
+
+COMMANDS = {"split": (split, 2), "vmlinux": (vmlinux, 2), "banner": (banner, 1), "ikconfig": (ikconfig, 2),
+            "kcrcs": (kcrcs, 1)}
 
 
 def main(argv):

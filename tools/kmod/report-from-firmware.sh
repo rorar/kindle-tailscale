@@ -10,14 +10,17 @@
 #   REPORT.tar.gz  written; the same files as "kpm launch kindle-tailscale
 #                  report": proc_version, uname_r, uname_m, config.gz,
 #                  firmware, version, tun_state and modules/*.ko (all modules
-#                  of the kernel, for the symbol check of verify-crcs.py)
+#                  of the kernel, for the symbol check of verify-crcs.py),
+#                  and kcrcs: the CRC of every symbol the kernel exports,
+#                  read from its own table (only with CONFIG_MODVERSIONS)
 #
 # Needs: KindleTool (https://github.com/NiLuJe/KindleTool, GPL-3.0), run as
 # an external program; build it with tools/kmod/build-kindletool.sh, or set
 # KINDLETOOL to its path. Also python3, lzop, debugfs (e2fsprogs), GNU tar.
-# Works for packages with an Android boot.img (i.MX "rex" devices such as
-# the Kindle Paperwhite 4). Other packages (MediaTek, from the Kindle 11 on)
-# stop with an error. Peak disk use: about 2.5 times the package (work
+# Works for the i.MX packages: an Android boot.img (Paperwhite 4, Kindle 10,
+# Oasis 2 and 3) or a U-Boot uImage (Paperwhite 2 and 3, Kindle 7 and 8,
+# Voyage, Oasis 1). Other packages (MediaTek, from the Kindle 11 on) stop
+# with an error. Peak disk use: about 2.5 times the package (work
 # folder under TMPDIR).
 
 set -eu
@@ -40,19 +43,29 @@ die() { echo "report-from-firmware.sh: $*" >&2; exit 1; }
 
 # 1. Unpack the package: signing envelope (SP01) around a recovery package
 #    (FB03), whose payload is a tar archive with boot.img and rootfs.img.gz.
-TARGET=$("$KT" convert -i "$BIN" 2>&1 | sed -n 's/^Target OTA[[:space:]]*\([0-9][0-9]*\)$/\1/p' | head -n 1)
-TMPDIR=$W/tmp "$KT" extract "$BIN" "$W/x" >"$W/kindletool.log" 2>&1 ||
+TARGET=$("$KT" convert -i "$BIN" 2>&1 </dev/null | sed -n 's/^Target OTA[[:space:]]*\([0-9][0-9]*\)$/\1/p' | head -n 1)
+# KindleTool sets stdin to binary mode and fails without one: /dev/null.
+TMPDIR=$W/tmp "$KT" extract "$BIN" "$W/x" >"$W/kindletool.log" 2>&1 </dev/null ||
     { cat "$W/kindletool.log" >&2; die "KindleTool could not unpack $BIN"; }
 BOOT=$(find "$W/x" -type f -name boot.img | head -n 1)
+UIMAGE=$(find "$W/x" -type f -name uImage | head -n 1)
 ROOT=$(find "$W/x" -type f -name 'rootfs.img*' ! -name '*.sig' | head -n 1)
-[ -n "$BOOT" ] || die "no boot.img in the package (not an i.MX package?)"
+[ -n "$BOOT" ] || [ -n "$UIMAGE" ] || die "no boot.img and no uImage in the package (not an i.MX package?)"
 [ -n "$ROOT" ] || die "no rootfs.img in the package"
 
-# 2. Kernel: boot.img -> zImage -> decompressed kernel -> banner and config.
-python3 -I "$HERE/kimage.py" split "$BOOT" "$W/k"
-python3 -I "$HERE/kimage.py" vmlinux "$W/k/kernel" "$W/k/vmlinux"
+# 2. Kernel: boot.img -> zImage (or the uImage) -> decompressed kernel ->
+#    banner, config and the kernel's own symbol CRCs.
+if [ -n "$BOOT" ]; then
+    python3 -I "$HERE/kimage.py" split "$BOOT" "$W/k"
+    python3 -I "$HERE/kimage.py" vmlinux "$W/k/kernel" "$W/k/vmlinux"
+else
+    python3 -I "$HERE/kimage.py" vmlinux "$UIMAGE" "$W/k/vmlinux"
+fi
 python3 -I "$HERE/kimage.py" banner "$W/k/vmlinux" >"$W/r/proc_version"
 python3 -I "$HERE/kimage.py" ikconfig "$W/k/vmlinux" "$W/r/config.gz"
+if zcat "$W/r/config.gz" | grep -qx 'CONFIG_MODVERSIONS=y'; then
+    python3 -I "$HERE/kimage.py" kcrcs "$W/k/vmlinux" >"$W/r/kcrcs"
+fi
 KREL=$(sed -n 's/^Linux version \([^ ]*\) .*/\1/p' "$W/r/proc_version")
 printf '%s\n' "$KREL" | grep -qxE '[A-Za-z0-9._+-]+' || die "bad kernel release in the banner"
 rm -rf "$W/k"
@@ -67,10 +80,18 @@ rm -rf "$W/x"
 fs_cat() { debugfs -R "cat $1" "$W/rootfs.img" 2>/dev/null; }
 debugfs -R "rdump /lib/modules/$KREL $W/m" "$W/rootfs.img" >"$W/debugfs.log" 2>&1
 [ -d "$W/m/$KREL" ] || { cat "$W/debugfs.log" >&2; die "no /lib/modules/$KREL in the root file system"; }
+# Older firmware ships some modules with debug information (bcmdhd.ko of
+# the Paperwhite 4 5.10.x has 7 MB). build-tun.sh takes reports up to 10 MB,
+# so modules over 2 MB stay out; the CRC check has the other modules and,
+# with CONFIG_MODVERSIONS, the kernel's own table (kcrcs).
 find "$W/m/$KREL" -type f -name '*.ko' | while read -r m; do
     n=$(basename "$m")
     printf '%s\n' "$n" | grep -qxE '[A-Za-z0-9_.+-]+\.ko' || die "odd module name: $n"
     [ ! -e "$W/r/modules/$n" ] || die "two modules named $n"
+    if [ "$(wc -c <"$m")" -gt 2097152 ]; then
+        echo "left out (over 2 MB): $n" >&2
+        continue
+    fi
     cp "$m" "$W/r/modules/$n"
 done
 COUNT=$(find "$W/r/modules" -name '*.ko' | wc -l)
