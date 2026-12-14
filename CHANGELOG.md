@@ -22,6 +22,7 @@ Updates of the app itself, and Tailscale stays connected during them.
 
 ### Fixed
 
+- **A helper of Tailscale SSH could be taken for the daemon.** With SSH on, tailscaled runs `tailscaled be-child ssh-monitor` processes of the same program, and `pidof tailscaled` lists them too (seen on a Paperwhite 4 as two PIDs; it was one daemon and its helper, not a second daemon). `daemon_pid` took the first PID of `pidof` when the PID file was stale; it now skips `be-child` processes. Test with such a helper.
 - App kit 3 (kindle-devkit 295def7): **KPM's colour codes in `update.log`** are gone (busybox sed knows no `\x1b`; awk now), and **the tile keeps its mark during the whole update** (KPM's `install.sh` wrote the plain tile for about 2 s before the "running" mark came back; the app entry is now written with the mark at once while an update runs).
 
 ## [0.9.1] - Unreleased

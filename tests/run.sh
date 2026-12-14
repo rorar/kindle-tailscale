@@ -614,8 +614,22 @@ printf '#!/bin/sh\necho %s\n' "$LIVE" >"$R/stubs/pidof"
 mkdir -p "$R/tmp/kindle-tailscale"
 echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
 check "a stale PID file is repaired from the running tailscaled" '[ "$(lib daemon_pid)" = "$LIVE" ] && [ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$LIVE" ]'
-kill "$LIVE" 2>/dev/null
-wait "$LIVE" 2>/dev/null
+# Tailscale SSH: the daemon runs "tailscaled be-child ssh-monitor" helpers,
+# which pidof lists too (seen on a Paperwhite 4); never take one of them.
+mkdir -p "$R/bechild"
+printf '#!/bin/sh\nsleep 60\n' >"$R/bechild/tailscaled"
+chmod 755 "$R/bechild/tailscaled"
+"$R/bechild/tailscaled" be-child ssh-monitor --uid=0 &
+HELPER=$!
+sleep 1
+printf '#!/bin/sh\necho %s %s\n' "$HELPER" "$LIVE" >"$R/stubs/pidof"
+echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
+check "a be-child helper of Tailscale SSH is never taken for the daemon" '[ "$(lib daemon_pid)" = "$LIVE" ] && [ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$LIVE" ]'
+printf '#!/bin/sh\necho %s\n' "$HELPER" >"$R/stubs/pidof"
+echo 999999 >"$R/tmp/kindle-tailscale/tailscaled.pid"
+check "only a be-child helper left: no daemon" '! lib daemon_pid >/dev/null'
+kill "$HELPER" "$LIVE" 2>/dev/null
+wait "$HELPER" "$LIVE" 2>/dev/null
 
 # ---------------------------------------------------------------- TUN module and DNS
 
