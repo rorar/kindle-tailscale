@@ -42,7 +42,7 @@ TS_SOCK=/var/run/tailscale/tailscaled.sock
 TS_WAF=io.github.rorar.kindletailscale
 TS_RUN=/tmp/kindle-tailscale
 
-ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_rootfs ts_upgrade ts_uninstall"
+ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_rootfs ts_upgrade ts_selfupdate ts_uninstall"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -101,6 +101,25 @@ prepare_packages() {
     repack "$TS_KPKG" "$WORK/ts-next.kpkg" "$TS_NEXT" || return 1
     make_repo "$WORK/repos/ts-built" t-ts-built "$TS_KPKG"
     make_repo "$WORK/repos/ts-next" t-ts-next "$WORK/ts-next.kpkg"
+    # Self-update of the app (app kit 3): versions after ts-next, each in a
+    # repository with the versions before it. n2 and n3 change nothing of
+    # tailscaled; n4 changes its start logic; bad fails in install.sh; dead
+    # has an app server that never answers.
+    local v i prev="$TS_KPKG $WORK/ts-next.kpkg" mode base
+    for i in 2 3 4 5 6; do
+        v=$(echo "$TS_VER" | awk -F. -v n="$i" '{print $1"."$2"."$3+n}')
+        case $i in 4) mode=startlogic ;; 5) mode=broken ;; 6) mode=dead ;; *) mode="" ;; esac
+        # The failing versions start from n4 (its start logic), so only
+        # their failure differs from the version installed before them.
+        base=$TS_KPKG
+        [ "$i" -ge 5 ] && base=$WORK/kindle-tailscale_$(echo "$TS_VER" | awk -F. '{print $1"."$2"."$3+4}').kpkg
+        # shellcheck disable=SC2086 # no MODE: no argument
+        repack "$base" "$WORK/kindle-tailscale_$v.kpkg" "$v" $mode || return 1
+        # shellcheck disable=SC2086 # prev is a list of files
+        make_repo "$WORK/repos/ts-u$i" "t-ts-u$i" $prev "$WORK/kindle-tailscale_$v.kpkg"
+        eval "TS_U$i=$v"
+        [ -z "$mode" ] || [ "$mode" = startlogic ] && prev="$prev $WORK/kindle-tailscale_$v.kpkg"
+    done
     TS_TGZ=$(tailscale_tgz) || return 1
     local rev dirty=""
     rev=$(git -C "$REPO" rev-parse --short HEAD)
@@ -466,7 +485,144 @@ sc_ts_upgrade() {
     check "settings kept (hostname)" 'grep -qx hostname=kindle-emutest /mnt/us/kindle-tailscale/settings.txt'
     vm_wait_guest 30 'pidof tailscaled' || true
     after=$(vm_ssh 'pidof tailscaled')
-    hcheck "install.sh upgrade restarted tailscaled (pid $before -> $after)" test -n "$after" -a "$after" != "$before"
+    hcheck "the upgrade kept tailscaled running (pid $before -> $after; 0.10.0: only changed programs or start logic restart it)" test -n "$after" -a "$after" = "$before"
+    check "install.sh upgrade logged that tailscaled keeps running" "grep -q 'tailscaled keeps running (programs and start logic unchanged' $TS_RUN/kindle-tailscale.log"
+}
+
+# The update check and self-update of the app kit (kit 3) with the guest's
+# KPM, and that an app update does not interrupt Tailscale: while the app
+# updates itself, a loop in the guest fetches a page through the HTTP proxy
+# of tailscaled every half second (userspace) or watches tailscale0 (TUN);
+# tailscaled must keep its PID. A version that changes the start logic
+# must restart it (other PID, same mode). A version whose install.sh fails
+# and one whose app server does not answer go back to the version before.
+ts_set() { vm_ssh "cd /tmp && PKG_DIR=$TS_PKG sh -c '. $TS_PKG/lib.sh && set_setting $1 \"$2\"'"; }
+ts_files_sum() {
+    vm_ssh "md5sum /mnt/us/kindle-tailscale/settings.txt /etc/upstart/kindle-tailscale.conf /mnt/us/kindle-tailscale/bin/tailscaled 2>/dev/null | cut -d' ' -f1 | tr '\n' ' '"
+}
+
+# ts_monitor_start KIND: a loop in the guest that writes one line per half
+# second to /tmp/mon.log: "ok" or "FAIL". proxy: a page of a local httpd
+# through 127.0.0.1:1055; tun: tailscale0 is up.
+ts_monitor_start() {
+    vm_ssh "rm -f /tmp/mon.log /tmp/mon.stop; pidof tcpsvd >/dev/null; netstat -ltn | grep -q '127.0.0.1:8099 ' || setsid tcpsvd -E 127.0.0.1 8099 sh -c 'printf \"HTTP/1.0 200 OK\\r\\nContent-Length: 6\\r\\n\\r\\nhello\\n\"' </dev/null >/dev/null 2>&1 &
+cat >/tmp/mon.sh <<'EOS'
+while [ ! -e /tmp/mon.stop ]; do
+  if [ \"\$1\" = tun ]; then
+    ip link show tailscale0 2>/dev/null | grep -q UP && r=ok || r=FAIL
+  else
+    # A stopped proxy refuses at once; the 15 s are for the emulated single
+    # core, which stalls for seconds while the app opens or gzip packs the
+    # backup (a 2 s and a 5 s limit each failed once there, with the same
+    # PID and the direct page answering). The same page without the proxy
+    # tells a busy guest (both fail) from a proxy that is gone (only it).
+    [ \"\$(curl -s -m 15 http://127.0.0.1:8099/x 2>/dev/null)\" = hello ] && d=ok || d=slow
+    [ \"\$(curl -s -m 15 -x http://127.0.0.1:1055 http://127.0.0.1:8099/x 2>/dev/null)\" = hello ] && r=ok || r=FAIL\$d
+  fi
+  echo \"\$(date +%s) \$r \$(pidof tailscaled)\" >>/tmp/mon.log
+  usleep 500000 2>/dev/null || sleep 1
+done
+EOS
+setsid sh /tmp/mon.sh $1 </dev/null >/dev/null 2>&1 &"
+}
+ts_monitor_stop() {
+    vm_ssh "touch /tmp/mon.stop; sleep 16; cat /tmp/mon.log >>/tmp/mon.all; echo \"lines \$(wc -l </tmp/mon.log) fail \$(grep -c ' FAIL' /tmp/mon.log) proxyfail \$(grep -c ' FAILok' /tmp/mon.log) pids \$(awk '{print \$3}' /tmp/mon.log | sort -u | tr '\n' ' ')\""
+}
+
+# ts_selfupdate_one VERSION: check and install VERSION from the page (the
+# caller set update_url), wait for the updater. The caller checks.
+ts_selfupdate_one() {
+    local port tok
+    g "cd /tmp; sh $TS_PKG/launch.sh ak-update check force"
+    check "a check finds $1" "grep -qx available /tmp/g.out && grep -qx version=$1 /mnt/us/kindle-tailscale/update/state"
+    hcheck "the tile shows available" tile_is kindle-tailscale kts- available
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+    sleep 8
+    port=$(session_field port)
+    tok=$(session_field token)
+    hcheck "Install now (update-install) answers 202" test "$(app_code "$port" "/api/update-install?t=$tok")" = 202
+    sleep 2
+    upd_wait kindle-tailscale 500 || true
+    g "cat /mnt/us/kindle-tailscale/update/state; tail -n 14 /mnt/us/kindle-tailscale/update/update.log; grep -e upgrade: -e health: $TS_RUN/kindle-tailscale.log | tail -n 4"
+}
+
+ts_installed_is() { vm_ssh "tr -d ' \\n' <$TS_PKG/manifest.json | grep -q '\"version\":\[$(echo "$1" | tr . ,)\]'"; }
+
+sc_ts_selfupdate() {
+    ensure_installed
+    local pid1 pid2 mon sums kind st v
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh autostart-on >/dev/null 2>&1; true"
+    # The installed version must be the one of this build (ts_upgrade may have run before).
+    vm_ssh "cd /tmp; $KPM -y uninstall kindle-tailscale >/dev/null 2>&1; true"
+    ensure_installed
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh autostart-on >/dev/null 2>&1; true"
+    local n=2
+    for kind in userspace tun; do
+        [ "$kind" = tun ] && [ "$EXPECT_TUN" = no_match ] && { info "no TUN on this row: the TUN pass is left out"; continue; }
+        [ "$kind" = userspace ] && pkg_set mode userspace || pkg_set mode auto
+        vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; sh $TS_PKG/launch.sh start >/dev/null 2>&1; true"
+        vm_wait_guest 30 'pidof tailscaled' || true
+        pid1=$(vm_ssh 'pidof tailscaled')
+        st=$(vm_ssh "cat $TS_RUN/mode")
+        info "$kind: tailscaled pid $pid1, mode $st"
+        ts_monitor_start "$([ "$kind" = tun ] && echo tun || echo proxy)"
+        sleep 3
+        eval "v=\$TS_U$n"
+        ts_set update_url "file:///mnt/us/test-repos/ts-u$n/manifest.v2.json"
+        sums=$(ts_files_sum)
+        ts_selfupdate_one "$v"
+        mon=$(ts_monitor_stop)
+        g "echo first \$(head -n 1 /tmp/mon.log); echo last \$(tail -n 1 /tmp/mon.log); grep FAIL /tmp/mon.log"
+        pid2=$(vm_ssh 'pidof tailscaled')
+        info "$kind: monitor during the update: $mon"
+        hcheck "$kind: the update to $v installed it" ts_installed_is "$v"
+        check "$kind: state updated" "grep -qx state=updated /mnt/us/kindle-tailscale/update/state"
+        hcheck "$kind: tailscaled kept its PID through the update ($pid1 -> $pid2)" test -n "$pid2" -a "$pid1" = "$pid2"
+        local want=" proxyfail 0 "
+        [ "$kind" = tun ] && want=" fail 0 "
+        hcheck "$kind: no interruption: no probe through tailscaled failed while the guest answered ($mon)" sh -c "echo '$mon' | grep -q '$want' && echo '$mon' | grep -q 'pids $pid1 \$'"
+        check "$kind: mode unchanged ($st)" "grep -qx $st $TS_RUN/mode"
+        hcheck "$kind: settings, autostart job and programs unchanged" test "$sums" = "$(ts_files_sum)"
+        hcheck "$kind: the tile shows updated" tile_is kindle-tailscale kts- updated
+        [ "$kind" = tun ] && check "tun: the DNS keeper of the new package runs" "kill -0 \$(cat $TS_RUN/dns.pid)"
+        vm_screenshot "$LOG_DIR/$VM_ROW/ts-update-done-$kind.png"
+        g "cd /tmp; sh $TS_PKG/launch.sh ak-update dismiss >/dev/null; lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home"
+        n=$((n + 1))
+    done
+    hcheck "the tile is plain again after OK" tile_is kindle-tailscale kts- none
+    library_shot "$LOG_DIR/$VM_ROW/ts-library.png"
+    # A new start logic: tailscaled must start again, in the same mode.
+    pkg_set mode userspace
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; sh $TS_PKG/launch.sh start >/dev/null 2>&1; true"
+    pid1=$(vm_ssh 'pidof tailscaled')
+    ts_set update_url "file:///mnt/us/test-repos/ts-u4/manifest.v2.json"
+    ts_selfupdate_one "$TS_U4"
+    pid2=$(vm_ssh 'pidof tailscaled')
+    hcheck "start logic changed: $TS_U4 installed" ts_installed_is "$TS_U4"
+    hcheck "start logic changed: tailscaled started again ($pid1 -> $pid2)" test -n "$pid2" -a "$pid1" != "$pid2"
+    check "start logic changed: still userspace, state updated" "grep -qx userspace $TS_RUN/mode && grep -qx state=updated /mnt/us/kindle-tailscale/update/state && grep -q 'programs or start logic changed' $TS_RUN/kindle-tailscale.log"
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh ak-update dismiss >/dev/null 2>&1; lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
+    # Versions that fail: back to $TS_U4, tailscaled untouched.
+    local i reason
+    for i in 5 6; do
+        eval "v=\$TS_U$i"
+        [ $i = 5 ] && reason=install || reason=health
+        pid1=$(vm_ssh 'pidof tailscaled')
+        ts_set update_url "file:///mnt/us/test-repos/ts-u$i/manifest.v2.json"
+        sums=$(ts_files_sum)
+        ts_selfupdate_one "$v"
+        pid2=$(vm_ssh 'pidof tailscaled')
+        hcheck "$v ($reason fails): back to $TS_U4" ts_installed_is "$TS_U4"
+        check "$v: state failed, reason $reason, back $TS_U4" "grep -qx state=failed /mnt/us/kindle-tailscale/update/state && grep -qx error=$reason /mnt/us/kindle-tailscale/update/state && grep -qx back=$TS_U4 /mnt/us/kindle-tailscale/update/state"
+        hcheck "$v: the tile shows failed" tile_is kindle-tailscale kts- failed
+        hcheck "$v: tailscaled kept its PID ($pid1 -> $pid2)" test -n "$pid2" -a "$pid1" = "$pid2"
+        hcheck "$v: settings, autostart job and programs unchanged" test "$sums" = "$(ts_files_sum)"
+        check "$v: library entry and app page are there" "test -f /mnt/us/documents/kts-app.sh && test -f /var/local/mesquite/kindle-tailscale/index.html"
+        vm_screenshot "$LOG_DIR/$VM_ROW/ts-update-failed-$reason.png"
+        vm_ssh "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
+    done
+    info "screenshots $VM_ROW/ts-update-*.png, ts-library.png"
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
 }
 
 sc_ts_uninstall() {

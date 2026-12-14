@@ -4,8 +4,14 @@
 # Output in dist/:
 #   kindle-tailscale_<version>.kpkg   gzip tar of package/ with LICENSE, NOTICE.md
 #                                     and THIRD_PARTY.md, owner 0/0
-#   repo/manifest.v2.json             KPM repository with a relative URL
-#   repo/kindle-tailscale_<version>.kpkg
+#   repo/                             the KPM repository, ready to upload as
+#                                     the assets of a GitHub release (see
+#                                     "Releases" in docs/en/development.md):
+#     manifest.v2.json                KPM repository with a relative URL
+#     kindle-tailscale_<version>.kpkg
+#     changes-<version>.txt           the CHANGELOG section of the version as
+#                                     plain text ("What is new" in the app)
+#     SHA256SUMS                      SHA-256 of the three files above
 #   kts-install.sh                    scriptlet that installs from repo/
 #
 # The archive is packed with numeric owner 0/0, so no user name of the build
@@ -54,7 +60,9 @@ if tar -tzf "$DIST/$NAME" | grep -q '^\.\{0,1\}/'; then
 fi
 for f in manifest.json install.sh uninstall.sh launch.sh lib.sh \
          appkit/appkit.sh appkit/server.sh app/api.sh app/waf/index.html \
-         scriptlets/kts-app.sh LICENSE NOTICE.md THIRD_PARTY.md kmod/LICENSE-GPL-2.0; do
+         scriptlets/kts-app.sh LICENSE NOTICE.md THIRD_PARTY.md kmod/LICENSE-GPL-2.0 \
+         appkit/update.sh appkit/updater.sh scriptlets/badges/available.icon scriptlets/badges/running.icon \
+         scriptlets/badges/failed.icon scriptlets/badges/updated.icon; do
     tar -tzf "$DIST/$NAME" | grep -qx "$f" || { echo "error: $f missing" >&2; exit 1; }
 done
 
@@ -86,6 +94,30 @@ repo = {
 json.dump(repo, open(sys.argv[3], "w"), indent=2)
 EOF
 
+# What is new: the section "## [VERSION]" of CHANGELOG.md as plain text
+# (no Markdown marks, links as their words), at most 4000 bytes. The app
+# shows it with "Update available".
+python3 -I - "$REPO/CHANGELOG.md" "$VERSION" "$DIST/repo/changes-$VERSION.txt" <<'EOF'
+import re, sys
+out, on = [], False
+for line in open(sys.argv[1], encoding="utf-8").read().split("\n"):
+    if line.startswith("## "):
+        if on:
+            break
+        on = line.startswith("## [" + sys.argv[2] + "]")
+        continue
+    if on:
+        line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)
+        line = re.sub(r"^#+ ", "", line.replace("**", "").replace("`", ""))
+        out.append(line)
+body = "\n".join(out).strip()
+data = ((body or "Version " + sys.argv[2]) + "\n").encode("utf-8")
+if len(data) > 4000:
+    data = data[:3990].rsplit(b"\n", 1)[0] + b"\n...\n"
+open(sys.argv[3], "wb").write(data)
+EOF
+(cd "$DIST/repo" && sha256sum manifest.v2.json "$NAME" "changes-$VERSION.txt" >SHA256SUMS)
+
 # Installer scriptlet for users without a terminal.
 cat >"$DIST/kts-install.sh" <<'EOF'
 #!/bin/sh
@@ -110,4 +142,5 @@ EOF
 chmod 755 "$DIST/kts-install.sh"
 
 echo "built $DIST/$NAME"
+echo "release files in $DIST/repo: manifest.v2.json $NAME changes-$VERSION.txt SHA256SUMS"
 tar -tvzf "$DIST/$NAME" | awk '{print $2, $6}'

@@ -170,6 +170,26 @@ Das Paket prüft die Datei gegen die Prüfsumme in `tailscale.version`. Nach der
 
 **Upgrade des Pakets:** Ein Upgrade von kindle-tailscale mit KPM behält Programme, gespeicherte Versionen, Einstellungen und Anmeldung. Lief Tailscale vor dem Upgrade, startet das Upgrade es danach wieder.
 
+## App-Updates
+
+Die App selbst (nicht die Tailscale-Programme, siehe oben) schaut nach einer neueren Version von kindle-tailscale und aktualisiert sich über KPM.
+
+**Öffnen:** In der Zeile „App-Updates“ auf **Updates …** tippen. Der Dialog zeigt die installierte Version und die letzte Prüfung und hat:
+
+- **Automatisches Update:** **Aus** (keine Prüfung im Hintergrund; **Jetzt prüfen** geht trotzdem), **Nur prüfen** (Standard) oder **Installieren**.
+- **Wie oft:** **Täglich**, **Wöchentlich** (Standard) oder **Monatlich**.
+- **Jetzt prüfen.**
+
+Die App prüft nur mit WLAN. Gibt es eine neuere Version, steht oben in der App **Update verfügbar: X** mit den ersten Zeilen der Neuerungen, und die Kachel **Tailscale** in der Bibliothek hat unten rechts einen kleinen Pfeil. **Was ist neu** zeigt alles; **Jetzt installieren** startet das Update.
+
+**Während des Updates** zeigt die Kachel drei Punkte, und die App arbeitet weiter. Tailscale bleibt verbunden: Das Update startet es nur neu, wenn die neue Version andere Tailscale-Programme oder eine andere Art zu starten mitbringt; der Modus (TUN, Userspace, Proxy) bleibt so oder so gleich. Ist das Update fertig, lädt die App neu und meldet **Aktualisiert auf X.**, und die Kachel zeigt ein Häkchen, bis du die App öffnest.
+
+**Geht etwas schief** (die neue Version lässt sich nicht installieren oder antwortet nicht), kommt die Version davor von selbst zurück. Die App meldet **Das Update auf X hat nicht geklappt.** mit dem Grund, und die Kachel zeigt ein Ausrufezeichen. **Nochmal versuchen** startet es noch einmal; **OK** schließt den Hinweis.
+
+**Installieren** installiert von selbst nur, wenn keine Aktion der App läuft (zum Beispiel Taildrop oder ein Update der Tailscale-Programme), der Akku mindestens 20 % hat oder das Ladegerät steckt, die App nicht offen ist und kein Firmware-Update oder Neustart läuft. Eine Version, deren automatische Installation fehlgeschlagen ist, versucht die App nicht noch einmal von selbst.
+
+Das Log der App-Updates ist `kindle-tailscale/update/update.log` im USB-Speicher.
+
 ## Quick Actions
 
 Quick Actions sind 7 einzelne Einträge in der Bibliothek. Jeder Eintrag tut dasselbe wie ein Knopf der App, ohne dass du die App öffnest. Ein Tippen führt ihn aus. Die Meldungen erscheinen am oberen Bildschirmrand.
@@ -417,7 +437,7 @@ Danach verschwindet der Hinweis in der App.
 
 ## Einstellungen
 
-Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 11 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `onboarding`, `hostname`, `mode`, `taildrop_dir`, `taildrop_note`, `tun_module` und `old_kernel`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
+Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Speicher. 13 davon setzt die App: `lang`, `ssh`, `quick_actions`, `auto_update`, `update_auto`, `update_check`, `onboarding`, `hostname`, `mode`, `taildrop_dir`, `taildrop_note`, `tun_module` und `old_kernel`. Die anderen bearbeitest du am Computer mit einem Texteditor. Jede Zeile hat die Form `name=wert`. Zeilen mit `#` am Anfang sind Kommentare. Änderungen in der Datei wirken beim nächsten Verbinden.
 
 | Name | Bedeutung | Standard | Erlaubte Werte |
 | --- | --- | --- | --- |
@@ -436,6 +456,9 @@ Die Einstellungen stehen in der Datei `kindle-tailscale/settings.txt` im USB-Spe
 | `quick_actions` | Einzelne Einträge in der Bibliothek. `on`: alle 7. `off`: keiner, nur der Eintrag **Tailscale**. Oder eine Liste, zum Beispiel `start,stop`. Dialog in der App. | `off` | `on`, `off` oder eine Liste aus `start`, `stop`, `status`, `taildrop`, `update`, `autostart-on`, `autostart-off`, durch Kommas getrennt |
 | `auto_update` | Automatisches Update der Tailscale-Programme, höchstens einmal pro Woche, nach einem Verbinden. Schalter im Versionen-Dialog. | `weekly` | `weekly`, `off` |
 | `onboarding` | `new`: Der Einrichtungs-Assistent öffnet sich beim Start der App. Die App setzt `done`, wenn du den Assistenten beendest oder schließt. Diese Zeile steht nicht in der Vorlage, die App fügt sie hinzu. | `new` | `new`, `done` |
+| `update_auto` | Updates der App selbst, siehe „App-Updates“ oben. `off`: keine Prüfung im Hintergrund. `check`: prüfen und anzeigen. `install`: prüfen und von selbst installieren. | `check` | `off`, `check`, `install` |
+| `update_check` | Wie oft die App nach einem Update von sich selbst schaut. | `weekly` | `daily`, `weekly`, `monthly` |
+| `update_url` | Eine andere Update-Quelle für die App: die `manifest.v2.json` eines KPM-Repositorys. Leer: die Releases von kindle-tailscale auf GitHub. | leer | leer, `https://…/manifest.v2.json` oder `file:///…/manifest.v2.json` |
 | `extra_up_args` | Weitere Schalter für `tailscale up`, zum Beispiel `--accept-routes` | leer | Buchstaben, Ziffern, `= . _ , : / -` und Leerzeichen |
 
 Ein ungültiger Wert wird nicht benutzt. Das Paket nimmt den Standard und schreibt eine Zeile ins Log. **Tailscale Start** meldet den Wert zusätzlich am Bildschirm.

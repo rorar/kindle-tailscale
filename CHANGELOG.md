@@ -4,6 +4,21 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - Unreleased
+
+Updates of the app itself, and Tailscale stays connected during them.
+
+### Added
+
+- **App updates** (app kit 3 of kindle-devkit). The app compares its version with the newest release of kindle-tailscale (the KPM repository of the GitHub release; another source with `update_url`, `file://` for USB storage and tests) and shows **Update available: X** at the top, with the first lines of what is new, **What is new** and **Install now**. Only with Wi-Fi. A new row **App updates** opens the dialog: installed version, last check, **Automatic update** (`update_auto`: Off, Check only, Install; default Check only), **How often** (`update_check`: daily, weekly, monthly; default weekly), **Check now**. This is separate from the Tailscale programs (`auto_update`).
+- **Mark on the library tile** at the bottom right: an arrow while a version is offered, three dots during the update, an exclamation mark after a failed one, a check mark after an update until the app is opened (a day at most).
+- **Self-update through KPM** in the background, with the way back: a `.kpkg` of the installed version is saved first, then `kpm update` and `kpm -y install kindle-tailscale`, then a check of the new version (its version, its app server answers, tailscaled runs as before in the same mode and is Running again if it was). If it fails, the saved version is installed again by itself. The page of an open app loads again when it is done. Automatic installs (`update_auto=install`) only when no action of the app runs (Taildrop, an update of the Tailscale programs), the battery has at least 20 % or the charger is connected, the app is not open, and no firmware update or restart runs. Log: `/mnt/us/kindle-tailscale/update/update.log`.
+- **Release files**: `tools/build.sh` also writes `changes-VERSION.txt` and `SHA256SUMS` into `dist/repo/`; the release uploads the files of `dist/repo/` as single assets (docs/en/development.md, "Release").
+
+### Changed
+
+- **An update of the app no longer interrupts Tailscale.** Up to 0.9.1 `uninstall.sh upgrade` stopped tailscaled and `install.sh upgrade` started it again: about 25 s without the tailnet on every app update. Now tailscaled keeps running (it runs from its copy in `/var/local`), and `install.sh upgrade` starts it again only when the Tailscale programs or the start logic changed (a checksum of both, written at the start: `tsd.stamp`). The DNS keeper and the page of an open app start again from the new package. The mode (TUN, userspace, proxy) stays. The first update from 0.9.1 or older still restarts Tailscale once, because the old `uninstall.sh` stops it.
+
 ## [0.9.1] - Unreleased
 
 Fixes after the finger test of 0.9.0 on a Paperwhite 4.

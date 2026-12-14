@@ -35,6 +35,11 @@ AK_QUICK_ACTIONS="start stop status taildrop update autostart-on autostart-off"
 AK_AUTOSTART_NOTE='# Written by the scriptlet "Tailscale Autostart on". Remove it with
 # "Tailscale Autostart off". Emergency stop: create the file'
 
+# Updates of the app (app kit 3): the KPM repository of the releases, and
+# the prefix of the library entries (the update badge goes on kts-app.sh).
+AK_UPDATE_URL=${AK_UPDATE_URL:-https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json}
+AK_SCRIPTLET_PREFIX=kts-
+
 # shellcheck source=package/appkit/appkit.sh
 . "$PKG_DIR/appkit/appkit.sh"
 
@@ -115,6 +120,7 @@ app_valid_setting() {
         extra_up_args)
             case "$2" in *[!A-Za-z0-9=._,:/\ -]*) return 1 ;; esac ;;
         auto_update)
+            # the Tailscale programs (not the app: update_auto of the kit)
             case "$2" in off|weekly) ;; *) return 1 ;; esac ;;
         onboarding)
             case "$2" in new|done) ;; *) return 1 ;; esac ;;
@@ -318,6 +324,80 @@ current_mode() {
         echo "$_m" >"$RUN_DIR/mode" 2>/dev/null
     fi
     echo "$_m"
+}
+
+# ---------------------------------------------------------------- app updates
+#
+# An update of the app (KPM, by hand or the kit's self-update) does not stop
+# tailscaled: it runs from its copy in /var/local, not from the package
+# folder. install.sh upgrade starts it again only when the programs or the
+# start logic changed: start_daemon writes TSD_STAMP_FILE, a checksum of
+# both, and install.sh compares it with the one of the new package
+# (launch.sh upgrade-resume). The mode (TUN, userspace, proxy) stays.
+
+TSD_STAMP_FILE=$RUN_DIR/tsd.stamp
+# The functions that decide how tailscaled starts and what it gets.
+TSD_START_FUNCS="start_daemon kill_daemon firewall_open firewall_close tun_ready load_tun_module kmod_dirs kmod_insmod kmod_sha_ok ko_fits crcs_fit run_copy up_args netfilter_present system_tun"
+
+# tsd_stamp prints a checksum of the programs (size and time of tailscale
+# and tailscaled), the tun modules of the package (their SHA-256 files) and
+# the text of TSD_START_FUNCS in launch.sh and lib.sh.
+tsd_stamp() {
+    {
+        file_stamp "$TSD"
+        file_stamp "$TS"
+        cat "$PKG_DIR"/kmod/*/sha256 2>/dev/null
+        awk -v want=" $TSD_START_FUNCS " '
+            /^[a-z_][a-z0-9_]*\(\) \{/ { n = $1; sub(/\(\).*/, "", n); on = (index(want, " " n " ") > 0) }
+            on { print }
+            /^\}/ { on = 0 }' "$PKG_DIR/launch.sh" "$PKG_DIR/lib.sh"
+    } | md5sum | cut -d' ' -f1
+}
+
+# Hooks of the kit's self-update (appkit/update.sh).
+
+# app_update_busy: an update of the Tailscale programs runs.
+app_update_busy() {
+    if [ -d "$RUN_DIR/update.lock" ]; then echo "Tailscale programs update"; return 0; fi
+    return 1
+}
+
+# app_update_snapshot: tailscaled before the update (PID, mode, state).
+app_update_snapshot() {
+    _us_p=$(daemon_pid)
+    echo "pid=$_us_p"
+    echo "mode=$([ -n "$_us_p" ] && cat "$RUN_DIR/mode" 2>/dev/null)"
+    echo "state=$([ -n "$_us_p" ] && backend_state)"
+    echo "stamp=$(cat "$TSD_STAMP_FILE" 2>/dev/null)"
+}
+
+# app_update_health SNAPSHOT: a tailscaled that ran before the update runs
+# after it, in the same mode, and is Running again if it was (45 s at
+# most). Whether it kept its PID is only logged: a changed program or start
+# logic restarts it on purpose.
+app_update_health() {
+    _uh_p=$(sed -n 's/^pid=//p' "$1" 2>/dev/null)
+    [ -n "$_uh_p" ] || return 0
+    _uh_m=$(sed -n 's/^mode=//p' "$1")
+    _uh_s=$(sed -n 's/^state=//p' "$1")
+    _uh_w=0
+    while :; do
+        _uh_now=$(daemon_pid)
+        if [ -n "$_uh_now" ] && [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = "$_uh_m" ] &&
+            { [ "$_uh_s" != Running ] || [ "$(backend_state)" = Running ]; }; then
+            if [ "$_uh_now" = "$_uh_p" ]; then
+                log "health: tailscaled kept running (pid $_uh_p, $_uh_m)"
+            else
+                log "health: tailscaled runs again (pid $_uh_p -> $_uh_now, $_uh_m)"
+            fi
+            return 0
+        fi
+        [ "$_uh_w" -ge "${KTS_HEALTH_WAIT:-45}" ] && break
+        sleep 3
+        _uh_w=$((_uh_w + 3))
+    done
+    log "health: tailscaled is not as before (pid ${_uh_now:-none}, mode $(cat "$RUN_DIR/mode" 2>/dev/null), state $(backend_state))"
+    return 1
 }
 
 # ---------------------------------------------------------------- run copy

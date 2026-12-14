@@ -193,6 +193,13 @@
         AK.setHtml("b-host", '<span class="hname">' + esc(s.hostname) + "</span>" + pencil());
         setActive("b-host", !s.job_running);
 
+        // Updates of the app itself (app kit 3): the note of an offered or
+        // finished update, and the row that opens "App updates".
+        AK.updateNote("upd", s, { done: function () { schedule(300); } });
+        setText("l-appupd", AK.kt("updTitle"));
+        setText("s-appupd", appUpdateLine(s.update));
+        setText("b-appupd", t("appUpdatesOpen"));
+
         setText("l-update", t("update"));
         setText("s-update", (s.ts_version || t("missing")) +
             (s.auto_update === "weekly" ? " · " + t("autoUpdateOn") : " · " + t("autoUpdateOff")));
@@ -265,6 +272,19 @@
     // ---------------------------------------------------------- network mode
 
     var MODES = ["auto", "tun", "userspace"];
+
+    // appUpdateLine(u) is the short line of the row "App updates".
+    function appUpdateLine(u) {
+        if (!u || !u.enabled) { return ""; }
+        if (u.state === "available") { return AK.kt("updAvailable", u.version); }
+        if (u.state === "running") { return AK.kt("updRunning", u.version); }
+        if (u.auto === "off") { return t("appUpdatesOff"); }
+        return u.auto === "install" ? t("appUpdatesInstall") : t("appUpdatesCheck");
+    }
+
+    function openAppUpdates() {
+        if (status) { AK.updateDialog(status, { done: function () { schedule(300); } }); }
+    }
 
     function modeSetting() {
         var m = status && status.mode_setting;
@@ -937,7 +957,8 @@
                 return;
             }
             var busy = data && (data.job_running || data.state === "Starting" || data.state === "NoState" ||
-                                (data.login_url && data.state !== "Running"));
+                                (data.login_url && data.state !== "Running") ||
+                                (data.update && (data.update.state === "running" || data.update.checking)));
             schedule(busy ? 2500 : 10000);
         });
     }
@@ -990,6 +1011,7 @@
     AK.bindPress("b-reload", function () { AK.reload(); });
     AK.bindPress("b-oknote", openOldKernelDialog);
     AK.bindPress("b-update", openVersionsDialog);
+    AK.bindPress("b-appupd", openAppUpdates);
     AK.bindPress("b-ob", startOnboarding);
     AK.bindPress("b-info", openInfoDialog);
 

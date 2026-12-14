@@ -28,6 +28,11 @@ setup() {
     mkdir -p "$R/pkg" "$R/stubs" "$R/stubstate" "$R/mnt/us/documents" \
         "$R/var/local" "$R/tmp" "$R/etc/upstart" "$R/var/run"
     cp -R "$REPO/package/." "$R/pkg/"
+    # App updates (app kit 3): no check in the background unless a part
+    # asks for it, and never a source on the network.
+    sed -i 's/^update_auto=check$/update_auto=off/' "$R/pkg/settings.default"
+    sed -i 's/ update_auto=check / update_auto=off /' "$R/pkg/appkit/update.sh" 2>/dev/null
+    sed -i "s|^AK_UPDATE_URL=.*|AK_UPDATE_URL=file://$R/repo/manifest.v2.json|" "$R/pkg/lib.sh"
     export KT_ROOT="$R" PKG_DIR="$R/pkg" STUB="$R/stubstate" KT_STUBS="$R/stubs" AK_STOP_WAIT=1
     export STUB_KERNEL=4.1.15-lab126
     PATH="$R/stubs:$ORIG_PATH"
@@ -522,10 +527,34 @@ setup upgrade_running
 make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
 echo Running >"$STUB/state"
 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+TSD_PID=$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")
 sh "$PKG_DIR/uninstall.sh" upgrade >/dev/null 2>&1
-check "an upgrade stops a running Tailscale" '[ ! -e "$STUB/daemon" ]'
+check "an upgrade keeps Tailscale running (uninstall.sh upgrade)" '[ -e "$STUB/daemon" ] && kill -0 "$TSD_PID" 2>/dev/null && [ ! -e "$R/tmp/kindle-tailscale/restart-after-upgrade" ]'
+check "start wrote the stamp of programs and start logic" '[ "$(cat "$R/tmp/kindle-tailscale/tsd.stamp")" = "$(lib tsd_stamp)" ]'
 sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
-check "the upgrade starts Tailscale again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out"'
+check "install.sh upgrade keeps it when nothing of it changed (same PID)" '[ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$TSD_PID" ] && kill -0 "$TSD_PID" 2>/dev/null && grep -q "keeps running" "$R/out" && grep -q "tailscaled keeps running (programs and start logic unchanged" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+check "another text elsewhere in launch.sh does not change the stamp" 'S1=$(lib tsd_stamp); printf "\n# a comment\n" >>"$PKG_DIR/launch.sh"; [ "$(lib tsd_stamp)" = "$S1" ]'
+check "a changed start logic changes the stamp" 'S1=$(lib tsd_stamp); cp "$PKG_DIR/launch.sh" "$R/launch.keep"; sed -i "s/^kill_daemon() {/kill_daemon() {\n    : changed/" "$PKG_DIR/launch.sh"; S2=$(lib tsd_stamp); cp "$R/launch.keep" "$PKG_DIR/launch.sh"; [ "$S1" != "$S2" ] && [ "$(lib tsd_stamp)" = "$S1" ]'
+sh "$PKG_DIR/uninstall.sh" upgrade >/dev/null 2>&1
+sleep 1; echo "# new build" >>"$R/mnt/us/kindle-tailscale/bin/tailscaled"
+sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
+check "changed programs: install.sh upgrade starts tailscaled again" '[ -e "$STUB/daemon" ] && [ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" != "$TSD_PID" ] && grep -q "runs again" "$R/out" && grep -q "programs or start logic changed" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+# An uninstall.sh of a version before 0.10.0 stopped Tailscale and left a mark.
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+touch "$R/tmp/kindle-tailscale/restart-after-upgrade"
+sh "$PKG_DIR/install.sh" upgrade >"$R/out" 2>&1
+check "an upgrade from a version before 0.10.0 (it stopped Tailscale) starts it again" '[ -e "$STUB/daemon" ] && grep -q "runs again" "$R/out" && [ ! -e "$R/tmp/kindle-tailscale/restart-after-upgrade" ]'
+check "the app update hooks: snapshot and health of a running tailscaled" 'lib app_update_snapshot >"$R/snap" && grep -q "^pid=[0-9]" "$R/snap" && grep -qx "mode=userspace" "$R/snap" && KTS_HEALTH_WAIT=0 lib app_update_health "$R/snap"'
+check "health fails when tailscaled ran before and is gone" 'sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1; ! KTS_HEALTH_WAIT=0 lib app_update_health "$R/snap"'
+check "a Tailscale programs update makes the app update wait (app_update_busy)" 'mkdir "$R/tmp/kindle-tailscale/update.lock" && [ "$(lib app_update_busy)" = "Tailscale programs update" ] && rmdir "$R/tmp/kindle-tailscale/update.lock" && ! lib app_update_busy'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+# During a self-update the full uninstall.sh of a failed new version keeps all.
+sh "$PKG_DIR/install.sh" >/dev/null 2>&1
+sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+sleep 30 & echo $! >"$R/tmp/kindle-tailscale/update.pid"
+sh "$PKG_DIR/uninstall.sh" >/dev/null 2>&1
+check "a full uninstall during a self-update keeps programs, library entry and tailscaled" '[ -x "$R/mnt/us/kindle-tailscale/bin/tailscaled" ] && [ -f "$R/mnt/us/documents/kts-app.sh" ] && [ -e "$STUB/daemon" ]'
+kill "$(cat "$R/tmp/kindle-tailscale/update.pid")" 2>/dev/null; rm -f "$R/tmp/kindle-tailscale/update.pid"
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
 # ---------------------------------------------------------------- run copy
@@ -1454,6 +1483,7 @@ assert t.size == (477, 729) and a.size == (240, 240) and t.mode == \"L\" and a.m
         sh "$REPO/tools/icons.sh" "$TMP_BASE/icons" >/dev/null 2>&1
         check "tile and app icon are made from tools/icons/tailscale.svg" 'cmp -s "$TMP_BASE/icons/kts-app.sh" "$REPO/package/scriptlets/kts-app.sh" && cmp -s "$TMP_BASE/icons/app.png" "$REPO/package/app/waf/icons/app.png"'
         check "every quick action tile is made by tools/icons.sh from its symbol with the app badge" 'for _q in start stop status taildrop update autostart-on autostart-off; do cmp -s "$TMP_BASE/icons/kts-$_q.sh" "$REPO/package/scriptlets/kts-$_q.sh" || exit 1; done'
+        check "the update badges of the app tile are made by tools/icons.sh" 'for _b in available running failed updated; do cmp -s "$TMP_BASE/icons/badges/$_b.icon" "$REPO/package/scriptlets/badges/$_b.icon" || exit 1; done'
     else
         skip "app page: icons made from tools/icons/" "rsvg-convert and DejaVu Serif Bold"
     fi
@@ -1494,6 +1524,8 @@ if command -v python3 >/dev/null 2>&1 && tar --version 2>/dev/null | grep -q GNU
     check "every member has owner 0/0" '! tar -tvzf "$KP" | awk "{print \$2}" | grep -qv "^0/0$"'
     check "two builds give the same archive" 'cmp -s "$KP" "$B/2/${KP##*/}"'
     check "the package version is the one of manifest.json" 'v=$(python3 -I -c "import json,sys; print(\".\".join(map(str, json.load(open(sys.argv[1]))[\"version\"])))" "$REPO/package/manifest.json"); [ "${KP##*/}" = "kindle-tailscale_$v.kpkg" ]'
+    check "the release files: manifest, package, what is new and SHA256SUMS that match" 'v=${KP##*/kindle-tailscale_}; v=${v%.kpkg}; [ -s "$B/1/repo/changes-$v.txt" ] && (cd "$B/1/repo" && sha256sum -c SHA256SUMS >/dev/null 2>&1) && [ "$(wc -l <"$B/1/repo/SHA256SUMS")" = 3 ] && ! grep -q "\*\*\|\`" "$B/1/repo/changes-$v.txt"'
+    check "the kit reads the version of the release manifest" 'v=${KP##*/kindle-tailscale_}; v=${v%.kpkg}; ( . "$PKG_DIR/lib.sh" 2>/dev/null; ak_repo_versions "$B/1/repo/manifest.v2.json" kindle-tailscale ) | grep -qx "$v"'
 else
     skip "app page: package archive" "python3 and GNU tar"
 fi

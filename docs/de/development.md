@@ -369,4 +369,8 @@ Das JSON hat einen Schlüssel und einen Wert je Zeile. Die App kann es also mit 
 3. Prüfen, testen, bauen.
 4. Die Dateien in `dist/` und das entpackte Paket nach persönlichen Daten durchsuchen: E-Mail-Adressen, Heimatpfade, echte IP-Adressen, Tailnet-Namen.
 5. Den Modul-Index schreiben: `bash tools/kmod/make-index.sh -o dist/kmod`.
-6. Commit, Tag `v<version>`, Release mit `dist/kindle-tailscale_<version>.kpkg`, `dist/kts-install.sh`, dem Ordner `dist/repo` als ZIP und allen Dateien in `dist/kmod/` (`kmod-index.json` und `tun-*.ko`).
+6. Die Release-Dateien prüfen: `cd dist/repo && sha256sum -c SHA256SUMS`. `tools/build.sh` schreibt dorthin, was KPM und die Update-Prüfung der App lesen: `manifest.v2.json`, `kindle-tailscale_<version>.kpkg`, `changes-<version>.txt` (der Abschnitt der Version aus `CHANGELOG.md` als reiner Text, „Was ist neu“ in der App) und `SHA256SUMS`.
+7. Commit, Tag `v<version>`, das GitHub-Release zum Tag anlegen und als einzelne Dateien hochladen: jede Datei aus `dist/repo/` (nicht als ZIP: die App liest `releases/latest/download/manifest.v2.json`, und KPM findet die `.kpkg` daneben, weil die URL im Manifest relativ ist), `dist/kts-install.sh` und alle Dateien in `dist/kmod/` (`kmod-index.json` und `tun-*.ko`). Als neuestes Release markieren.
+8. Prüfen: `curl -fsSL https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json` zeigt die neue Version; auf einem Kindle mit der Version davor bietet **Jetzt prüfen** in **App-Updates** sie an.
+
+Für einen Test ohne Release `dist/repo/` auf den Kindle kopieren und `update_url=file:///mnt/us/ORDNER/manifest.v2.json` setzen; eine `file://`-Quelle braucht kein WLAN. Das Emulator-Szenario `ts_selfupdate` macht genau das (siehe `tests/emulator/README.md`).

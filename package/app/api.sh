@@ -111,6 +111,9 @@ app_route() {
     case "$1" in
         status)
             reply "200 OK" "$(status_json)" ;;
+        update-*)
+            # updates of the app itself (app kit 3, appkit/server.sh)
+            reply_update "$1" ;;
         start|restart|stop|taildrop|update|autostart-on|autostart-off|koreader-proxy-on|koreader-proxy-off|logout|report|kmod-fetch)
             start_job "$1" ;;
         cancel)

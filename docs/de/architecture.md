@@ -495,10 +495,20 @@ Der Einrichtungs-Assistent ist der Abschnitt „onboarding“ in `app.js`. Er l�
 | Ereignis | KPM ruft auf | Wirkung |
 | --- | --- | --- |
 | Installation | `install.sh` | Ordner, App-Eintrag, App-Seite, Programme |
-| Upgrade (`kpm install` mit höherer Version) | `uninstall.sh upgrade`, Paketordner löschen, entpacken, `install.sh upgrade` | Programme, gespeicherte Versionen, Einstellungen, Zustand und Autostart bleiben. Lief Tailscale vorher, startet `install.sh upgrade` es wieder. |
-| `install.sh` endet mit Fehler | `uninstall.sh` **ohne** `upgrade`, dann Paket löschen | Deshalb endet `install.sh` immer mit 0. |
+| Upgrade (`kpm install` mit höherer Version) | `uninstall.sh upgrade`, Paketordner löschen, entpacken, `install.sh upgrade` | Programme, gespeicherte Versionen, Einstellungen, Zustand und Autostart bleiben. Seit 0.10.0 läuft tailscaled weiter (es läuft aus seiner Kopie in `/var/local`); nur der DNS-Wächter hält an, und das neue Paket startet seinen eigenen. `install.sh upgrade` startet tailscaled nur neu, wenn sich die Programme oder die Start-Logik geändert haben (siehe [App-Updates](#app-updates)). Bis 0.9.1 hat `uninstall.sh upgrade` es angehalten, darum startet das erste Upgrade von so einer Version es noch neu (Marke `restart-after-upgrade`). |
+| `install.sh` endet mit Fehler | `uninstall.sh` **ohne** `upgrade`, dann Paket löschen | Deshalb endet `install.sh` immer mit 0. Während eines Selbst-Updates der App verhält sich das vollständige `uninstall.sh` wie `upgrade` (`ak_update_keep_on_uninstall`), und der Updater installiert die Version davor wieder. Während eines Selbst-Updates der App verhält sich das vollständige `uninstall.sh` wie `upgrade` (`ak_update_keep_on_uninstall`), und der Updater installiert die Version davor wieder. |
 | Deinstallation | `uninstall.sh`, dann Paketordner löschen | Scriptlets, App-Seite und Registrierung, Programme in `bin/` und Autostart-Job sind weg. Einstellungen, Zustand, `versions/` und `koreader-backup/` bleiben. KOReader wird nicht geändert. |
 | Nach der Deinstallation und nach einer Änderung der Quick Actions | `lipc-set-prop com.lab126.scanner doFullScan 1` | Die Bibliothek wird neu eingelesen. Das dauert 1 bis 2 Minuten. |
+
+## App-Updates
+
+Die App aktualisiert sich selbst über KPM mit dem App-Kit (Kit 3; Prüfung, Kachel in der Bibliothek, Updater und Rückfall stehen unter „Updates“ in `docs/appkit.md` von kindle-devkit). Quelle: `https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json` (`AK_UPDATE_URL` in `lib.sh`, `update_url` für eine andere). Das ist getrennt von den Tailscale-Programmen (`auto_update`, [Versionen und Updates](#versionen-und-updates)).
+
+Was davon Tailscale ist:
+
+- **tailscaled gehört nicht zum App-Update.** `start_daemon` schreibt `/tmp/kindle-tailscale/tsd.stamp`: eine MD5-Summe aus Größe und Zeit von `bin/tailscale` und `bin/tailscaled`, den SHA-256-Dateien der tun-Module des Pakets und dem Text der Start-Logik (die Funktionen `TSD_START_FUNCS` in `launch.sh` und `lib.sh`: `start_daemon`, `kill_daemon`, `firewall_open`, `firewall_close`, `tun_ready`, `load_tun_module`, `kmod_dirs`, `kmod_insmod`, `kmod_sha_ok`, `ko_fits`, `crcs_fit`, `run_copy`, `up_args`, `netfilter_present`, `system_tun`). `install.sh upgrade` ruft `launch.sh upgrade-resume`: Dieselbe Summe im neuen Paket heißt, tailscaled läuft mit seiner PID weiter, nur der DNS-Wächter startet neu (TUN-Modus); eine andere Summe heißt `do_start restart` im selben Modus. Vor 0.10.0 hat jedes App-Update Tailscale angehalten und neu gestartet (etwa 25 s ohne Tailnet).
+- **Hooks:** `app_update_busy` (ein Update der Tailscale-Programme läuft: `update.lock`), `app_update_snapshot` (PID, Modus, BackendState, Summe von tailscaled vor dem Update), `app_update_health` (ein tailscaled, das vorher lief, läuft nach dem Update im selben Modus und ist wieder `Running`, wenn es das war, binnen 45 s; ob es seine PID behalten hat, steht im Log).
+- **Anstöße:** Das Kit prüft beim Öffnen der App; Tailscale prüft zusätzlich nach einem Verbinden (`do_start`), beim Autostart (`autostart-run`) und etwa alle 10 Minuten im DNS-Wächter.
 
 ## Warum diese Web-Oberfläche keinen root-Dienst braucht
 

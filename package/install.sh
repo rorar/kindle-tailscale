@@ -23,6 +23,9 @@ fi
 
 install_scriptlets kts- "$(ak_quick_selected)"
 register_waf || msg note_the_app_page_could
+# The library tile shows the app update state (app kit 3); a self-update
+# that runs keeps its "running" tile.
+ak_update_after_install
 
 # Supported: KPM platform kindlepw2 or kindlehf (KPM checks it) and Linux
 # 3.2 or newer. Linux 3.0 and 3.1 are experimental: the programs are
@@ -46,9 +49,16 @@ fi
 
 if install_pinned; then
     if [ -f "$RUN_DIR/restart-after-upgrade" ]; then
+        # uninstall.sh of a version before 0.10.0 stopped Tailscale.
         rm -f "$RUN_DIR/restart-after-upgrade"
         sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
         msg tailscale_was_running_before_the
+        exit 0
+    fi
+    if daemon_pid >/dev/null; then
+        # An update of the app does not stop Tailscale (uninstall.sh
+        # upgrade); it starts again only if programs or start logic changed.
+        sh "$PKG_DIR/launch.sh" upgrade-resume
         exit 0
     fi
     msg tailscale_is_ready_open_the "$(pinned_version)"

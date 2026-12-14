@@ -495,10 +495,20 @@ The setup assistant is the section "onboarding" in `app.js`. It runs completely 
 | Event | KPM calls | Effect |
 | --- | --- | --- |
 | Installation | `install.sh` | Folders, app entry, app page, programs |
-| Upgrade (`kpm install` with a higher version) | `uninstall.sh upgrade`, delete the package folder, unpack, `install.sh upgrade` | Programs, kept versions, settings, state, and autostart stay. If Tailscale was running before, `install.sh upgrade` starts it again. |
-| `install.sh` ends with an error | `uninstall.sh` **without** `upgrade`, then delete the package | For this reason, `install.sh` always ends with 0. |
+| Upgrade (`kpm install` with a higher version) | `uninstall.sh upgrade`, delete the package folder, unpack, `install.sh upgrade` | Programs, kept versions, settings, state, and autostart stay. Since 0.10.0 tailscaled keeps running (it runs from its copy in `/var/local`); only the DNS keeper stops and the new package starts its own. `install.sh upgrade` starts tailscaled again only if the programs or the start logic changed (see [App updates](#app-updates)). Up to 0.9.1 `uninstall.sh upgrade` stopped it, so the first upgrade from such a version still restarts it (mark `restart-after-upgrade`). |
+| `install.sh` ends with an error | `uninstall.sh` **without** `upgrade`, then delete the package | For this reason, `install.sh` always ends with 0. During a self-update of the app the full `uninstall.sh` acts like `upgrade` (`ak_update_keep_on_uninstall`), and the updater installs the version before again. |
 | Uninstallation | `uninstall.sh`, then delete the package folder | Scriptlets, the app page and its registration, programs in `bin/`, and autostart job are removed. Settings, state, `versions/`, and `koreader-backup/` stay. KOReader is not changed. |
 | After the uninstallation and after a change of the quick actions | `lipc-set-prop com.lab126.scanner doFullScan 1` | The library reads its content again. This takes 1 to 2 minutes. |
+
+## App updates
+
+The app updates itself through KPM with the app kit (kit 3; see "Updates" in `docs/appkit.md` of kindle-devkit for the check, the library tile, the updater and the rollback). Source: `https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json` (`AK_UPDATE_URL` in `lib.sh`, `update_url` for another one). These are separate from the Tailscale programs (`auto_update`, [Versions and updates](#versions-and-updates)).
+
+What is Tailscale in it:
+
+- **tailscaled is not part of the app update.** `start_daemon` writes `/tmp/kindle-tailscale/tsd.stamp`: an MD5 of size and time of `bin/tailscale` and `bin/tailscaled`, of the SHA-256 files of the package's tun modules, and of the text of the start logic (the functions `TSD_START_FUNCS` in `launch.sh` and `lib.sh`: `start_daemon`, `kill_daemon`, `firewall_open`, `firewall_close`, `tun_ready`, `load_tun_module`, `kmod_dirs`, `kmod_insmod`, `kmod_sha_ok`, `ko_fits`, `crcs_fit`, `run_copy`, `up_args`, `netfilter_present`, `system_tun`). `install.sh upgrade` runs `launch.sh upgrade-resume`: the same stamp in the new package means tailscaled keeps running with its PID, and only the DNS keeper starts again (TUN mode); another stamp means `do_start restart` in the same mode. Before 0.10.0 every app update stopped and started Tailscale (about 25 s without the tailnet).
+- **Hooks:** `app_update_busy` (an update of the Tailscale programs runs: `update.lock`), `app_update_snapshot` (PID, mode, BackendState, stamp of tailscaled before the update), `app_update_health` (a tailscaled that ran before runs after the update, in the same mode, and is `Running` again if it was, within 45 s; whether it kept its PID is logged).
+- **Ticks:** the kit checks when the app opens; Tailscale adds a check after a connect (`do_start`), at the autostart (`autostart-run`) and about every 10 minutes in the DNS keeper.
 
 ## Why this web interface needs no root service
 

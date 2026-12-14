@@ -369,4 +369,8 @@ The JSON has one key and one value per line, so the app can read it with `sed` o
 3. Check, test, build.
 4. Search the files in `dist/` and the unpacked package for personal data: email addresses, home paths, real IP addresses, tailnet names.
 5. Write the module index: `bash tools/kmod/make-index.sh -o dist/kmod`.
-6. Commit, tag `v<version>`, release with `dist/kindle-tailscale_<version>.kpkg`, `dist/kts-install.sh`, the folder `dist/repo` as ZIP, and all files in `dist/kmod/` (`kmod-index.json` and `tun-*.ko`).
+6. Check the release files: `cd dist/repo && sha256sum -c SHA256SUMS`. `tools/build.sh` writes there what KPM and the app's update check read: `manifest.v2.json`, `kindle-tailscale_<version>.kpkg`, `changes-<version>.txt` (the section of the version in `CHANGELOG.md` as plain text, "What is new" in the app) and `SHA256SUMS`.
+7. Commit, tag `v<version>`, create the GitHub release for the tag and upload as single assets: every file of `dist/repo/` (not as a ZIP: the app reads `releases/latest/download/manifest.v2.json`, and KPM finds the `.kpkg` next to it because the URL in the manifest is relative), `dist/kts-install.sh`, and all files in `dist/kmod/` (`kmod-index.json` and `tun-*.ko`). Mark it as the latest release.
+8. Check: `curl -fsSL https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json` shows the new version; on a Kindle with the version before, **Check now** in **App updates** offers it.
+
+For a test without a release, copy `dist/repo/` to the Kindle and set `update_url=file:///mnt/us/FOLDER/manifest.v2.json`; a `file://` source needs no Wi-Fi. The emulator scenario `ts_selfupdate` does this (see `tests/emulator/README.md`).

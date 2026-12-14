@@ -20,6 +20,7 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 - **Taildrop:** send files from your phone to the Kindle. The app waits up to 5 minutes, and you can cancel the wait. You choose the target folder in the app (default `/mnt/us/taildrop`). Not possible on a Kindle with an ACL tag.
 - **Update** of the Tailscale programs, with checksum, also offline
 - **Automatic update** once a week, with a check: if the new version does not work, the old one comes back. Go back to one of 2 kept versions, or download an older one.
+- **App updates:** the app checks for a newer version of itself (only with Wi-Fi, weekly by default), shows "Update available" and a mark on its library tile, and updates itself through KPM, with the way back if the new version does not work. Tailscale stays connected during an app update.
 - **Languages:** German and English, automatically like the Kindle. A new language is one file and a flag image.
 - **Autostart** if you want it, with confirmation and a kill switch
 - **No continuous service** with root rights: the app server runs only while the app is open. No change to the root file system without your consent

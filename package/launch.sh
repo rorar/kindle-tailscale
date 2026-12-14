@@ -94,13 +94,42 @@ start_dns_keeper() {
 do_dns_keeper() {
     # One keeper only: an older one ends when its PID is no longer in the file.
     echo $$ >"$RUN_DIR/dns.pid"
+    _dk_n=0
     while :; do
         sleep "${KTS_DNS_INTERVAL:-30}"
         [ "$(cat "$RUN_DIR/dns.pid" 2>/dev/null)" = "$$" ] || break
         daemon_pid >/dev/null || break
         [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] || break
         dns_apply
+        # About every 10 minutes: an app update check may be due (app kit 3).
+        _dk_n=$((_dk_n + 1))
+        if [ "$_dk_n" -ge 20 ]; then _dk_n=0; ak_update_tick; fi
     done
+}
+
+# stop_dns_keeper ends the keeper and leaves resolv.conf as it is (an
+# upgrade: the keeper of the new package takes over).
+stop_dns_keeper() {
+    _k=$(cat "$RUN_DIR/dns.pid" 2>/dev/null)
+    case "$_k" in ""|*[!0-9]*) ;; *) kill "$_k" 2>/dev/null ;; esac
+    rm -f "$RUN_DIR/dns.pid"
+}
+
+# do_upgrade_resume: install.sh upgrade calls it while tailscaled runs. It
+# keeps running when the programs and the start logic are the same as when
+# it started (tsd_stamp); then only the DNS keeper of the new package
+# starts. Otherwise tailscaled starts again, in the same mode.
+do_upgrade_resume() {
+    daemon_pid >/dev/null || return 0
+    if [ -s "$TSD_STAMP_FILE" ] && [ "$(cat "$TSD_STAMP_FILE")" = "$(tsd_stamp)" ]; then
+        log "upgrade: tailscaled keeps running (programs and start logic unchanged, pid $(daemon_pid))"
+        [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] && start_dns_keeper
+        msg tailscale_kept_running
+        return 0
+    fi
+    log "upgrade: programs or start logic changed: tailscaled starts again"
+    KTS_NO_AUTO_UPDATE=1 do_start restart >/dev/null 2>&1
+    msg tailscale_was_running_before_the
 }
 
 kill_daemon() {
@@ -156,6 +185,7 @@ start_daemon() {
             sleep 3
             if daemon_pid >/dev/null; then
                 echo tun >"$RUN_DIR/mode"
+                tsd_stamp >"$TSD_STAMP_FILE"
                 log "tailscaled started (tun)"
                 start_dns_keeper
                 return 0
@@ -172,6 +202,7 @@ start_daemon() {
     sleep 3
     if daemon_pid >/dev/null; then
         echo userspace >"$RUN_DIR/mode"
+        tsd_stamp >"$TSD_STAMP_FILE"
         log "tailscaled started (userspace)"
         return 0
     fi
@@ -284,7 +315,11 @@ do_start() {
         rm -f "$STATE_KEY_FILE" "$LOGIN_URL_FILE"
         [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] && [ "$(get tun_dns)" = on ] && dns_apply
         do_status
-        [ -z "${KTS_NO_AUTO_UPDATE:-}" ] && ak_spawn sh "$PKG_DIR/launch.sh" auto-update
+        if [ -z "${KTS_NO_AUTO_UPDATE:-}" ]; then
+            ak_spawn sh "$PKG_DIR/launch.sh" auto-update
+            # The app itself (app kit 3): a check may be due.
+            ak_update_tick
+        fi
         return 0
     fi
     if [ "$(backend_state)" = NeedsLogin ]; then
@@ -576,6 +611,8 @@ do_autostart_run() {
     ak_autostart_allowed || exit 0
     kernel_usable && binaries_ok || exit 0
     start_daemon >/dev/null 2>&1
+    # An app update check may be due; it waits for Wi-Fi by itself.
+    ak_update_tick
 }
 
 # ---------------------------------------------------------------- app
@@ -832,6 +869,12 @@ case "${1:-}" in
     # The open page loads again without closing the app (app kit 2.1,
     # kdev app reload kindle-tailscale); exit 1: not open, 2: no request.
     app-reload) app_reload ;;
+    # Update check and self-update of the app (app kit 3): check, install,
+    # auto, tick, health, badge, dismiss, status.
+    ak-update) shift; ak_update_cmd "$@" ;;
+    # install.sh upgrade: tailscaled keeps running unless its programs or
+    # start logic changed.
+    upgrade-resume) do_upgrade_resume ;;
     quick-on) do_quick on ;;
     quick-off) do_quick off ;;
     quick) do_quick "${2:-}" ;;
