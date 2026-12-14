@@ -1604,6 +1604,20 @@ check "the build adds the legal files to the package" '[ -f "$REPO/LICENSE" ] &&
 check "the app config turns on no Kindle gestures" '! grep -q "<kindle:gestures" "$REPO/package/app/waf/config.xml"'
 check "app.js uses no disabled attribute" '! grep -qE "\\.disabled|disabled=|\"disabled\"\\)" "$REPO/package/app/waf/app.js"'
 
+# ---------------------------------------------------------------- tools/kindle-tap.sh
+
+# The development tap: every ABS_MT_TRACKING_ID (type 3, code 57) it writes
+# is -1 (finger up) or 0..15. Amazon's multitouch.so indexes arrays of 16
+# entries with it without a range check; the id 4242 it sent before wrote
+# into the X server heap. 32-bit struct input_event: words 5-8 are type,
+# code and the value (low, high).
+T=$TMP_BASE/tap
+mkdir -p "$T"
+: >"$T/event"
+KTS_TOUCH_DEV=$T/event sh "$REPO/tools/kindle-tap.sh" 541 786
+check "kindle-tap.sh writes one finger down with a tracking id of 0-15 and one finger up" 'od -An -v -tu2 -w16 "$T/event" | awk "\$5 == 3 && \$6 == 57 { if (\$7 == 65535 && \$8 == 65535) up++; else if (\$8 == 0 && \$7 <= 15) down++; else bad++ } END { exit !(bad == 0 && down == 1 && up == 1) }"'
+check "kindle-tap.sh taps at the given point" 'od -An -v -tu2 -w16 "$T/event" | awk "\$5 == 3 && (\$6 == 53 || \$6 == 54) { printf \"%s \", \$7 }" | grep -qx "541 786 "'
+
 # ---------------------------------------------------------------- end
 
 # Stub daemons and jobs ran in the background (62 stub tailscaled were

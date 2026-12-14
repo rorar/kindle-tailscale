@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed (tools)
+
+- `tools/kindle-tap.sh` (development tool, not in the package): **a tap could corrupt the X server's memory and crash the user interface later.** It sent the multitouch tracking ID 4242; Amazon's X input driver (`multitouch.so`) indexes arrays of 16 entries with it, without a range check, so each tap wrote its position and time into the X server's heap (the fault behind the X crashes of a Paperwhite 4 on 2026-12-13 and 2026-12-14, found in the crash cores; the main cause there was the same bug in kindle-devkit 0.7.0). It now uses the ID 9, as kindle-devkit 0.7.1 does. It also appends (`>>`) instead of truncating, so a plain file can stand in for the device in a test, and stops if there is no touch device. Test: `tests/run.sh` reads the bytes it writes and checks every tracking ID. The package itself writes no touch events: after "Application Error" the app kit asks an installed kindle-devkit (`dismiss app-error`), whose 0.7.1 has the fix.
+
 ## [0.10.0] - 2026-12-14
 
 Updates of the app itself, and Tailscale stays connected during them.
