@@ -29,7 +29,9 @@ Tap on "Tailscale" (documents/kts-app.sh)
     Then app.js requests /api/status every 10 s, every 2.5 s during an action or a login.
     If the status has onboarding other than done, app.js opens the setup assistant.
   → app_watch (kit) reads com.lab126.appmgrd activeApp every 2 s.
-    App no longer in front or 30 minutes over: stop the server, delete session.js.
+    App no longer in front: stop the server, delete session.js (app kit 3.2: no time
+    limit while it is in front). The server ended while the app is in front:
+    start it again on the same port with the same token (at most 5 times).
     If session.js has a different port, a newer session runs. The watcher then
     stops only its own server and leaves session.js alone.
 ```

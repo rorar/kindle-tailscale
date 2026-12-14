@@ -104,7 +104,7 @@ Die Werte durchlaufen dieselbe Prüfung wie die Werte aus `settings.txt`. Kein W
 
 **Die Aktion `catalogs`:** Sie liest die OPDS-Kataloge mit `app/koreader-proxy.lua` aus den KOReader-Einstellungen. Sie liefert nur die Adressen. Benutzernamen und Passwörter bleiben in der Datei. Jede Adresse durchläuft dieselbe Prüfung wie eine Adresse für `probe`.
 
-**Wie lange er läuft:** Ein Wächter prüft alle 2 Sekunden, ob die App noch vorne ist. Verlässt du die App, stoppt er den Server und löscht `session.js`. Spätestens nach 30 Minuten passiert das auch bei offener App. Danach meldet die App „Keine Verbindung zur App.“
+**Wie lange er läuft:** Ein Wächter prüft alle 2 Sekunden, ob die App noch vorne ist. Verlässt du die App, stoppt er den Server und löscht `session.js`. Solange die App offen ist, läuft der Server weiter (Bausatz 3.2; vorher stoppte er nach 30 Minuten auch bei offener App). Endet er bei offener App, startet ihn der Wächter auf demselben Port mit demselben Token neu (höchstens 5-mal). Nur wenn appmgrd gar nicht antwortet, welche App vorne ist, endet die Sitzung nach 30 Minuten.
 
 **Auf dem Gerät geprüft:** Auf einem Kindle Paperwhite 4 mit Firmware 5.18.1 bekam eine Anfrage ohne Token 403, eine Anfrage mit `Origin` ebenfalls 403. Nach dem Verlassen der App lief der Server nicht mehr.
 

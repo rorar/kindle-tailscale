@@ -174,7 +174,7 @@ The package checks the file against the checksum in `tailscale.version`. After t
 
 The app itself (not the Tailscale programs, see above) checks for a newer version of kindle-tailscale and updates itself through KPM.
 
-**Open:** in the row "App updates", tap **Updates …**. The dialog shows the installed version and the last check, and has:
+**Open:** in the row "App updates", tap **Updates …**. The dialog shows the installed version and what the app knows: **Not checked yet.**, **The app is up to date.** (only after a check that worked, with its time), **The check on TIME did not work.** (with the reason), or the offered version. While it checks, **Checking** ends in three dots that appear one after the other. It has:
 
 - **Automatic update:** **Off** (no check in the background; **Check now** still works), **Check only** (default) or **Install**.
 - **How often:** **Daily**, **Weekly** (default) or **Monthly**.

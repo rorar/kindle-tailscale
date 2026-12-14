@@ -104,7 +104,7 @@ The values go through the same check as the values from `settings.txt`. The serv
 
 **The action `catalogs`:** It reads the OPDS catalogs from the KOReader settings with `app/koreader-proxy.lua`. It returns only the addresses. User names and passwords stay in the file. Each address goes through the same check as an address for `probe`.
 
-**How long it runs:** A watcher checks every 2 seconds if the app is still in front. When you leave the app, the watcher stops the server and deletes `session.js`. After 30 minutes at the latest, this also occurs when the app is open. After that, the app shows "No connection to the app."
+**How long it runs:** A watcher checks every 2 seconds if the app is still in front. When you leave the app, the watcher stops the server and deletes `session.js`. While the app is open the server keeps running (app kit 3.2; before, it stopped after 30 minutes also with the app open). If it ends while the app is open, the watcher starts it again on the same port with the same token (at most 5 times). Only when appmgrd gives no answer at all about the app in front does the session end after 30 minutes.
 
 **Checked on a device:** On a Kindle Paperwhite 4 with firmware 5.18.1, a request without a token got 403, and a request with `Origin` also got 403. After the app was left, the server did not run anymore.
 

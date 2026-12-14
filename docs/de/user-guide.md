@@ -174,7 +174,7 @@ Das Paket prüft die Datei gegen die Prüfsumme in `tailscale.version`. Nach der
 
 Die App selbst (nicht die Tailscale-Programme, siehe oben) schaut nach einer neueren Version von kindle-tailscale und aktualisiert sich über KPM.
 
-**Öffnen:** In der Zeile „App-Updates“ auf **Updates …** tippen. Der Dialog zeigt die installierte Version und die letzte Prüfung und hat:
+**Öffnen:** In der Zeile „App-Updates“ auf **Updates …** tippen. Der Dialog zeigt die installierte Version und was die App weiß: **Noch nicht geprüft.**, **Die App ist aktuell.** (nur nach einer Prüfung, die geklappt hat, mit ihrer Zeit), **Die Prüfung am ZEIT hat nicht geklappt.** (mit dem Grund) oder die angebotene Version. Während der Prüfung endet **Prüfe** in drei Punkten, die nacheinander erscheinen. Er hat:
 
 - **Automatisches Update:** **Aus** (keine Prüfung im Hintergrund; **Jetzt prüfen** geht trotzdem), **Nur prüfen** (Standard) oder **Installieren**.
 - **Wie oft:** **Täglich**, **Wöchentlich** (Standard) oder **Monatlich**.

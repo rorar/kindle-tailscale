@@ -6,6 +6,17 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+App kit 3.2 of kindle-devkit 0.8.1: the app keeps its connection while it is open; App updates says what the app really knows.
+
+### Fixed
+
+- **"No connection to the app" after leaving the app open for a while.** The app's server stopped 30 minutes after the opening even while the app stayed on the screen. After that, **Neu laden** (in the settings) loaded a page without a server: it said "No connection to the app" in English, above empty rows and button frames (finger test of 0.11.0 on a Paperwhite 4, 2026-12-14). Now the server never stops while the app is in front; it stops when the app leaves the screen, as before. A server that ends while the app is open is started again within seconds on the same port, and the log says so. A page without a server shows only the status card with the error and **Reload**, in the app's language, and **Reload** (also **Neu laden** in the settings, when the session is gone) opens the app again through its library entry, which brings the server back. Checked in the emulator with kindle-devkit's scenario `dk_session` (Paperwhite 4, 5.18.1).
+
+### Changed
+
+- **Moving dots while something runs.** "Updating to X" in the banner and in **App updates**, and "Checking" after **Check now**, end in three dots that appear one after the other, like the loading screen; they stop as soon as the state changes.
+- **App updates no longer says "The app is up to date" without a check.** It says **Not checked yet.** before the first check, **The app is up to date.** only after a check that worked (with its time), and **The check on TIME did not work.** after a failed one, with the reason and the last successful check.
+
 ## [0.11.0] - 2026-12-14
 
 <!-- update-action: none -->
