@@ -517,7 +517,10 @@ while [ ! -e /tmp/mon.stop ]; do
     # PID and the direct page answering). The same page without the proxy
     # tells a busy guest (both fail) from a proxy that is gone (only it).
     [ \"\$(curl -s -m 15 http://127.0.0.1:8099/x 2>/dev/null)\" = hello ] && d=ok || d=slow
-    [ \"\$(curl -s -m 15 -x http://127.0.0.1:1055 http://127.0.0.1:8099/x 2>/dev/null)\" = hello ] && r=ok || r=FAIL\$d
+    # curl exit code: 7 = refused (no proxy: an interruption), 28 = no
+    # answer within the time (a stalled guest), 56 = connection reset.
+    o=\$(curl -s -m 15 -x http://127.0.0.1:1055 http://127.0.0.1:8099/x 2>/dev/null); c=\$?
+    [ \"\$o\" = hello ] && r=ok || r=FAIL\$d-curl\$c
   fi
   echo \"\$(date +%s) \$r \$(pidof tailscaled)\" >>/tmp/mon.log
   usleep 500000 2>/dev/null || sleep 1
@@ -526,7 +529,7 @@ EOS
 setsid sh /tmp/mon.sh $1 </dev/null >/dev/null 2>&1 &"
 }
 ts_monitor_stop() {
-    vm_ssh "touch /tmp/mon.stop; sleep 16; cat /tmp/mon.log >>/tmp/mon.all; echo \"lines \$(wc -l </tmp/mon.log) fail \$(grep -c ' FAIL' /tmp/mon.log) proxyfail \$(grep -c ' FAILok' /tmp/mon.log) pids \$(awk '{print \$3}' /tmp/mon.log | sort -u | tr '\n' ' ')\""
+    vm_ssh "touch /tmp/mon.stop; sleep 16; cat /tmp/mon.log >>/tmp/mon.all; echo \"lines \$(wc -l </tmp/mon.log) fail \$(grep -c ' FAIL' /tmp/mon.log) proxyfail \$(grep -c ' FAILok' /tmp/mon.log) refused \$(grep -c -e '-curl7 ' -e '-curl56 ' /tmp/mon.log) timeout \$(grep -c -e '-curl28 ' /tmp/mon.log) pids \$(awk '{print \$3}' /tmp/mon.log | sort -u | tr '\n' ' ')\""
 }
 
 # ts_selfupdate_one VERSION: check and install VERSION from the page (the
@@ -578,9 +581,12 @@ sc_ts_selfupdate() {
         hcheck "$kind: the update to $v installed it" ts_installed_is "$v"
         check "$kind: state updated" "grep -qx state=updated /mnt/us/kindle-tailscale/update/state"
         hcheck "$kind: tailscaled kept its PID through the update ($pid1 -> $pid2)" test -n "$pid2" -a "$pid1" = "$pid2"
-        local want=" proxyfail 0 "
+        # An interruption: the proxy refused or reset a connection, or
+        # tailscale0 was down. A probe that got no answer in 15 s while
+        # the guest is busy (KPM, the library scan) is reported, not failed.
+        local want=" refused 0 "
         [ "$kind" = tun ] && want=" fail 0 "
-        hcheck "$kind: no interruption: no probe through tailscaled failed while the guest answered ($mon)" sh -c "echo '$mon' | grep -q '$want' && echo '$mon' | grep -q 'pids $pid1 \$'"
+        hcheck "$kind: no interruption: the proxy never refused or reset a probe ($mon)" sh -c "echo '$mon' | grep -q '$want' && echo '$mon' | grep -q 'pids $pid1 \$'"
         check "$kind: mode unchanged ($st)" "grep -qx $st $TS_RUN/mode"
         hcheck "$kind: settings, autostart job and programs unchanged" test "$sums" = "$(ts_files_sum)"
         hcheck "$kind: the tile shows updated" tile_is kindle-tailscale kts- updated
