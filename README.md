@@ -9,20 +9,20 @@ kindle-tailscale connects a jailbroken Kindle to your [Tailscale](https://tailsc
 The package downloads the Tailscale programs from pkgs.tailscale.com and checks them. It does not contain them.
 
 <p>
-<img src="docs/images/app-main.png" width="260" alt="The app Tailscale: state Off, device name kindle, Connect, Taildrop, target folder, Tailscale programs, app updates, autostart, quick actions">
-<img src="docs/images/settings-advanced.png" width="260" alt="Settings, Advanced: TUN module Automatic, Do not use tun.ko, Own tun.ko">
-<img src="docs/images/taildrop-folder.png" width="260" alt="Folder for Taildrop: folder picker with One level up, New folder, Rename, Choose this folder">
+<img src="docs/images/app/main.png" width="260" alt="The app Tailscale: state Off, device name kindle, Connect, Taildrop, target folder, Tailscale programs, app updates, autostart, quick actions">
+<img src="docs/images/settings/advanced.png" width="260" alt="Settings, Advanced: TUN module Automatic, Do not use tun.ko, Own tun.ko">
+<img src="docs/images/settings/taildrop-folder.png" width="260" alt="Folder for Taildrop: folder picker with One level up, New folder, Rename, Choose this folder">
 </p>
 <p>
-<img src="docs/images/app-start.gif" width="260" alt="Animation: the app opens with its loading screen, shows the state, then Change opens the folder picker for Taildrop">
-<img src="docs/images/library-tiles.png" width="390" alt="Library tiles of Tailscale and Kindle Devkit; the round mark at the bottom right shows an app update (arrow: available, check mark: updated)">
+<img src="docs/images/app/start.gif" width="260" alt="Animation: the app opens with its loading screen, shows the state, then Change opens the folder picker for Taildrop">
+<img src="docs/images/library/tiles.png" width="390" alt="Library tiles of Tailscale and Kindle Devkit; the round mark at the bottom right shows an app update (arrow: available, check mark: updated)">
 </p>
 
 <sub>Screenshots from the emulator (Paperwhite 4, firmware 5.18.1, no network, not logged in). The device name is the default, kindle.</sub>
 
 <p>
-<img src="docs/images/tailscale-connect.gif" width="300" alt="Animation: Connect, the app shows a QR code and the login link, after the login Connected with address 100.64.0.1, device kindle, mode tun and the proxy for KOReader, then Disconnect">
-<img src="docs/images/tailscale-scroll.gif" width="300" alt="Animation: the app page from top to bottom: state, Disconnect, Taildrop, target folder, Tailscale programs, app updates, proxy in KOReader, autostart, quick actions, device name, network mode, Tailscale SSH, sign out, language, setup assistant, info">
+<img src="docs/images/connect/connect.gif" width="300" alt="Animation: Connect, the app shows a QR code and the login link, after the login Connected with address 100.64.0.1, device kindle, mode tun and the proxy for KOReader, then Disconnect">
+<img src="docs/images/app/scroll.gif" width="300" alt="Animation: the app page from top to bottom: state, Disconnect, Taildrop, target folder, Tailscale programs, app updates, proxy in KOReader, autostart, quick actions, device name, network mode, Tailscale SSH, sign out, language, setup assistant, info">
 </p>
 
 <sub>Connecting and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the address 100.64.0.1 comes from that server, and the login link, shaped like Tailscale's, ended with it.</sub>

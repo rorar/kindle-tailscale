@@ -9,20 +9,20 @@ kindle-tailscale verbindet einen Kindle mit Jailbreak mit deinem [Tailscale](htt
 Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. Es enthält sie nicht.
 
 <p>
-<img src="docs/images/app-main.de.png" width="260" alt="Die App Tailscale: Zustand Aus, Gerätename kindle, Verbinden, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Autostart, Quick Actions">
-<img src="docs/images/settings-advanced.de.png" width="260" alt="Einstellungen, Erweitert: TUN-Modul Automatisch, tun.ko nicht verwenden, Eigenes tun.ko verwenden">
-<img src="docs/images/taildrop-folder.de.png" width="260" alt="Ordner für Taildrop: Ordnerauswahl mit Eine Ebene nach oben, Neuer Ordner, Umbenennen, Diesen Ordner wählen">
+<img src="docs/images/app/main.de.png" width="260" alt="Die App Tailscale: Zustand Aus, Gerätename kindle, Verbinden, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Autostart, Quick Actions">
+<img src="docs/images/settings/advanced.de.png" width="260" alt="Einstellungen, Erweitert: TUN-Modul Automatisch, tun.ko nicht verwenden, Eigenes tun.ko verwenden">
+<img src="docs/images/settings/taildrop-folder.de.png" width="260" alt="Ordner für Taildrop: Ordnerauswahl mit Eine Ebene nach oben, Neuer Ordner, Umbenennen, Diesen Ordner wählen">
 </p>
 <p>
-<img src="docs/images/app-start.gif" width="260" alt="Animation (Englisch): die App öffnet mit dem Ladebildschirm, zeigt den Zustand, dann öffnet Ändern die Ordnerauswahl für Taildrop">
-<img src="docs/images/library-tiles.png" width="390" alt="Kacheln von Tailscale und Kindle Devkit in der Bibliothek; die runde Marke unten rechts zeigt ein App-Update (Pfeil: verfügbar, Haken: aktualisiert)">
+<img src="docs/images/app/start.gif" width="260" alt="Animation (Englisch): die App öffnet mit dem Ladebildschirm, zeigt den Zustand, dann öffnet Ändern die Ordnerauswahl für Taildrop">
+<img src="docs/images/library/tiles.png" width="390" alt="Kacheln von Tailscale und Kindle Devkit in der Bibliothek; die runde Marke unten rechts zeigt ein App-Update (Pfeil: verfügbar, Haken: aktualisiert)">
 </p>
 
 <sub>Bildschirmfotos aus dem Emulator (Paperwhite 4, Firmware 5.18.1, ohne Netz, nicht angemeldet). Der Gerätename ist der voreingestellte, kindle. Animation und Bibliothek auf Englisch.</sub>
 
 <p>
-<img src="docs/images/tailscale-connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code und den Anmeldelink, nach der Anmeldung Verbunden mit Adresse 100.64.0.2, Gerät kindle, Modus tun und dem Proxy für KOReader, dann Trennen">
-<img src="docs/images/tailscale-scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
+<img src="docs/images/connect/connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code und den Anmeldelink, nach der Anmeldung Verbunden mit Adresse 100.64.0.2, Gerät kindle, Modus tun und dem Proxy für KOReader, dann Trennen">
+<img src="docs/images/app/scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
 </p>
 
 <sub>Verbinden und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Die Adresse 100.64.0.2 stammt von diesem Server, und der Anmeldelink, geformt wie der von Tailscale, ist mit ihm erloschen.</sub>
