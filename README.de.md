@@ -20,6 +20,13 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 <sub>Bildschirmfotos aus dem Emulator (Paperwhite 4, Firmware 5.18.1, ohne Netz, nicht angemeldet). Der Gerätename ist der voreingestellte, kindle. Animation und Bibliothek auf Englisch.</sub>
 
+<p>
+<img src="docs/images/tailscale-connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code und den Anmeldelink, nach der Anmeldung Verbunden mit Adresse 100.64.0.2, Gerät kindle, Modus tun und dem Proxy für KOReader, dann Trennen">
+<img src="docs/images/tailscale-scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
+</p>
+
+<sub>Verbinden und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Die Adresse 100.64.0.2 stammt von diesem Server, und der Anmeldelink, geformt wie der von Tailscale, ist mit ihm erloschen.</sub>
+
 ## Funktionen
 
 - **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick mit Status-Symbol und ein Knopf zum Verbinden und Trennen

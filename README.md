@@ -20,6 +20,13 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 
 <sub>Screenshots from the emulator (Paperwhite 4, firmware 5.18.1, no network, not logged in). The device name is the default, kindle.</sub>
 
+<p>
+<img src="docs/images/tailscale-connect.gif" width="300" alt="Animation: Connect, the app shows a QR code and the login link, after the login Connected with address 100.64.0.1, device kindle, mode tun and the proxy for KOReader, then Disconnect">
+<img src="docs/images/tailscale-scroll.gif" width="300" alt="Animation: the app page from top to bottom: state, Disconnect, Taildrop, target folder, Tailscale programs, app updates, proxy in KOReader, autostart, quick actions, device name, network mode, Tailscale SSH, sign out, language, setup assistant, info">
+</p>
+
+<sub>Connecting and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the address 100.64.0.1 comes from that server, and the login link, shaped like Tailscale's, ended with it.</sub>
+
 ## Features
 
 - **App "Tailscale":** one single entry in the library, the state at a glance with a status icon, and one button to connect and disconnect
