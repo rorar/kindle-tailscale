@@ -56,7 +56,7 @@ sh tools/check-all.sh --strict   # ein übersprungener Test zählt als Fehler (C
 
 - `--fast`: `tools/dev-check.sh`, `shellcheck` (der Befehl oben, und die übrigen Skripte mit Schwere warning), `ruff` mit `tools/dev/ruff.toml`, `actionlint` für `.github/workflows/`, die Versionen des Containerfile, `tests/check-i18n.sh`, `tests/check-docs.sh`, der kopierte App-Bausatz, die gemeinsamen Dateien (unten), `tests/emulator/selftest.py`.
 - `--full` (Standard): `--fast` und `tests/run.sh`, einmal mit busybox 1.28.3 und einmal mit busybox 1.34.1 als `BUSYBOX`. Kindles mit Firmware 5.11 bis 5.15 haben busybox 1.28.3, Firmware 5.16 bis 5.19 hat 1.34.1 (im Emulator gelesen). `sh tools/dev/build-busybox.sh 1.28.3 ~/.local/opt/busybox-1.28.3` baut eine (statisch, von busybox.net, per SHA-256 geprüft); `tools/check-all.sh` findet sie dort, in `/opt` oder in `KINDLE_BUSYBOX_DIR`.
-- `--emu`: `--full` und `tests/emulator/run.sh` (nach `tests/emulator/setup.sh`). In der CI nicht Teil von `--strict`: es braucht 15 bis 30 min und einige GB RAM; der nächtliche Timer in `tests/emulator/ci/` führt es aus.
+- `--emu`: `--full` und `tests/emulator/run.sh` (nach `tests/emulator/setup.sh`). In der CI nicht Teil von `--strict`: es braucht 15 bis 30 min und einige GB RAM; der nächtliche Timer in `tests/emulator/ci/` führt es aus. `--emu` nimmt das optionale Szenario `ts_headscale` dazu (`run.sh --with-optional`; ohne podman übersprungen), die nächtliche Matrix nicht.
 
 Jeder Testblock, der nicht laufen kann, schreibt `skip - GRUPPE: needs WERKZEUG`, und die letzte Zeile von `tests/run.sh` zählt sie („666 passed, 0 failed, 0 skipped“). `--strict` macht jedes Überspringen zum Fehler, auch eine fehlende busybox oder ein fehlender kindle-devkit-Checkout. Ohne `ruff` oder `actionlint` im `PATH` nutzt `tools/check-all.sh` die festgelegte Version über `uvx`, wenn es installiert ist.
 
@@ -134,6 +134,8 @@ tests/emulator/run.sh         # etwa 30 min, Exit 0 = alles bestanden
 ```
 
 Voraussetzungen, Szenarien, die Firmware-Matrix (`tests/emulator/matrix.py`) und die Laufzeiten stehen in `tests/emulator/README.md` (Englisch).
+
+Eine echte Anmeldung ohne Tailscale-Konto (ein Wegwerf-Headscale auf 127.0.0.1, im Gast über einen umgekehrten SSH-Tunnel erreichbar) und die Werkzeuge für die Bilder und Animationen der README stehen in `tools/headscale/README.md` (Englisch, mit deutschem Teil). Nie einen echten Kindle oder ein echtes Tailnet aufnehmen.
 
 ## Sprachen
 

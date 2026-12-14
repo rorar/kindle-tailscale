@@ -8,6 +8,7 @@
 #   tests/emulator/run.sh -m kt4-5.18.1.1.1 ts_tun   (installs first if needed)
 #   tests/emulator/run.sh -m KEY --set device    another scenario set
 #   tests/emulator/run.sh --list
+#   tests/emulator/run.sh --with-optional       default run plus ts_headscale
 #
 # tests/emulator/matrix.py runs the rows of firmware.tsv one after another.
 #
@@ -43,6 +44,11 @@ TS_WAF=io.github.rorar.kindletailscale
 TS_RUN=/tmp/kindle-tailscale
 
 ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_uirestart ts_rootfs ts_upgrade ts_selfupdate ts_uninstall"
+# Optional scenarios: not in a scenario set (so not in the nightly matrix);
+# --with-optional adds them on the first instance of the run (check-all
+# --emu does), or name them. They are skipped with the reason when a host
+# tool is missing.
+OPTIONAL="ts_headscale"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -703,6 +709,123 @@ sc_ts_selfupdate() {
     vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
 }
 
+# ---------------------------------------------------------------- Headscale
+
+# A real login without a Tailscale account: a throwaway Headscale in a
+# rootless podman container on the host (tools/headscale/headscale.sh), made
+# reachable in the guest by a reverse SSH tunnel. Optional (needs podman and
+# the Headscale image from Docker Hub once).
+hs_tool() { HS_NAME=$HS_TEST_NAME HS_PORT=$HS_TEST_PORT bash "$REPO/tools/headscale/headscale.sh" "$@"; }
+
+# app_api ACTION: GET /api/ACTION of the open app, as its page does; prints
+# the HTTP code, the body is in /tmp/app.body of the guest.
+app_api() { app_code "$(session_field port)" "/api/$1?t=$(session_field token)"; }
+
+# app_job ACTION: start a job of the app (Connect, Disconnect, Sign out) as
+# its buttons do; 0 if the server took it (202 Accepted).
+app_job() { [ "$(app_api "$1")" = 202 ]; }
+
+# app_field NAME: a field of the last status JSON (/tmp/app.body).
+app_field() {
+    vm_ssh 'cat /tmp/app.body' | python3 -I -c 'import json, sys
+v = json.load(sys.stdin).get(sys.argv[1])
+print("" if v is None else str(v).lower() if isinstance(v, bool) else v)' "$1" 2>/dev/null
+}
+
+# app_wait SECONDS FIELD VALUE: poll /api/status until FIELD is VALUE.
+app_wait() {
+    local deadline=$(($(date +%s) + $1))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        app_api status >/dev/null
+        [ "$(app_field "$2")" = "$3" ] && return 0
+        sleep 3
+    done
+    return 1
+}
+
+hs_free_port() {
+    local p
+    for p in $(seq 18100 18199); do
+        [ -n "$(ss -Hltn "( sport = :$p )" 2>/dev/null)" ] || { echo "$p"; return 0; }
+    done
+    return 1
+}
+
+sc_ts_headscale() {
+    ensure_installed
+    HS_TEST_NAME=kts-test-$VM_NAME
+    HS_TEST_PORT=$(hs_free_port) || { say "    FAIL  no free port 18100-18199"; SC_FAILS=$((SC_FAILS + 1)); return; }
+    if ! hs_tool up >>"$SC_LOG" 2>&1; then
+        say "    FAIL  Headscale did not start (log $SC_LOG)"
+        SC_FAILS=$((SC_FAILS + 1))
+        hs_tool down >>"$SC_LOG" 2>&1
+        return
+    fi
+    info "$(hs_tool hs version 2>/dev/null | head -n 1) on 127.0.0.1:$HS_TEST_PORT, user demo"
+    hcheck "reverse SSH tunnel into the guest" hs_tool tunnel "$VM_SSH_PORT"
+    check "the guest reaches Headscale (127.0.0.1:$HS_TEST_PORT)" "curl -fsS -m 5 http://127.0.0.1:$HS_TEST_PORT/health"
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
+    ts_set extra_up_args "--login-server=http://127.0.0.1:$HS_TEST_PORT"
+    pkg_set mode auto
+
+    # TUN: the app's Connect (/api/start), the login link, approval, Running.
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+    hcheck "app: Connect (/api/start) accepted" app_job start
+    local url ip
+    app_wait 120 job_running false || true
+    url=$(app_field login_url)
+    info "login link: $url"
+    hcheck "app shows the login link of Headscale" grep -q '^https://login\.tailscale\.com/register/' <<<"$url"
+    hcheck "Headscale approves the login" hs_tool approve "$url"
+    hcheck "state Running after the login (app status)" app_wait 90 state Running
+    ip=$(app_field ip)
+    info "tailnet address $ip, mode $(app_field mode)"
+    hcheck "address from 100.64.0.0/10" grep -qE '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' <<<"$ip"
+    hcheck "mode tun" test "$(app_field mode)" = tun
+    check "tailscale0 has the address" "ip -4 addr show tailscale0 | grep -q 'inet $ip/'"
+    hcheck "Headscale lists the node kindle online" python3 -I -c 'import json, sys
+nodes = json.loads(sys.stdin.read() or "[]") or []
+sys.exit(0 if any(n.get("given_name") == "kindle" and n.get("online") for n in nodes) else 1)' \
+        <<<"$(hs_tool hs nodes list -o json 2>/dev/null)"
+
+    # A second node in the same guest (userspace, its own socket, state and
+    # port, a pre-auth key): both are in each other's netmap. A ping between
+    # them does not work here: the DERP region of the test server points
+    # nowhere and Headscale v0.29.8 sends the peers no endpoints of each
+    # other (Addrs null), so WireGuard has no path. Peer traffic needs a
+    # DERP server reachable through the tunnel (not done yet).
+    local key peer=/tmp/kts-hs-peer
+    key=$(hs_tool key 2>>"$SC_LOG")
+    vm_ssh "rm -rf $peer; mkdir -p $peer; cd $peer
+tsd=/var/local/kindle-tailscale-bin/tailscaled; [ -x \$tsd ] || tsd=/mnt/us/kindle-tailscale/bin/tailscaled
+setsid \$tsd --tun=userspace-networking --socket=$peer/ts.sock --statedir=$peer --port=41642 </dev/null >$peer/tsd.log 2>&1 &
+echo \$! >$peer/pid; sleep 5
+$TS_BIN --socket=$peer/ts.sock up --login-server=http://127.0.0.1:$HS_TEST_PORT --auth-key=$key --hostname=kindle-peer --timeout=60s >$peer/up.log 2>&1; true"
+    hcheck "second node kindle-peer is Running (pre-auth key)" vm_wait_guest 60 "$TS_BIN --socket=$peer/ts.sock status --json --peers=false | grep -q '\"BackendState\": *\"Running\"'"
+    check "kindle has kindle-peer in its netmap" "$TS_BIN --socket=$TS_SOCK status --json | grep -q '\"HostName\": *\"kindle-peer\"'"
+    check "kindle-peer has kindle in its netmap" "$TS_BIN --socket=$peer/ts.sock status --json | grep -q '\"HostName\": *\"kindle\"'"
+    vm_ssh "kill \$(cat $peer/pid) 2>/dev/null; sleep 2; rm -rf $peer; true"
+
+    # Userspace: Disconnect, the mode, Connect again: the node key stays,
+    # no new login.
+    hcheck "app: Disconnect (/api/stop) accepted" app_job stop
+    app_wait 60 job_running false || true
+    pkg_set mode userspace
+    hcheck "app: Connect again" app_job start
+    hcheck "Running again without a new login" app_wait 90 state Running
+    hcheck "mode userspace" test "$(app_field mode)" = userspace
+    check "proxy listens on 127.0.0.1:1055" 'netstat -ltn | grep -q "127.0.0.1:1055 "'
+    check "no tailscale0 in userspace mode" '! ip link show tailscale0'
+
+    # Clean up: sign out, the settings of before, Headscale removed.
+    app_job logout || true
+    app_wait 60 job_running false || true
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
+    ts_set extra_up_args ""
+    pkg_set mode auto
+    hs_tool down >>"$SC_LOG" 2>&1
+}
+
 sc_ts_uninstall() {
     vm_ssh "cd /tmp; test -f $TS_PKG/launch.sh && sh $TS_PKG/launch.sh autostart-on >/dev/null 2>&1; mkdir -p /var/local/tailscale; true"
     g "cd /tmp; $KPM -y uninstall kindle-tailscale 2>&1 | tail -4"
@@ -763,16 +886,33 @@ sc_ts_oldkernel() {
 
 # ---------------------------------------------------------------- main
 
-usage() { sed -n '2,23p' "$0"; }
+usage() { sed -n '2,24p' "$0"; }
+
+# optional_ready MACHINE SCENARIOS...: the scenarios without the optional
+# ones whose host tools are missing; each of those gets a SKIP line.
+optional_ready() {
+    local m=$1 s out=""
+    shift
+    for s in "$@"; do
+        if [ "$s" = ts_headscale ] && ! command -v podman >/dev/null 2>&1; then
+            printf '%-12s %-14s SKIP (needs podman for tools/headscale/headscale.sh)\n' "$m" "$s" | tee -a "$SUMMARY" >&2
+            continue
+        fi
+        out="$out $s"
+    done
+    echo "$out"
+}
 
 main() {
-    local machines="" scenarios="" s m
+    local machines="" scenarios="" s m optional=0
     while [ $# -gt 0 ]; do
         case "$1" in
             -m|--machine) machines="$machines $2"; shift 2 ;;
             --set) scenarios="$scenarios $(set_scenarios "$2")" || { echo "unknown set: $2" >&2; exit 2; }; shift 2 ;;
+            --with-optional) optional=1; shift ;;
             --list)
                 echo "scenarios: $ALL ts_oldkernel"
+                echo "optional: $OPTIONAL"
                 fw_rows | awk -F'\t' '{printf "%-22s tun=%-8s kernel=%-3s set=%s\n", $1, $8, $9, $10}'
                 exit 0 ;;
             -h|--help) usage; exit 0 ;;
@@ -794,10 +934,15 @@ main() {
     prepare_packages || { echo "package preparation failed" >&2; exit 1; }
     : >"$SUMMARY"
     trap vm_stop EXIT
+    local first=1 list
     for m in $machines; do
         machine_facts "$m"
+        list=${scenarios:-$MACHINE_SCENARIOS}
+        [ "$optional" = 1 ] && [ "$first" = 1 ] && list="$list $OPTIONAL"
+        first=0
+        list=$(optional_ready "$m" $list)
         # shellcheck disable=SC2086
-        run_machine "$m" ${scenarios:-$MACHINE_SCENARIOS}
+        run_machine "$m" $list
     done
     trap - EXIT
     say "total $(($(date +%s) - T_START))s"
