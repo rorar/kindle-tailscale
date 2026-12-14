@@ -229,11 +229,15 @@ jobs:
           OUT: ${{ runner.temp }}/out
           NAME: ${{ steps.check.outputs.name }}
         run: |
+          # package/kmod: modules in the package; kmod: modules of the
+          # release's module index only
           shipped=package/kmod/$NAME
+          [ -f "$shipped/tun.ko" ] || shipped=kmod/$NAME
           if [ ! -f "$shipped/tun.ko" ]; then
             echo "- no module for this kernel in the repository yet" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          echo "- compared with \`$shipped/tun.ko\`" >>"$GITHUB_STEP_SUMMARY"
           vm_new=$(python3 -I tools/kmod/verify-crcs.py vermagic "$OUT/$NAME/tun.ko")
           vm_old=$(python3 -I tools/kmod/verify-crcs.py vermagic "$shipped/tun.ko")
           if cmp -s "$OUT/$NAME/tun.ko" "$shipped/tun.ko"; then same="byte-identical"; else same="different bytes"; fi
