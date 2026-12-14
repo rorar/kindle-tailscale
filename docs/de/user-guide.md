@@ -535,6 +535,8 @@ Nach dem nächsten Neustart startet Tailscale von selbst und verbindet sich, sob
 
 **Notschalter:** Lege im USB-Speicher im Ordner `kindle-tailscale` eine leere Datei namens `NO_AUTOSTART` an. Dann startet Tailscale beim Booten nicht, auch wenn der Autostart an ist. Weitere Rettungswege stehen in [troubleshooting.md](troubleshooting.md).
 
+**Neustart der Oberfläche:** Der Kindle führt den Autostart auch aus, wenn seine Oberfläche neu startet (**Oberfläche neu starten** von kindle-devkit, sein UI-Wächter nach einem weißen Bildschirm). Ist Tailscale dann schon verbunden (oder verbindet sich gerade), läuft es ohne Unterbrechung weiter; nur ein gestopptes oder hängendes tailscaled wird neu gestartet.
+
 **Akku:** Mit Autostart läuft tailscaled dauerhaft im Hintergrund. Wenn der Bildschirm aus ist, schaltet der Kindle das WLAN ab. tailscaled verbindet sich danach von selbst neu. Der Mehrverbrauch ist klein, aber messbar.
 
 ## Nach einem Firmware-Update oder Werksreset

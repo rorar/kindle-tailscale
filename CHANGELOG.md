@@ -17,7 +17,12 @@ Updates of the app itself, and Tailscale stays connected during them.
 
 ### Changed
 
+- **A restart of the user interface no longer interrupts Tailscale.** The autostart job starts on `framework_ready`, which the Kindle emits again whenever the user interface restarts (kindle-devkit's UI watchdog after a white screen, `kdev ui-restart`, Power > Restart user interface). `autostart-run` began with `start_daemon`, whose first step kills tailscaled, so each such restart gave tailscaled a new PID and about 20 s without the tailnet (seen on a Paperwhite 4). Now `autostart-run` keeps a tailscaled that runs with BackendState Running or Starting, starts the DNS keeper again in TUN mode if it is gone, and logs it (`autostart: tailscaled already runs (Running, pid N); kept`); any other state, or no answer within 20 s, starts it as before. Tests with stubs (Running, Starting, NeedsLogin, no answer, none running, DNS keeper with busybox ash) and the emulator scenario `ts_uirestart` (`initctl restart lab126_gui`: with NeedsLogin the job starts tailscaled again, with Running the PID stays).
 - **An update of the app no longer interrupts Tailscale.** Up to 0.9.1 `uninstall.sh upgrade` stopped tailscaled and `install.sh upgrade` started it again: about 25 s without the tailnet on every app update. Now tailscaled keeps running (it runs from its copy in `/var/local`), and `install.sh upgrade` starts it again only when the Tailscale programs or the start logic changed (a checksum of both, written at the start: `tsd.stamp`). The DNS keeper and the page of an open app start again from the new package. The mode (TUN, userspace, proxy) stays. The first update from 0.9.1 or older still restarts Tailscale once, because the old `uninstall.sh` stops it.
+
+### Fixed
+
+- App kit 3 (kindle-devkit 295def7): **KPM's colour codes in `update.log`** are gone (busybox sed knows no `\x1b`; awk now), and **the tile keeps its mark during the whole update** (KPM's `install.sh` wrote the plain tile for about 2 s before the "running" mark came back; the app entry is now written with the mark at once while an update runs).
 
 ## [0.9.1] - Unreleased
 

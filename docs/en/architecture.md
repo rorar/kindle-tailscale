@@ -351,7 +351,7 @@ The app shows a short version: the button **Info** at the foot opens `openInfoDi
 | CRCs of the kernel | `/var/local/kindle-tailscale/kmod/kernel/` (`crcs`, `vermagic`, `proc_version`); per boot also `/tmp/kindle-tailscale/kernel.*` | read from the modules of the system when a module of the package does not match `/proc/version` exactly |
 | Module of this package loaded | `/tmp/kindle-tailscale/tun_loaded` | `package <name>` or `custom`; tmpfs, like the module |
 | TUN reason | `/tmp/kindle-tailscale/tun_reason` | tmpfs, written at each start of tailscaled |
-| Autostart job | `/etc/upstart/kindle-tailscale.conf` | only after Autostart **On**. Written by `ak_autostart_on` of the kit; the text is byte for byte the job of 0.7 and earlier (`tests/fixtures/kts-autostart.conf`), and a job that exists is not written again. |
+| Autostart job | `/etc/upstart/kindle-tailscale.conf` | only after Autostart **On**. Written by `ak_autostart_on` of the kit; the text is byte for byte the job of 0.7 and earlier (`tests/fixtures/kts-autostart.conf`), and a job that exists is not written again. It runs `launch.sh autostart-run` on every `framework_ready`, also after a restart of the user interface; `do_autostart_run` keeps a tailscaled that runs with BackendState Running or Starting (and starts the DNS keeper again in TUN mode if it is gone), and starts it only otherwise. |
 
 ## Status icons
 

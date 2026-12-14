@@ -42,7 +42,7 @@ TS_SOCK=/var/run/tailscale/tailscaled.sock
 TS_WAF=io.github.rorar.kindletailscale
 TS_RUN=/tmp/kindle-tailscale
 
-ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_rootfs ts_upgrade ts_selfupdate ts_uninstall"
+ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reopen ts_autostart ts_uirestart ts_rootfs ts_upgrade ts_selfupdate ts_uninstall"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -445,6 +445,78 @@ sc_ts_autostart() {
     g "cd /tmp; sh $TS_PKG/launch.sh autostart-off 2>&1"
     check "autostart-off removed the job" '! test -e /etc/upstart/kindle-tailscale.conf'
     check "root file system read-only again" 'grep " / " /proc/mounts | grep -q " ro,"'
+}
+
+# A restart of the user interface (the UI watchdog of kindle-devkit, "kdev
+# ui-restart", Power > Restart user interface) emits framework_ready
+# again, and the autostart job runs "launch.sh autostart-run". Up to
+# 0.10.0 that killed and started tailscaled (a new PID, ~20 s without the
+# tailnet, seen on a Paperwhite 4). The guest has no tailnet, so its
+# tailscaled stays NeedsLogin; for the healthy case a stand-in in front of
+# the tailscale command line tool reports "Running" (only the status
+# text; tailscaled and the upstart chain are the real ones).
+#   1. NeedsLogin (no stand-in): the restart runs the job, and the job
+#      starts tailscaled again (the trigger, shown).
+#   2. "Running": the restart runs the job, and tailscaled keeps its PID;
+#      in TUN mode a DNS keeper that is gone runs again.
+ts_ui_restart() {
+    vm_ssh "initctl restart lab126_gui >/dev/null 2>&1 || initctl start lab126_gui >/dev/null 2>&1; true"
+    sleep 10
+    vm_wait_guest 240 "$VM_FRAMEWORK_UP" || true
+}
+sc_ts_uirestart() {
+    ensure_installed
+    local mode pid1 pid2 l0 k1 k2
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh autostart-on >/dev/null 2>&1; true"
+    check "autostart job present (start on framework_ready)" 'grep -q "^start on framework_ready" /etc/upstart/kindle-tailscale.conf && initctl list | grep -q "^kindle-tailscale "'
+    mode=auto
+    [ "$EXPECT_TUN" = no_match ] && mode=userspace
+    pkg_set mode "$mode"
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; sh $TS_PKG/launch.sh start >/dev/null 2>&1; true"
+    vm_wait_guest 30 'pidof tailscaled' || true
+    # 1. NeedsLogin: the job runs and starts tailscaled again.
+    pid1=$(vm_ssh 'pidof tailscaled')
+    l0=$(vm_ssh "wc -l <$TS_RUN/kindle-tailscale.log")
+    info "tailscaled pid $pid1 ($(ts_state)), mode $(vm_ssh "cat $TS_RUN/mode"); restart of lab126_gui"
+    ts_ui_restart
+    vm_wait_guest 90 "tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log | grep -q 'tailscaled started'" || true
+    pid2=$(vm_ssh 'pidof tailscaled')
+    g "tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log; grep -e 'kindle-tailscale' -e 'framework_ready' /var/log/messages | tail -n 6"
+    hcheck "NeedsLogin: the UI restart ran the autostart job, which started tailscaled again ($pid1 -> $pid2)" test -n "$pid2" -a "$pid1" != "$pid2"
+    check "NeedsLogin: the package log says why" "tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log | grep -q 'autostart: tailscaled runs but is NeedsLogin'"
+    # 2. Running (stand-in): the PID stays.
+    cat >"$WORK/ts-standin.sh" <<'EOS'
+#!/bin/sh
+# Stand-in for the test: "status" says Running where tailscaled says NeedsLogin.
+d=$(dirname "$0")
+case " $* " in
+    *" status "*) "$d/tailscale.real" "$@" | sed 's/"BackendState": *"NeedsLogin"/"BackendState": "Running"/'; exit 0 ;;
+esac
+exec "$d/tailscale.real" "$@"
+EOS
+    vm_ssh "B=/mnt/us/kindle-tailscale/bin; mv \$B/tailscale \$B/tailscale.real"
+    vm_put "$WORK/ts-standin.sh" /mnt/us/kindle-tailscale/bin/tailscale
+    vm_ssh "chmod 755 /mnt/us/kindle-tailscale/bin/tailscale"
+    hcheck "the stand-in reports Running" test "$(ts_state)" = Running
+    pid1=$(vm_ssh 'pidof tailscaled')
+    k1=$(vm_ssh "cat $TS_RUN/dns.pid 2>/dev/null")
+    [ -n "$k1" ] && vm_ssh "kill $k1 2>/dev/null; true"
+    l0=$(vm_ssh "wc -l <$TS_RUN/kindle-tailscale.log")
+    info "tailscaled pid $pid1 (Running), DNS keeper ${k1:-none} ended; restart of lab126_gui"
+    ts_ui_restart
+    vm_wait_guest 90 "tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log | grep -q 'autostart: tailscaled already runs'" || true
+    pid2=$(vm_ssh 'pidof tailscaled')
+    g "tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log"
+    check "Running: the UI restart ran the autostart job, which kept tailscaled" "tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log | grep -q 'autostart: tailscaled already runs (Running, pid $pid1); kept'"
+    hcheck "Running: tailscaled PID unchanged after the UI restart ($pid1 -> $pid2)" test -n "$pid2" -a "$pid1" = "$pid2"
+    check "Running: no new start of tailscaled in the log" "! tail -n +$((l0 + 1)) $TS_RUN/kindle-tailscale.log | grep -q 'tailscaled started'"
+    if [ -n "$k1" ]; then
+        k2=$(vm_ssh "cat $TS_RUN/dns.pid 2>/dev/null")
+        hcheck "TUN: the DNS keeper runs again ($k1 -> $k2)" test -n "$k2" -a "$k1" != "$k2"
+        check "TUN: the new DNS keeper is alive" "kill -0 \$(cat $TS_RUN/dns.pid)"
+    fi
+    vm_ssh "B=/mnt/us/kindle-tailscale/bin; mv -f \$B/tailscale.real \$B/tailscale; cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; sh $TS_PKG/launch.sh autostart-off >/dev/null 2>&1; true"
+    check "stand-in removed, autostart off again" '! test -e /mnt/us/kindle-tailscale/bin/tailscale.real && ! test -e /etc/upstart/kindle-tailscale.conf'
 }
 
 # The autostart job from a read-only /, like a Kindle whose boot left it

@@ -78,6 +78,7 @@ case "\$1" in
     version) echo "$2"; echo "  tailscale commit: test" ;;
     status)
         [ -f "\$STUB/daemon" ] || exit 1
+        [ -f "\$STUB/status_fails" ] && exit 1
         # The layout of tailscale 1.106 (status --json --peers=false).
         tags=""
         [ -f "\$STUB/tagged" ] && tags='    "Tags": [
@@ -469,6 +470,32 @@ printf '#!/bin/sh\necho "mntroot $*" >>"$STUB/calls"\nexit 0\n' >"$R/stubs/mntro
 touch "$R/mnt/us/kindle-tailscale/NO_AUTOSTART"
 sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
 check "the kill switch stops autostart-run" '[ ! -e "$STUB/daemon" ]'
+rm -f "$R/mnt/us/kindle-tailscale/NO_AUTOSTART"
+
+# The job runs on every framework_ready, also when the user interface
+# restarts (UI watchdog, kdev ui-restart): a healthy tailscaled stays.
+ASLOG=$R/tmp/kindle-tailscale/kindle-tailscale.log
+tsd_pid() { cat "$R/tmp/kindle-tailscale/tailscaled.pid" 2>/dev/null; }
+echo Running >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >/dev/null 2>&1
+AS_PID=$(tsd_pid)
+sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+check "autostart-run keeps a running tailscaled in state Running (same PID, logged)" '[ -n "$AS_PID" ] && [ "$(tsd_pid)" = "$AS_PID" ] && kill -0 "$AS_PID" 2>/dev/null && grep -q "autostart: tailscaled already runs (Running, pid $AS_PID); kept" "$ASLOG"'
+echo Starting >"$STUB/state"
+sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+check "autostart-run keeps it in state Starting" '[ "$(tsd_pid)" = "$AS_PID" ] && kill -0 "$AS_PID" 2>/dev/null'
+echo NeedsLogin >"$STUB/state"
+sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+check "autostart-run starts tailscaled again in any other state (NeedsLogin)" '[ -n "$(tsd_pid)" ] && [ "$(tsd_pid)" != "$AS_PID" ] && [ -e "$STUB/daemon" ] && grep -q "autostart: tailscaled runs but is NeedsLogin (pid $AS_PID); starting it again" "$ASLOG"'
+AS_PID=$(tsd_pid)
+touch "$STUB/status_fails"
+sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+rm -f "$STUB/status_fails"
+check "autostart-run starts tailscaled again when it does not answer" '[ -n "$(tsd_pid)" ] && [ "$(tsd_pid)" != "$AS_PID" ] && [ -e "$STUB/daemon" ] && grep -q "autostart: tailscaled runs but is not answering (pid $AS_PID); starting it again" "$ASLOG"'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+check "autostart-run starts tailscaled when none runs (boot)" '[ -e "$STUB/daemon" ] && kill -0 "$(tsd_pid)" 2>/dev/null'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
 # ---------------------------------------------------------------- upgrade from 0.7.1
 
@@ -996,6 +1023,22 @@ while [ ! -e "$R/piped" ] && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
 check "TUN start: tailscaled in TUN mode and the DNS keeper runs" 'grep -qx tun "$R/tmp/kindle-tailscale/mode" && kill -0 "$(cat "$R/tmp/kindle-tailscale/dns.pid")" 2>/dev/null && [ "$(sed -n 1p "$R/var/run/resolv.conf")" = "nameserver 100.100.100.100" ]'
 check "TUN start through a pipe ends while the DNS keeper runs${BB:+ (busybox ash)}" '[ -e "$R/piped" ] && grep -q "Running" "$R/out" && kill -0 "$(cat "$R/tmp/kindle-tailscale/dns.pid")" 2>/dev/null'
 [ -n "$BB" ] || echo "info - no busybox found: the pipe test ran with $(readlink -f /bin/sh 2>/dev/null || echo sh)"
+# A restart of the user interface runs autostart-run (framework_ready):
+# tailscaled stays, and a DNS keeper that is gone starts again.
+TSD1=$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")
+K1=$(cat "$R/tmp/kindle-tailscale/dns.pid")
+kill "$K1" 2>/dev/null; sleep 1
+KTS_DNS_INTERVAL=1 ${BB:+"$BB"} sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+# The keeper writes its own PID once it runs.
+n=0
+while [ "$(cat "$R/tmp/kindle-tailscale/dns.pid" 2>/dev/null)" = "$K1" ] || [ ! -s "$R/tmp/kindle-tailscale/dns.pid" ]; do
+    [ "$n" -lt 10 ] || break
+    sleep 1; n=$((n + 1))
+done
+grep "autostart" "$R/tmp/kindle-tailscale/kindle-tailscale.log" | sed 's/^/info - log: /'
+check "autostart-run in TUN mode: tailscaled kept, the DNS keeper started again" '[ "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")" = "$TSD1" ] && kill -0 "$TSD1" 2>/dev/null && K2=$(cat "$R/tmp/kindle-tailscale/dns.pid") && [ "$K2" != "$K1" ] && kill -0 "$K2" 2>/dev/null && grep -q "autostart: DNS keeper started again" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+KTS_DNS_INTERVAL=1 sh "$PKG_DIR/launch.sh" autostart-run >/dev/null 2>&1
+check "autostart-run with a live DNS keeper starts no second one" '[ "$(cat "$R/tmp/kindle-tailscale/dns.pid")" = "$K2" ] && [ "$(grep -c "autostart: DNS keeper started again" "$R/tmp/kindle-tailscale/kindle-tailscale.log")" = 1 ]'
 check "no shell function is started in the background in the package scripts" '! grep -nE "^[[:space:]]*(\[.*\] && )?(sys|ts|msg|log|get) [^|]*&[[:space:]]*$" "$PKG_DIR/launch.sh" "$PKG_DIR/lib.sh" "$PKG_DIR/install.sh" "$PKG_DIR/app/api.sh"'
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 sleep 2

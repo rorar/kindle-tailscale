@@ -607,12 +607,42 @@ do_autostart_off() {
 
 # do_autostart_run starts only tailscaled. tailscaled reads its stored state
 # and connects on its own when Wi-Fi is up.
+#
+# The job runs on every framework_ready, not only at boot: a restart of the
+# user interface (the UI watchdog of kindle-devkit, "kdev ui-restart",
+# Power > Restart user interface) emits it again. start_daemon begins with
+# kill_daemon, so up to 0.10.0 each of them restarted a running tailscaled
+# (a new PID, about 20 s without the tailnet). Now a tailscaled that runs
+# and is healthy (BackendState Running or Starting) stays; only the DNS
+# keeper starts again if it is gone. Any other state, or no answer within
+# 20 s, starts it again as before.
 do_autostart_run() {
     ak_autostart_allowed || exit 0
     kernel_usable && binaries_ok || exit 0
+    if _ar_pid=$(daemon_pid); then
+        _ar_state=$(run_limited 20 backend_state)
+        case "$_ar_state" in
+            Running|Starting)
+                log "autostart: tailscaled already runs ($_ar_state, pid $_ar_pid); kept"
+                dns_keeper_rearm
+                ak_update_tick
+                return 0 ;;
+        esac
+        log "autostart: tailscaled runs but is ${_ar_state:-not answering} (pid $_ar_pid); starting it again"
+    fi
     start_daemon >/dev/null 2>&1
     # An app update check may be due; it waits for Wi-Fi by itself.
     ak_update_tick
+}
+
+# dns_keeper_rearm starts the DNS keeper again in TUN mode (with tun_dns=on)
+# if none runs.
+dns_keeper_rearm() {
+    [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] && [ "$(get tun_dns)" = on ] || return 0
+    _dr_k=$(cat "$RUN_DIR/dns.pid" 2>/dev/null)
+    case "$_dr_k" in ""|*[!0-9]*) ;; *) kill -0 "$_dr_k" 2>/dev/null && return 0 ;; esac
+    log "autostart: DNS keeper started again"
+    start_dns_keeper
 }
 
 # ---------------------------------------------------------------- app
