@@ -48,7 +48,7 @@ ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reo
 # --with-optional adds them on the first instance of the run (check-all
 # --emu does), or name them. They are skipped with the reason when a host
 # tool is missing.
-OPTIONAL="ts_headscale"
+OPTIONAL="ts_headscale ts_kmod"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -70,6 +70,10 @@ set_scenarios() {
         install) echo "env kpkg ts_install ts_userspace ts_tun ts_launcher ts_rootfs ts_uninstall" ;;
         device) echo "env ts_install ts_userspace ts_tun ts_app ts_rootfs ts_uninstall" ;;
         oldkernel) echo "env ts_install ts_oldkernel ts_uninstall" ;;
+        # the device sets plus the module download with a real login
+        # (ts_kmod: podman, and the index of KTS_KMOD_SOURCE)
+        kmod) echo "env ts_install ts_userspace ts_tun ts_app ts_kmod ts_rootfs ts_uninstall" ;;
+        oldkmod) echo "env ts_install ts_oldkernel ts_kmod ts_uninstall" ;;
         *) return 1 ;;
     esac
 }
@@ -826,6 +830,208 @@ $TS_BIN --socket=$peer/ts.sock up --login-server=http://127.0.0.1:$HS_TEST_PORT 
     hs_tool down >>"$SC_LOG" 2>&1
 }
 
+# ---------------------------------------------------------------- module download
+
+# KTS_KMOD_SOURCE: where ts_kmod takes the module index from. A folder on
+# the host, or the https:// folder of a published release, for example
+#   KTS_KMOD_SOURCE=https://github.com/rorar/kindle-tailscale/releases/download/v0.11.0
+# Default: dist/kmod of this checkout if it has an index (written by
+# tools/kmod/make-index.sh -o dist/kmod package/kmod kmod), else the release
+# of the package version, the folder the app itself reads (the nightly
+# checkout has no dist/).
+# The host downloads kmod-index.json and every asset it names (the guest has
+# no Internet); the guest reads the copy with kmod_url=file:///..., the same
+# path as a list on USB storage. The app checks size and SHA-256 itself.
+KMOD_GUEST_DIR=/mnt/us/kts-kmod-index
+kmod_source() {
+    if [ -n "${KTS_KMOD_SOURCE:-}" ]; then echo "$KTS_KMOD_SOURCE"
+    elif [ -f "$REPO/dist/kmod/kmod-index.json" ]; then echo "$REPO/dist/kmod"
+    else echo "https://github.com/rorar/kindle-tailscale/releases/download/v$TS_VER"
+    fi
+}
+
+# kmod_stage DIR: the index and its assets into DIR on the host.
+kmod_stage() {
+    local dir=$1 a src
+    src=$(kmod_source)
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    case "$src" in
+        https://*)
+            curl -fsSL --proto '=https' -o "$dir/kmod-index.json" "$src/kmod-index.json" || return 1 ;;
+        *)
+            cp "$src/kmod-index.json" "$dir/" || return 1 ;;
+    esac
+    for a in $(sed -n 's/^ *"asset": *"\(tun-[A-Za-z0-9._+-]*\.ko\)",*$/\1/p' "$dir/kmod-index.json" | sort -u); do
+        case "$src" in
+            https://*) curl -fsSL --proto '=https' -o "$dir/$a" "$src/$a" || return 1 ;;
+            *) cp "$src/$a" "$dir/" || return 1 ;;
+        esac
+    done
+}
+
+# kmod_login_url SECONDS: the login link the app shows, once there is one.
+kmod_login_url() {
+    local deadline=$(($(date +%s) + $1)) u=""
+    while [ -z "$u" ] && [ "$(date +%s)" -lt "$deadline" ]; do
+        app_api status >/dev/null
+        u=$(app_field login_url)
+        [ -n "$u" ] || sleep 3
+    done
+    echo "$u"
+}
+
+# kmod_fetch_job: start the app's kmod-fetch job, again while the server is
+# busy (409), for up to 2 minutes.
+kmod_fetch_job() {
+    local i
+    for i in 1 2 3 4 5 6 7 8; do
+        app_job kmod-fetch && return 0
+        sleep 15
+    done
+    return 1
+}
+
+# kmod_peer_up DIR KEY: log the second node in (again, with a new key, if
+# the first "tailscale up" did not reach Running).
+kmod_peer_up() {
+    vm_ssh "$TS_BIN --socket=$1/ts.sock up --login-server=http://127.0.0.1:$HS_TEST_PORT --auth-key=$2 --hostname=kindle-peer --timeout=90s >>$1/up.log 2>&1; true"
+    vm_wait_guest 60 "$TS_BIN --socket=$1/ts.sock status --json --peers=false | grep -q '\"BackendState\": *\"Running\"'"
+}
+
+# A Kindle without TUN in the kernel and without a module in the package
+# that fits: the app's "Look for a module" (/api/kmod-fetch, shown with
+# tun_reason no_match) loads the module index, stores the module, starts
+# again in TUN mode; then a real login at a throwaway Headscale and traffic
+# over tailscale0 to a second node (ping and HTTP), relayed by the DERP
+# server of Headscale through the reverse SSH tunnel (tailscaled with
+# TS_DEBUG_USE_DERP_HTTP=1: Headscale's DERP has no TLS here). Optional
+# (needs podman); KTS_KMOD_SOURCE chooses the index.
+sc_ts_kmod() {
+    ensure_installed
+    local stage=$WORK/kmod-stage f n level st url ip pip key peer=/tmp/kts-kmod-peer token
+    if ! kmod_stage "$stage" >>"$SC_LOG" 2>&1; then
+        say "    FAIL  module index from $(kmod_source) not available (log $SC_LOG)"
+        SC_FAILS=$((SC_FAILS + 1))
+        return
+    fi
+    n=$(grep -c '"proc_version_sha256"' "$stage/kmod-index.json")
+    info "module index: $(kmod_source) ($n entries)"
+    fact kmod_source "$(kmod_source)"
+    vm_ssh "rm -rf $KMOD_GUEST_DIR; mkdir -p $KMOD_GUEST_DIR"
+    for f in "$stage"/*; do vm_put "$f" "$KMOD_GUEST_DIR/$(basename "$f")"; done
+    # no module from earlier runs, none loaded
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; rmmod tun 2>/dev/null; rm -rf /var/local/kindle-tailscale/kmod; true"
+    level=$(guest_kernel_level)
+    fact kernel_level "$level"
+    [ "$level" = old ] && vm_ssh "cd /tmp; sh $TS_PKG/launch.sh allow-old-kernel >/dev/null 2>&1; true"
+    fact netfilter "$(vm_ssh 'test -e /proc/net/ip_tables_names && echo yes || echo no')"
+
+    HS_TEST_NAME=kts-kmod-$VM_NAME
+    HS_TEST_PORT=$(hs_free_port) || { say "    FAIL  no free port 18100-18199"; SC_FAILS=$((SC_FAILS + 1)); return; }
+    if ! hs_tool up >>"$SC_LOG" 2>&1; then
+        say "    FAIL  Headscale did not start (log $SC_LOG)"
+        SC_FAILS=$((SC_FAILS + 1))
+        hs_tool down >>"$SC_LOG" 2>&1
+        return
+    fi
+    hcheck "reverse SSH tunnel into the guest" hs_tool tunnel "$VM_SSH_PORT"
+    ts_set kmod_url "file://$KMOD_GUEST_DIR"
+    ts_set extra_up_args "--login-server=http://127.0.0.1:$HS_TEST_PORT"
+    pkg_set mode auto
+    pkg_set tun_module auto
+
+    # The app, with the DERP variable for every tailscaled it starts.
+    vm_ssh "cd /tmp; TS_DEBUG_USE_DERP_HTTP=1 sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+    hcheck "app: Connect (/api/start) accepted" app_job start
+    app_wait 120 job_running false || true
+    app_api status >/dev/null
+    st=$(app_field tun_reason)
+    info "before the download: tun_reason $st, mode $(app_field mode)"
+    fact tun_reason_before "$st"
+    case "$st" in
+        no_match)
+            hcheck "mode userspace before the download (no module fits)" test "$(app_field mode)" = userspace
+            # Connect may still run on a slow host: the server answers 409
+            # until its job ended.
+            app_wait 300 job_running false || true
+            hcheck "app: Look for a module (/api/kmod-fetch) accepted" kmod_fetch_job
+            app_wait 180 job_running false || true
+            app_api status >/dev/null
+            info "kmod-fetch: $(app_field job_output | tr '\n' ' ')"
+            check "module stored in /var/local/kindle-tailscale/kmod with this /proc/version" "for d in /var/local/kindle-tailscale/kmod/*/; do test -f \$d/tun.ko && cmp -s \$d/proc_version /proc/version && exit 0; done; exit 1"
+            fact kmod_stored "$(vm_ssh 'ls /var/local/kindle-tailscale/kmod 2>/dev/null | grep -v "^kernel$" | tr "\n" " "')"
+            fact kmod_how "$(vm_ssh "grep -o 'kmod: stored .*' $TS_RUN/kindle-tailscale.log | tail -1")" ;;
+        ok|compatible|builtin)
+            info "TUN without a download ($st): the download path is not needed here" ;;
+        *)
+            say "    FAIL  unexpected tun_reason before the download: $st"
+            SC_FAILS=$((SC_FAILS + 1)) ;;
+    esac
+    app_wait 60 job_running false || true
+    vm_wait_guest 60 "test -s $TS_RUN/mode" || true
+    app_api status >/dev/null
+    st=$(app_field tun_reason)
+    fact tun_reason_after "$st"
+    fact insmod "$(vm_ssh "grep '^tun ' /proc/modules | cut -d' ' -f1-3")"
+    hcheck "tun_reason ok, compatible or builtin after the download (got '$st')" grep -qxE 'ok|compatible|builtin' <<<"$st"
+    check "tun in /proc/misc and /dev/net/tun opens" 'grep -qw tun /proc/misc && test -c /dev/net/tun && exec 3<>/dev/net/tun'
+    check "tailscaled runs in TUN mode" "grep -qx tun $TS_RUN/mode && pidof tailscaled"
+
+    # Login at Headscale, in TUN mode: the login link of the app (after the
+    # restart of kmod-fetch, else after one more Connect).
+    url=$(kmod_login_url 60)
+    if [ -z "$url" ]; then
+        app_job start || true
+        app_wait 120 job_running false || true
+        url=$(kmod_login_url 60)
+    fi
+    info "login link: $url"
+    hcheck "Headscale approves the login" hs_tool approve "$url"
+    hcheck "state Running after the login (app status)" app_wait 120 state Running
+    ip=$(app_field ip)
+    info "tailnet address $ip, mode $(app_field mode)"
+    fact tun_login "${ip:-none}"
+    hcheck "address from 100.64.0.0/10" grep -qE '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.' <<<"$ip"
+    hcheck "mode tun" test "$(app_field mode)" = tun
+    check "tailscale0 has the address" "ip -4 addr show tailscale0 | grep -q 'inet $ip/'"
+
+    # A second node in the guest (userspace, pre-auth key) that answers HTTP
+    # on its tailnet address ("tailscale serve" with a text; the firmware's
+    # busybox has no httpd). Kindle -> tailscale0 -> DERP on the host -> peer.
+    key=$(hs_tool key 2>>"$SC_LOG")
+    token=kmod-$RANDOM$RANDOM
+    vm_ssh "rm -rf $peer; mkdir -p $peer; cd $peer
+tsd=/var/local/kindle-tailscale-bin/tailscaled; [ -x \$tsd ] || tsd=/mnt/us/kindle-tailscale/bin/tailscaled
+TS_DEBUG_USE_DERP_HTTP=1 setsid \$tsd --tun=userspace-networking --socket=$peer/ts.sock --statedir=$peer --port=41642 </dev/null >$peer/tsd.log 2>&1 &
+echo \$! >$peer/pid; sleep 10; true"
+    kmod_peer_up "$peer" "$key" || kmod_peer_up "$peer" "$(hs_tool key 2>>"$SC_LOG")"
+    hcheck "second node kindle-peer is Running" vm_wait_guest 60 "$TS_BIN --socket=$peer/ts.sock status --json --peers=false | grep -q '\"BackendState\": *\"Running\"'"
+    vm_ssh "$TS_BIN --socket=$peer/ts.sock serve --bg --http=18299 text:$token >$peer/serve.log 2>&1; true"
+    g "cat $peer/serve.log; $TS_BIN --socket=$peer/ts.sock serve status"
+    pip=$(vm_ssh "$TS_BIN --socket=$peer/ts.sock ip -4" 2>/dev/null | head -n 1)
+    info "kindle-peer $pip"
+    hcheck "kindle reaches the DERP server of Headscale" vm_wait_guest 60 "$TS_BIN --socket=$TS_SOCK netcheck 2>&1 | grep -q 'Nearest DERP'"
+    g "$TS_BIN --socket=$TS_SOCK ping -c 5 --until-direct=false $pip; ping -c 3 -W 5 $pip"
+    check "tailscale ping kindle-peer (over DERP)" "$TS_BIN --socket=$TS_SOCK ping -c 5 --until-direct=false $pip | grep -q 'pong from kindle-peer'"
+    # A relayed path can drop the first packet while DERP sets up; replies
+    # are what counts, the loss is recorded (fact tun_ping).
+    check "ICMP ping over tailscale0 to kindle-peer (replies)" "ping -c 5 -W 5 $pip | grep -qE ' [1-5] packets received'"
+    # "tailscale serve" answers by host name (Host header), reached by address
+    check "HTTP over tailscale0: kindle-peer answers with the token" "curl -fsS -m 30 -H 'Host: kindle-peer:18299' http://$pip:18299/ | grep -qx $token"
+    fact tun_ping "$(vm_ssh "ping -c 5 -W 5 $pip | grep -o '[0-9]*% packet loss'")"
+    fact tun_http "$(vm_ssh "curl -fsS -m 30 -H 'Host: kindle-peer:18299' http://$pip:18299/ 2>/dev/null | grep -qx $token && echo ok || echo failed")"
+    vm_ssh "kill \$(cat $peer/pid) 2>/dev/null; sleep 2; rm -rf $peer; true"
+
+    # Clean up: sign out, the settings of before, Headscale removed.
+    app_job logout || true
+    app_wait 60 job_running false || true
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; rm -rf $KMOD_GUEST_DIR; true"
+    ts_set extra_up_args ""
+    ts_set kmod_url ""
+    hs_tool down >>"$SC_LOG" 2>&1
+}
+
 sc_ts_uninstall() {
     vm_ssh "cd /tmp; test -f $TS_PKG/launch.sh && sh $TS_PKG/launch.sh autostart-on >/dev/null 2>&1; mkdir -p /var/local/tailscale; true"
     g "cd /tmp; $KPM -y uninstall kindle-tailscale 2>&1 | tail -4"
@@ -894,7 +1100,7 @@ optional_ready() {
     local m=$1 s out=""
     shift
     for s in "$@"; do
-        if [ "$s" = ts_headscale ] && ! command -v podman >/dev/null 2>&1; then
+        if { [ "$s" = ts_headscale ] || [ "$s" = ts_kmod ]; } && ! command -v podman >/dev/null 2>&1; then
             printf '%-12s %-14s SKIP (needs podman for tools/headscale/headscale.sh)\n' "$m" "$s" | tee -a "$SUMMARY" >&2
             continue
         fi
