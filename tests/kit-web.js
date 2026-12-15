@@ -182,6 +182,9 @@ function page(opts) {
     return { AK: ctx.AK, Elem: Elem, body: body, window: window, scrolls: scrolls, advance: advance,
              mouse: mouse, ids: ids, requests: requests, tap: tap, scripts: scripts, reloads: reloads,
              loadScript: loadScript, now: function () { return clock; }, kindle: ctx.kindle, starts: starts,
+             // timerCount() is the number of timers still set (a timer that
+             // sets itself again never reaches 0).
+             timerCount: function () { return timers.length; },
              // appmgrd closes the app (pause) and opens it again (go).
              pauseApp: function () { if (ctx.kindle.appmgr.onpause) { ctx.kindle.appmgr.onpause(); } },
              goApp: function () { if (ctx.kindle.appmgr.ongo) { ctx.kindle.appmgr.ongo(); } } };
@@ -912,7 +915,7 @@ var NEW_SESSION = { port: 40919, token: "new", autotest: "", lang: "de" };
           p.scripts.length === 1 && /^session\.js\?_=[0-9]+$/.test(p.scripts[0].src) && p.got.length === 0);
     p.loadScript(0, NEW_SESSION);
     check("session: another session in session.js reloads the page (forced, once)",
-          p.reloads.length === 1 && p.reloads[0].force === true && /^ak-reload:[0-9]+$/.test(p.window.name));
+          p.reloads.length === 1 && p.reloads[0].force === true && /^ak;(.*;)?reload=[0-9]+(;|$)/.test(p.window.name));
     check("session: the app does not see the failed request while the page reloads", p.got.length === 0);
     check("session: the script element is removed and AK_SESSION is the page's again",
           p.scripts[0].removed === true && p.window.AK_SESSION === p.AK.session);
@@ -1500,6 +1503,488 @@ function centredWithIcons(root) {
     p.AK.updateDialog({ package: "0.8.0", update: { enabled: true, state: "none", pending: "restart-device", pending_version: "0.8.0", pending_reason: "Kernel.", auto: "check", interval: "weekly" } }, {});
     check("App updates shows the pending action with its button", /Bitte den Kindle neu starten/.test(p.ids["ak-overlay"].innerHTML) &&
           iconName(iconOf(p.ids["ak-overlay"], p.ids["ak-upd-d-act"])) === "restart");
+}());
+
+// ------------------------------------------------------------ busy dots and what the app knows (kit 3.2)
+
+// dotsOf(root) is the visible dot count of each set of busy dots in root
+// (by the rules of appkit.css), or [] when there are none.
+// statusOf(p) is the HTML of the bold status line of App updates.
+function statusOf(p) {
+    var m = /id="ak-upd-status"><b>([\s\S]*?)<\/b>/.exec(p.ids["ak-overlay"].innerHTML);
+    return m ? m[1] : "";
+}
+function dotsOf(root) {
+    return root.all.filter(function (e) { return /(^| )akdots( |$)/.test(e.className); }).map(function (d) {
+        var spans = root.all.filter(function (e) { return e.parentNode === d && /(^| )akd( |$)/.test(e.className); });
+        return spans.length === 3 ? spans.filter(function (e) { return cssProp(KIT_CSS, e, "visibility") === "visible"; }).length : -1;
+    });
+}
+
+(function () {
+    var p = uxPage(), cell = new p.Elem("DIV", "upd"), frames = [], i;
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "running", version: "0.8.0" } }, {});
+    check("banner running: Updating to 0.8.0 with three dot places, no ellipsis glyph",
+          /Updating to 0\.8\.0<span class="akdots/.test(cell.innerHTML) && !/…/.test(cell.innerHTML) && dotsOf(cell).length === 1);
+    for (i = 0; i < 7; i++) { frames.push(dotsOf(cell)[0]); p.advance(600); }
+    check("banner running: the dots appear one after the other and again (" + frames.join(",") + ")", frames.join(",") === "1,2,3,1,2,3,1");
+    check("banner running: always three dot places, only hidden (the line keeps its width)",
+          cell.all.filter(function (e) { return /(^| )akd( |$)/.test(e.className); }).length === 3 &&
+          cssProp(KIT_CSS, { tagName: "SPAN", className: "akd akd3", parentNode: { tagName: "SPAN", className: "akdots ds1", parentNode: null } }, "visibility") === "hidden");
+    i = dotsOf(cell)[0];
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "running", version: "0.8.0" } }, {});
+    check("banner running: the same status again keeps the dots where they are", dotsOf(cell)[0] === i);
+    p.advance(600);
+    check("banner running: ... and one timer (one step per 600 ms)", dotsOf(cell)[0] === i % 3 + 1 && p.timerCount() === 1);
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "failed", version: "0.8.0", from: "0.7.1", error: "install" } }, {});
+    check("banner: another state stops the dots at once, no timer left", dotsOf(cell).length === 0 && p.timerCount() === 0);
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "running", version: "0.8.0" } }, {});
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "none" } }, {});
+    check("banner: a hidden banner stops the dots, no timer left", /hidden/.test(cell.className) && p.timerCount() === 0);
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "running", version: "0.8.0" } }, {});
+    cell.innerHTML = "";
+    p.advance(600);
+    check("banner: dots that went away without the kit (the app emptied the cell) end the timer at the next step", p.timerCount() === 0);
+}());
+
+(function () {
+    var p = page({ session: { port: 45000, token: "abc", lang: "de" }, i18n: KIT_I18N, kindle: true }), cell = new p.Elem("DIV", "upd"), f;
+    p.AK.init({ appId: "x" });
+    p.AK.setLang("de");
+    p.AK.updateNote("upd", { package: "0.7.1", update: { enabled: true, state: "running", version: "0.8.0" } }, {});
+    check("banner running (de): Update auf 0.8.0 läuft with the dots", /Update auf 0\.8\.0 läuft<span class="akdots/.test(cell.innerHTML));
+    p.AK.dialog('<div class="dtitle">X</div>', function () {});
+    f = dotsOf(cell)[0];
+    p.advance(1800);
+    check("a dialog over the banner: no steps below it, no timer", dotsOf(cell)[0] === f && p.timerCount() === 0);
+    p.AK.closeDialog();
+    p.advance(600);
+    check("the dialog closed: the banner dots step again", dotsOf(cell)[0] === f % 3 + 1 && p.timerCount() === 1);
+    p.pauseApp();
+    check("the app paused: no timer left", p.timerCount() === 0);
+    p.goApp();
+    p.advance(600);
+    check("the app back: the dots step again", p.timerCount() === 1 && dotsOf(cell)[0] !== f % 3 + 1);
+}());
+
+(function () {
+    var p = uxPage(), ov, st, frames = [], i;
+    function status() { return statusOf(p); }
+    var base = { enabled: true, state: "none", auto: "check", interval: "weekly", checked: 0 };
+    p.AK.updateDialog({ package: "0.8.0", update: base }, {});
+    ov = p.ids["ak-overlay"];
+    check("App updates, never checked: Not checked yet, no Last check, no up to date",
+          status() === "Not checked yet." && !/up to date/.test(ov.innerHTML) && !/Last check/.test(ov.innerHTML) && p.timerCount() === 0);
+    p.tap("ak-upd-check");
+    for (i = 0; i < 4; i++) { frames.push(dotsOf(ov)[0]); p.advance(600); }
+    check("Check now: Checking with dots that appear one after the other (" + frames.join(",") + ")",
+          /Checking<span class="akdots/.test(status()) && frames.join(",") === "1,2,3,1" && /inactive/.test(p.ids["ak-upd-check"].className));
+    lastReq(p).answer(202, { ok: true, update: base });
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: base });
+    check("a check that did not record its result yet: still Checking (no early up to date)", /Checking/.test(status()) && dotsOf(ov).length === 1);
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: { enabled: true, state: "none", auto: "check", interval: "weekly", checked: 1797000000, latest: "0.8.0" } });
+    st = status();
+    check("then: The app is up to date, with the time of that check", st === "The app is up to date." &&
+          /Last check: 2026-/.test(ov.innerHTML) && dotsOf(ov).length === 0);
+    p.advance(2000);
+    check("the check ended: no timer left (no dots, no more questions)", p.timerCount() === 0);
+    p.tap("ak-upd-check");
+    p.tap("ak-upd-close");
+    p.advance(2000);
+    check("the dialog closed while Checking: the dots stop, no timer left", !p.AK.dialogOpen() && p.timerCount() === 0);
+}());
+
+(function () {
+    var p = uxPage(), ov;
+    function status() { return statusOf(p); }
+    function show(u) { u.enabled = true; u.auto = "check"; u.interval = "weekly"; p.AK.updateDialog({ package: "0.8.0", update: u }, {}); ov = p.ids["ak-overlay"]; }
+    show({ state: "none", checked: 0, check_error: "wifi", check_failed: 1797000000 });
+    check("App updates, the first check failed: when, why, never a successful one, not up to date",
+          /^The check on 2026-[0-9-]+ [0-9:]+ did not work\.$/.test(status()) && /There is no Wi-Fi/.test(ov.innerHTML) &&
+          /Last successful check: never/.test(ov.innerHTML) && !/up to date/.test(ov.innerHTML));
+    show({ state: "none", checked: 1796000000, check_error: "fetch", check_failed: 1797000000 });
+    check("App updates, a later check failed: the reason and the last successful check",
+          /did not work/.test(status()) && /The update source does not answer\./.test(ov.innerHTML) &&
+          /Last successful check: 2026-/.test(ov.innerHTML) && !/up to date/.test(ov.innerHTML));
+    show({ state: "none", checked: 1, check_error: "source", check_failed: 2 });
+    check("App updates: a source without the app says so", /does not list this app/.test(ov.innerHTML));
+    show({ state: "available", version: "0.9.0", from: "0.8.0", checked: 1796000000, check_error: "wifi", check_failed: 1797000000 });
+    check("App updates, update available and a later check failed: the offer stays, the failure below it",
+          status() === "Update available: 0.9.0" && /The check on .* did not work\./.test(ov.innerHTML) &&
+          /There is no Wi-Fi/.test(ov.innerHTML) && p.ids["ak-upd-d-install"]);
+    show({ state: "available", version: "0.9.0", from: "0.8.0", checked: 1797000000 });
+    check("App updates, update available: the offer and its check time, no failure",
+          status() === "Update available: 0.9.0" && /Last check: 2026-/.test(ov.innerHTML) && !/did not work/.test(ov.innerHTML));
+    show({ state: "none", checked: 1797000000 });
+    check("App updates, checked and current: up to date with Last check", status() === "The app is up to date." && /Last check: 2026-/.test(ov.innerHTML));
+    show({ state: "running", version: "0.9.0", checked: 1797000000 });
+    check("App updates, running: Updating to 0.9.0 with dots", /Updating to 0\.9\.0<span class="akdots/.test(status()) && p.timerCount() >= 1);
+    p.AK.closeDialog();
+    p.advance(2000);
+    check("closed: no timer left", p.timerCount() === 0);
+    show({ state: "none", checked: 0, checking: true });
+    check("App updates opened while a background check runs: Checking with dots, and it asks", /Checking<span/.test(status()));
+    p.advance(2000);
+    check("... it asks update-status", /\/api\/update-status\?/.test(lastReq(p).url));
+    lastReq(p).answer(200, { ok: true, update: { enabled: true, state: "none", auto: "check", interval: "weekly", checked: 1797000000, checking: false } });
+    check("... and shows the result", /up to date/.test(status()));
+    p.AK.closeDialog();
+    p.advance(2000);
+    check("... then no timer left", p.timerCount() === 0);
+}());
+
+(function () {
+    var p = uxPage("de"), ov;
+    p.AK.setLang("de");
+    function show(u) { u.enabled = true; u.auto = "check"; u.interval = "weekly"; p.AK.updateDialog({ package: "0.8.0", update: u }, {}); ov = p.ids["ak-overlay"]; }
+    show({ state: "none", checked: 0 });
+    check("App-Updates (de), nie geprüft: Noch nicht geprüft.", statusOf(p) === "Noch nicht geprüft." && !/aktuell/.test(ov.innerHTML));
+    show({ state: "none", checked: 1797000000 });
+    check("App-Updates (de), geprüft: Die App ist aktuell. Zuletzt geprüft: …", /Die App ist aktuell\./.test(ov.innerHTML) && /Zuletzt geprüft: 2026-/.test(ov.innerHTML));
+    show({ state: "none", checked: 0, check_error: "wifi", check_failed: 1797000000 });
+    check("App-Updates (de), Prüfung fehlgeschlagen: wann, warum, letzte erfolgreiche",
+          /Die Prüfung am 2026-[0-9-]+ [0-9:]+ hat nicht geklappt\./.test(ov.innerHTML) && /Kein WLAN/.test(ov.innerHTML) &&
+          /Zuletzt erfolgreich geprüft: noch nie/.test(ov.innerHTML));
+    p.tap("ak-upd-check");
+    check("App-Updates (de): Jetzt prüfen zeigt Prüfe mit Punkten", /^Prüfe<span class="akdots ds1">/.test(statusOf(p)));
+}());
+
+// ------------------------------------------------------------ App updates checks when it opens (kit 3.3)
+
+// reqs(p, re): the requests whose URL matches re.
+function reqs(p, re) { return p.requests.filter(function (r) { return re.test(r.url); }); }
+// hintsOf(p): the small lines below the status line of App updates (up to
+// the next bold line); statusPart(p): that part of the dialog.
+function statusPart(p) {
+    var h = p.ids["ak-overlay"].innerHTML, i = h.indexOf('id="ak-upd-status"'), j = h.indexOf('<div class="dline">', i);
+    return i < 0 ? "" : h.substring(i, j < 0 ? h.length : j);
+}
+function hintsOf(p) {
+    var out = [], re = /<div class="dhint">([^<]*)<\/div>/g, m, h = statusPart(p);
+    while ((m = re.exec(h)) !== null) { out.push(m[1]); }
+    return out;
+}
+
+(function () {
+    var p = uxPage(), ov, nowS, u, hd;
+    function status() { return statusOf(p); }
+    function upd(x) { var k, o = { enabled: true, state: "none", auto: "check", interval: "weekly" }; for (k in x) { if (x.hasOwnProperty(k)) { o[k] = x[k]; } } return o; }
+    function open(x) { p.AK.updateDialog({ package: "0.8.0", update: upd(x) }, {}); ov = p.ids["ak-overlay"]; }
+    nowS = function () { return Math.floor(p.now() / 1000); };
+    // With Wi-Fi, the last check two days old: the dialog checks at once.
+    open({ checked: nowS() - 2 * 86400, wifi: true });
+    check("App updates opened with Wi-Fi: it checks at once (one update-check?why=open)",
+          reqs(p, /\/api\/update-check\?why=open&t=abc/).length === 1 && reqs(p, /\/api\/update-check/).length === 1);
+    check("... and shows Checking with the moving dots, Check now inactive, no old up to date",
+          /^Checking<span class="akdots/.test(status()) && dotsOf(ov).length === 1 && /inactive/.test(p.ids["ak-upd-check"].className) &&
+          !/up to date/.test(ov.innerHTML));
+    lastReq(p).answer(202, { ok: true, update: upd({ checked: nowS() - 2 * 86400, wifi: true, checking: true }) });
+    p.advance(2000);
+    check("... it follows the check with update-status", /\/api\/update-status\?/.test(lastReq(p).url));
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true, checking: false }) });
+    hd = hintsOf(p);
+    check("... then: The app is up to date, with the fresh time (" + hd.join(" | ") + ")",
+          status() === "The app is up to date." && /^Last check: \d{4}-\d\d-\d\d \d\d:\d\d$/.test(hd[0]) && dotsOf(ov).length === 0);
+    p.advance(4000);
+    check("... no timer left, still one check", p.timerCount() === 0 && reqs(p, /\/api\/update-check/).length === 1);
+    // Opened again 20 s later: the check that worked is fresh, no new one.
+    p.tap("ak-upd-close");
+    p.advance(20000);
+    u = { checked: nowS() - 20, wifi: true };
+    open(u);
+    check("opened again within 60 s of a check that worked: no second check, The app is up to date with its time",
+          reqs(p, /\/api\/update-check/).length === 1 && status() === "The app is up to date." && /^Last check: /.test(hintsOf(p)[0]) &&
+          p.timerCount() === 0);
+    p.tap("ak-upd-close");
+    p.advance(45000);
+    open(u);
+    check("opened again 65 s after the check: it checks again", reqs(p, /\/api\/update-check/).length === 2 && /^Checking/.test(status()));
+    // the server found no Wi-Fi after all (the status of the app was old)
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: u.checked, wifi: false }) });
+    hd = hintsOf(p);
+    check("... the server had no Wi-Fi (200): no check, at once the last check and No Wi-Fi (" + status() + " | " + hd.join(" | ") + ")",
+          /^At the last check on \d{4}-\d\d-\d\d \d\d:\d\d the app was up to date\.$/.test(status()) &&
+          hd.length === 1 && hd[0] === "No Wi-Fi. Switch Wi-Fi on to check." && p.timerCount() === 0);
+    p.tap("ak-upd-close");
+    // A check that failed less than 60 s ago is no reason to wait.
+    open({ checked: nowS() - 3600, check_error: "fetch", check_failed: nowS() - 10, wifi: true });
+    check("a check that did not work 10 s ago: opening checks again", reqs(p, /\/api\/update-check/).length === 3);
+    lastReq(p).answer(202, { ok: true, update: upd({ checked: nowS() - 3600, check_error: "fetch", check_failed: nowS() - 10, wifi: true, checking: true }) });
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true }) });
+    check("... and its result shows", status() === "The app is up to date.");
+    p.tap("ak-upd-close");
+    p.advance(70000);
+    // An update that runs: nothing to check.
+    open({ state: "running", version: "0.9.0", checked: nowS() - 86400, wifi: true });
+    check("an update that runs: opening starts no check", reqs(p, /\/api\/update-check/).length === 3 && /^Updating to 0\.9\.0/.test(status()));
+    p.AK.closeDialog();
+}());
+
+(function () {
+    var p = uxPage(), ov, nowS = function () { return Math.floor(p.now() / 1000); }, hd;
+    function status() { return statusOf(p); }
+    function upd(x) { var k, o = { enabled: true, state: "none", auto: "check", interval: "weekly" }; for (k in x) { if (x.hasOwnProperty(k)) { o[k] = x[k]; } } return o; }
+    function open(x) { p.AK.updateDialog({ package: "0.8.0", update: upd(x) }, {}); ov = p.ids["ak-overlay"]; }
+    // Without Wi-Fi: no check; the line says when the app was up to date.
+    open({ checked: nowS() - 86400, wifi: false });
+    hd = hintsOf(p);
+    check("App updates without Wi-Fi: no update-check request", reqs(p, /\/api\/update-check/).length === 0);
+    check("... the line: At the last check on TIME the app was up to date (" + status() + ")",
+          /^At the last check on \d{4}-\d\d-\d\d \d\d:\d\d the app was up to date\.$/.test(status()) && !/is up to date/.test(ov.innerHTML));
+    check("... and the hint No Wi-Fi, no second line with the same time (" + hd.join(" | ") + ")",
+          hd.length === 1 && hd[0] === "No Wi-Fi. Switch Wi-Fi on to check.");
+    check("... it asks update-status once whether there is Wi-Fi now", reqs(p, /\/api\/update-status/).length === 1);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS() - 86400, wifi: false }) });
+    p.advance(5000);
+    check("... still no Wi-Fi: no check, the same line, no timer", reqs(p, /\/api\/update-check/).length === 0 && /^At the last check/.test(status()) &&
+          p.timerCount() === 0 && reqs(p, /\/api\/update-status/).length === 1);
+    p.AK.closeDialog();
+    // The status of the app said no Wi-Fi, but now there is.
+    open({ checked: nowS() - 86400, wifi: false });
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS() - 86400, wifi: true }) });
+    check("Wi-Fi came since the last status: the dialog checks after all", reqs(p, /\/api\/update-check\?why=open/).length === 1 && /^Checking/.test(status()));
+    lastReq(p).answer(202, { ok: true, update: upd({ checked: nowS() - 86400, wifi: true, checking: true }) });
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true }) });
+    check("... with its result", status() === "The app is up to date.");
+    p.AK.closeDialog();
+    p.advance(2000);
+    // Never checked: still Not checked yet.
+    open({ checked: 0, wifi: false });
+    hd = hintsOf(p);
+    check("never checked, no Wi-Fi: Not checked yet, and No Wi-Fi", status() === "Not checked yet." && hd.length === 1 && /^No Wi-Fi/.test(hd[0]) &&
+          !/up to date/.test(ov.innerHTML));
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: 0, wifi: false }) });
+    p.AK.closeDialog();
+    // A failed check (no Wi-Fi at Check now): its texts stay, the reason says it once.
+    open({ checked: nowS() - 86400, check_error: "wifi", check_failed: nowS() - 600, wifi: false });
+    hd = hintsOf(p);
+    check("a check that failed for want of Wi-Fi: the failed-check texts, no second No Wi-Fi (" + hd.join(" | ") + ")",
+          /did not work\.$/.test(status()) && hd.indexOf("No Wi-Fi. Switch Wi-Fi on to check.") < 0 && /^There is no Wi-Fi/.test(hd[0]) && /^Last successful check: /.test(hd[hd.length - 1]));
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS() - 86400, check_error: "wifi", check_failed: nowS() - 600, wifi: false }) });
+    p.AK.closeDialog();
+    open({ checked: nowS() - 86400, check_error: "fetch", check_failed: nowS() - 600, wifi: false });
+    hd = hintsOf(p);
+    check("a check that failed (no answer), now no Wi-Fi: the failure, then No Wi-Fi", /did not work\.$/.test(status()) && hd[hd.length - 1] === "No Wi-Fi. Switch Wi-Fi on to check.");
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS() - 86400, check_error: "fetch", check_failed: nowS() - 600, wifi: false }) });
+    p.AK.closeDialog();
+    // An offered update without Wi-Fi: the offer, its check time, No Wi-Fi.
+    open({ state: "available", version: "0.9.0", from: "0.8.0", checked: nowS() - 86400, wifi: false });
+    hd = hintsOf(p);
+    check("an offered update without Wi-Fi: the offer, Last check and No Wi-Fi", status() === "Update available: 0.9.0" &&
+          /^Last check: /.test(hd[0]) && /^No Wi-Fi/.test(hd[1]));
+    p.AK.closeDialog();
+    // A status without "wifi" (kit 3.2 server): as before, no check, no claim about Wi-Fi.
+    open({ checked: nowS() - 86400 });
+    check("a status without wifi (kit 3.2): no check, The app is up to date as before", status() === "The app is up to date." &&
+          reqs(p, /\/api\/update-check/).length === 1 && !/Wi-Fi/.test(statusPart(p)));
+    p.AK.closeDialog();
+}());
+
+(function () {
+    var p = uxPage(), ov, nowS = function () { return Math.floor(p.now() / 1000); }, old, done = 0;
+    function status() { return statusOf(p); }
+    function upd(x) { var k, o = { enabled: true, state: "none", auto: "check", interval: "weekly" }; for (k in x) { if (x.hasOwnProperty(k)) { o[k] = x[k]; } } return o; }
+    function open(x) { p.AK.updateDialog({ package: "0.8.0", update: upd(x) }, { done: function () { done++; } }); ov = p.ids["ak-overlay"]; }
+    // A check in the background runs (the lock): follow it, no second one.
+    open({ checked: nowS() - 86400, wifi: true, checking: true });
+    check("opened while a background check runs: Checking, no update-check, Check now inactive", /^Checking/.test(status()) &&
+          reqs(p, /\/api\/update-check/).length === 0 && /inactive/.test(p.ids["ak-upd-check"].className));
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS() - 86400, wifi: true, checking: true }) });
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true }) });
+    check("... it followed the check to its result, still no update-check", status() === "The app is up to date." && reqs(p, /\/api\/update-check/).length === 0);
+    p.AK.closeDialog();
+    p.advance(70000);
+    // The check this page started runs on after Close; the app's status is
+    // older (no checking in it). Opened again: follow, do not start another.
+    old = nowS() - 86400;
+    open({ checked: old, wifi: true });
+    check("own check: one update-check", reqs(p, /\/api\/update-check/).length === 1);
+    lastReq(p).answer(202, { ok: true, update: upd({ checked: old, wifi: true, checking: true }) });
+    p.tap("ak-upd-close");
+    p.advance(1000);
+    open({ checked: old, wifi: true });
+    check("closed and opened again while its check runs: Checking, no second update-check",
+          /^Checking/.test(status()) && reqs(p, /\/api\/update-check/).length === 1);
+    p.advance(2000);
+    check("... one question at a time (" + reqs(p, /\/api\/update-status/).filter(function (r) { return !r.readyState; }).length + " open)",
+          reqs(p, /\/api\/update-status/).filter(function (r) { return !r.readyState; }).length === 1);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true }) });
+    check("... and the result shows in the dialog that is open", status() === "The app is up to date." && dotsOf(ov).length === 0);
+    p.advance(4000);
+    check("... no timer left", p.timerCount() === 0);
+    p.AK.closeDialog();
+    p.advance(70000);
+    // The same while the closed dialog's question is still on its way.
+    old = nowS() - 86400;
+    open({ checked: old, wifi: true });
+    lastReq(p).answer(202, { ok: true, update: upd({ checked: old, wifi: true, checking: true }) });
+    p.advance(2000);
+    var inflight = lastReq(p);
+    p.tap("ak-upd-close");
+    open({ checked: old, wifi: true });
+    inflight.answer(200, { ok: true, update: upd({ checked: old, wifi: true, checking: true }) });
+    p.advance(2000);
+    check("a late answer to the closed dialog does not take over: the open one asks (" +
+          reqs(p, /\/api\/update-status/).filter(function (r) { return !r.readyState; }).length + " open)",
+          reqs(p, /\/api\/update-status/).filter(function (r) { return !r.readyState; }).length === 1 && reqs(p, /\/api\/update-check/).length === 2);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true }) });
+    check("... and shows the result", status() === "The app is up to date.");
+    p.advance(4000);
+    check("... no timer left", p.timerCount() === 0);
+    p.AK.closeDialog();
+    p.advance(70000);
+    // What is new over App updates while the check ends: it stays.
+    open({ state: "available", version: "0.9.0", from: "0.8.0", changes: "Added\n\n- X", checked: nowS() - 86400, wifi: true });
+    lastReq(p).answer(202, { ok: true, update: upd({ state: "available", version: "0.9.0", from: "0.8.0", changes: "Added\n\n- X", checked: nowS() - 86400, wifi: true, checking: true }) });
+    p.AK.dialog('<div class="dtitle">Other</div>', function () {});
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: upd({ state: "available", version: "0.9.0", from: "0.8.0", checked: nowS(), wifi: true }) });
+    check("another dialog over App updates stays when the check ends", /Other/.test(p.ids["ak-overlay"].innerHTML) && done >= 1);
+    p.AK.closeDialog();
+}());
+
+(function () {
+    var p = uxPage("de"), ov, nowS = function () { return Math.floor(p.now() / 1000); }, hd;
+    p.AK.setLang("de");
+    function upd(x) { var k, o = { enabled: true, state: "none", auto: "check", interval: "weekly" }; for (k in x) { if (x.hasOwnProperty(k)) { o[k] = x[k]; } } return o; }
+    function open(x) { p.AK.updateDialog({ package: "0.8.0", update: upd(x) }, {}); ov = p.ids["ak-overlay"]; }
+    open({ checked: nowS() - 86400, wifi: true });
+    check("App-Updates (de) mit WLAN: Prüfe mit Punkten, eine Prüfung", /^Prüfe<span class="akdots/.test(statusOf(p)) && reqs(p, /\/api\/update-check\?why=open/).length === 1);
+    lastReq(p).answer(202, { ok: true, update: upd({ checked: nowS() - 86400, wifi: true, checking: true }) });
+    p.advance(2000);
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS(), wifi: true }) });
+    check("App-Updates (de): danach Die App ist aktuell. Zuletzt geprüft: jetzt", statusOf(p) === "Die App ist aktuell." && /^Zuletzt geprüft: /.test(hintsOf(p)[0]));
+    p.AK.closeDialog();
+    open({ checked: nowS() - 86400, wifi: false });
+    hd = hintsOf(p);
+    check("App-Updates (de) ohne WLAN: Beim letzten Prüfen am … war die App aktuell. (" + statusOf(p) + ")",
+          /^Beim letzten Prüfen am \d{4}-\d\d-\d\d \d\d:\d\d war die App aktuell\.$/.test(statusOf(p)) && !/ist aktuell/.test(ov.innerHTML));
+    check("App-Updates (de) ohne WLAN: Hinweis Kein WLAN", hd.length === 1 && hd[0] === "Kein WLAN. Zum Prüfen WLAN einschalten.");
+    lastReq(p).answer(200, { ok: true, update: upd({ checked: nowS() - 86400, wifi: false }) });
+    p.AK.closeDialog();
+    open({ checked: 0, wifi: false });
+    check("App-Updates (de) nie geprüft, ohne WLAN: Noch nicht geprüft.", statusOf(p) === "Noch nicht geprüft." && /Kein WLAN/.test(ov.innerHTML));
+}());
+
+// ------------------------------------------------------------ the page without a server (kit 3.2)
+
+// cssDisplay(css, el): the display that the rules of css give el, with
+// "*", descendant and child (">") selectors; the more specific rule wins,
+// the later one on a tie. null: no rule.
+function cssDisplay(css, el) {
+    var rules = [], re = /([^{}]+)\{([^}]*)\}/g, m, best = null, order = 0;
+    css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    while ((m = re.exec(css)) !== null) {
+        var v = /(?:^|;)\s*display\s*:\s*([^;]+)/.exec(m[2]);
+        if (v) { m[1].split(",").forEach(function (sel) { rules.push({ sel: sel.trim(), v: v[1].trim(), n: order++ }); }); }
+    }
+    function fits(node, part) {
+        var t = /^([a-z]*|\*)((?:\.[a-zA-Z0-9_-]+)*)$/.exec(part), cls;
+        if (!t || !node || !node.tagName) { return false; }
+        if (t[1] && t[1] !== "*" && t[1].toUpperCase() !== node.tagName) { return false; }
+        cls = t[2] ? t[2].substring(1).split(".") : [];
+        return cls.every(function (c) { return new RegExp("(^| )" + c + "( |$)").test(node.className); });
+    }
+    function matchFrom(toks, i, node) {
+        if (i < 0) { return true; }
+        if (toks[i] === ">") { return !!node && fits(node, toks[i - 1]) && matchFrom(toks, i - 2, node.parentNode); }
+        for (; node; node = node.parentNode) { if (fits(node, toks[i]) && matchFrom(toks, i - 1, node.parentNode)) { return true; } }
+        return false;
+    }
+    function matches(sel, node) {
+        var toks = sel.replace(/>/g, " > ").trim().split(/\s+/);
+        if (/[+~:\[#]/.test(sel) || !fits(node, toks[toks.length - 1])) { return false; }
+        return matchFrom(toks, toks.length - 2, node.parentNode);
+    }
+    function weight(sel) { return (sel.match(/\./g) || []).length * 10 + (sel.match(/(^|[\s>])[a-z]/g) || []).length; }
+    rules.forEach(function (r) {
+        if (matches(r.sel, el) && (!best || weight(r.sel) >= weight(best.sel))) { best = r; }
+    });
+    return best ? best.v : null;
+}
+
+(function () {
+    // The page knew its language (a status said de), then reloads and
+    // finds no session.js: the app's server is gone.
+    var p = page({ session: { port: 45000, token: "abc", lang: "de" }, i18n: KIT_I18N }), q, body;
+    p.AK.setLang("de");
+    check("lost: the page keeps its language in window.name", /^ak;(.*;)?lang=de(;|$)/.test(p.window.name));
+    q = page({ session: null, i18n: KIT_I18N, windowName: p.window.name, kindle: true });
+    check("lost: after a reload without session.js the kit texts are still German (Neu laden)", q.AK.kt("reload") === "Neu laden");
+    q = page({ session: null, i18n: KIT_I18N, windowName: "", kindle: true });
+    check("lost: without any language known it is English", q.AK.kt("reload") === "Reload");
+    q = page({ session: null, i18n: KIT_I18N, windowName: "ak-reload:" + (1000000 - 1000) + "", kindle: true });
+    check("lost: the window.name of kit 3.1 (ak-reload:TIME) is read, no language from it", q.AK.kt("reload") === "Reload");
+    // a page with a loading screen that never gets an answer
+    q = page({ session: { port: 45000, token: "abc", lang: "de" }, i18n: KIT_I18N, kindle: true });
+    body = q.body;
+    var card = new q.Elem("DIV", "card"), rows = new q.Elem("TABLE", "rows"), rl = new q.Elem("BUTTON", "b-reload"),
+        off = new q.Elem("BUTTON", "b-off"), gear = new q.Elem("BUTTON", "b-gear"), lost = 0;
+    [card, rows, rl, off].forEach(function (e) { e.parentNode = body; });
+    card.className = "card ak-lost-show"; rl.className = "primary ak-lost-show"; off.className = "primary ak-lost-show hidden";
+    gear.parentNode = card; gear.className = "gear ak-lost-hide"; rows.className = "rows";
+    q.AK.init({ appId: "x", name: "X", lostAfter: 10000, onLost: function () { lost++; } });
+    check("lost: no ak-lost while the loading screen waits", !/ak-lost/.test(body.className));
+    q.advance(31000);
+    check("lost: when the kit gives up, body gets ak-lost", lost === 1 && /(^| )ak-lost( |$)/.test(body.className));
+    check("lost: the error card and Reload show (block)", cssDisplay(KIT_CSS, card) === "block" && cssDisplay(KIT_CSS, rl) === "block");
+    check("lost: the empty rows of the page are hidden", cssDisplay(KIT_CSS, rows) === "none");
+    check("lost: a hidden element stays hidden, a button that needs the server is hidden",
+          cssDisplay(KIT_CSS, off) === "none" && cssDisplay(KIT_CSS, gear) === "none");
+    q.AK.online();
+    check("lost: the first good answer takes ak-lost away, the rows show again", !/ak-lost/.test(body.className) && cssDisplay(KIT_CSS, rows) !== "none");
+    check("lost: offline() after an answer marks the page at once", q.AK.offline() === true && /ak-lost/.test(body.className));
+}());
+
+(function () {
+    // Reload of a page without a server: the app's library entry opens the
+    // app again (relaunch), which starts its server; else a plain reload.
+    var URL = "app://tech.example.launcher/mnt/us/documents/kdev-app.sh", q;
+    q = page({ session: { port: 45000, token: "abc" }, i18n: KIT_I18N, kindle: true });
+    q.AK.reload();
+    check("reload without AK_RELAUNCH: the page loads again at once, no relaunch", q.reloads.length === 1 && q.starts.length === 0);
+    q = page({ session: { port: 45000, token: "abc" }, i18n: KIT_I18N, kindle: true });
+    q.window.AK_RELAUNCH = URL;
+    q.AK.init({ appId: "x", name: "X", lostAfter: 10000 });
+    q.advance(31000);
+    q.AK.reload();
+    check("reload of a lost page: the app's library entry opens it again (relaunch), no reload", q.starts.length === 1 && q.starts[0] === URL && q.reloads.length === 0);
+    q.window.AK_RELAUNCH = "app://x/tmp/evil.sh";
+    q.AK.reload();
+    check("relaunch: only an entry in documents/ is opened, else a plain reload", q.starts.length === 1 && q.reloads.length === 1);
+    q = page({ session: null, i18n: KIT_I18N, kindle: true });
+    q.AK.init({ appId: "x", name: "X", lostAfter: 10000 });
+    q.advance(31000);
+    q.AK.reload();
+    check("reload of a lost page without AK_RELAUNCH: a plain reload", q.starts.length === 0 && q.reloads.length === 1);
+    // The in-app Reload (a menu entry) of a page that looks fine, after the
+    // server and session.js went (finger test 2026-12-14, 22:29).
+    q = page({ session: { port: 45000, token: "abc", lang: "de" }, i18n: KIT_I18N, kindle: true });
+    q.window.AK_RELAUNCH = URL;
+    q.AK.init({ appId: "x", name: "X", lostAfter: 10000 });
+    q.AK.online();
+    q.AK.reload();
+    check("in-app reload: the kit first reads session.js again", q.scripts.length === 1 && q.starts.length === 0 && q.reloads.length === 0);
+    q.loadScript(0, null);
+    check("in-app reload without session.js: the app opens again (relaunch), no reload into an error", q.starts.length === 1 && q.starts[0] === URL && q.reloads.length === 0);
+    q.AK.reload();
+    q.loadScript(1, { port: 45000, token: "abc", lang: "de" });
+    check("in-app reload with session.js: the page loads again", q.starts.length === 1 && q.reloads.length === 1);
+    // a page that loaded without session.js comes back to the front
+    q = page({ session: null, i18n: KIT_I18N, kindle: true });
+    q.AK.init({ appId: "x", name: "X", lostAfter: 10000 });
+    q.advance(31000);
+    q.pauseApp();
+    q.goApp();
+    check("a page without a session that comes back reads session.js again", q.scripts.length === 1 && /^session\.js\?_=/.test(q.scripts[0].src));
+    q.loadScript(0, { port: 41000, token: "new" });
+    check("... and loads again with the new session", q.reloads.length === 1);
 }());
 
 console.log("kit-web: " + pass + " passed, " + failed + " failed");

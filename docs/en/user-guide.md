@@ -174,7 +174,7 @@ The package checks the file against the checksum in `tailscale.version`. After t
 
 The app itself (not the Tailscale programs, see above) checks for a newer version of kindle-tailscale and updates itself through KPM.
 
-**Open:** in the row "App updates", tap **Updates …**. The dialog shows the installed version and the last check, and has:
+**Open:** in the row "App updates", tap **Updates …**. The dialog shows the installed version and what the app knows. With Wi-Fi it checks at once when it opens: **Checking** ends in three dots that appear one after the other, then it says **The app is up to date.** with the time of this check, the offered version, or **The check on TIME did not work.** (with the reason). It installs nothing by itself, and it does not check again when a check that worked ended less than a minute ago. Without Wi-Fi it starts no check and says **At the last check on TIME the app was up to date.** with the hint **No Wi-Fi. Switch Wi-Fi on to check.**, or **Not checked yet.** before the first check. It has:
 
 - **Automatic update:** **Off** (no check in the background; **Check now** still works), **Check only** (default) or **Install**.
 - **How often:** **Daily**, **Weekly** (default) or **Monthly**.

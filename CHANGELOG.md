@@ -8,11 +8,23 @@ All notable changes to this project are listed here. The format follows
 
 TUN modules for the Kindles without TUN, in the module list of the release (no change of the app: **Look for a module** of 0.11.0 reads the list of the release v0.11.0, where the new list and modules can be added).
 
+App kit 3.3 of kindle-devkit 0.8.2: the app keeps its connection while it is open; App updates checks when it opens and says what the app really knows.
+
 ### Added
 
 - **Module list with 23 kernel builds** (`kmod/`, published as `kmod-index.json` and `tun-*.ko` of the release): Paperwhite 4 5.10.2, 5.10.3, 5.13.7 to 5.17.1.0.3, 5.18.1, 5.18.1.1.1; Kindle 10th gen. 5.11.1, 5.18.1.1.1; Oasis 2 5.16.2.1.1; Oasis 3 5.12.1.1, 5.18.2.1.1 (Linux 4.1.15); experimental: Kindle 8th gen. 5.16.2.1.1 (Linux 3.10.53, no netfilter); Paperwhite 2 and Kindle 7th gen. 5.12.2.2, Paperwhite 3 5.16.2.1.1, Voyage 5.13.6, Oasis 1 5.16.2.1.1 (Linux 3.0.35). 9 new modules, each built from Amazon's firmware package and its own GPL source, on GitHub (`build-tun.yml`) and locally with the same bytes; a kernel build without a module of its own takes one whose imports all have the same CRC in its kernel (or, without modversions, whose own source gives the same bytes). Tested in the emulator on Amazon's firmware (see `docs/en/devices.md`): download in the app, `insmod`, TUN mode, a real login at a throwaway Headscale, ping and HTTP over `tailscale0`. Built but not listed, because the emulator cannot run their firmware: Paperwhite 4 5.10.1.2, Oasis 2 5.9.2, Kindle 8th gen. 5.8.2.1, Oasis 1 5.7.4.
 - `tools/kmod/kimage.py kcrcs`: the CRC table of the kernel itself (what `insmod` checks), in the reports from firmware packages; `verify-crcs.py check` compares every import of `tun.ko` with it.
 - Emulator scenario `ts_kmod` (optional; sets `kmod` and `oldkmod`): the app's module download against a local index or a published release (`KTS_KMOD_SOURCE`), then a login and traffic over `tailscale0`. `tools/headscale/headscale.sh` now has the DERP server of Headscale in its map, so two nodes in the emulator reach each other (`TS_DEBUG_USE_DERP_HTTP=1`).
+
+### Fixed
+
+- **"No connection to the app" after leaving the app open for a while.** The app's server stopped 30 minutes after the opening even while the app stayed on the screen. After that, **Neu laden** (in the settings) loaded a page without a server: it said "No connection to the app" in English, above empty rows and button frames (finger test of 0.11.0 on a Paperwhite 4, 2026-12-14). Now the server never stops while the app is in front; it stops when the app leaves the screen, as before. A server that ends while the app is open is started again within seconds on the same port, and the log says so. A page without a server shows only the status card with the error and **Reload**, in the app's language, and **Reload** (also **Neu laden** in the settings, when the session is gone) opens the app again through its library entry, which brings the server back. Checked in the emulator with kindle-devkit's scenario `dk_session` (Paperwhite 4, 5.18.1).
+
+### Changed
+
+- **Moving dots while something runs.** "Updating to X" in the banner and in **App updates**, and "Checking" after **Check now**, end in three dots that appear one after the other, like the loading screen; they stop as soon as the state changes.
+- **App updates no longer says "The app is up to date" without a check.** It says **Not checked yet.** before the first check, **The app is up to date.** only after a check that worked (with its time), and **The check on TIME did not work.** after a failed one, with the reason and the last successful check.
+- **App updates checks when it opens.** "The app is up to date." only said what the last check found, which could be days old, and invited closing the dialog without a check. Now, with Wi-Fi, opening **App updates** starts a check at once (**Checking** with the moving dots, then the result with its time); it installs nothing, is left out when a check that worked ended less than a minute ago, and a check that already runs is followed, not started twice. Without Wi-Fi it starts no check and says **At the last check on TIME the app was up to date.** with **No Wi-Fi. Switch Wi-Fi on to check.** (German: **Beim letzten Prüfen am ZEIT war die App aktuell.**, **Kein WLAN. Zum Prüfen WLAN einschalten.**). The banner and the library tile never claimed the app was up to date; "Tailscale X is up to date." of **Versions** comes from a fresh look at pkgs.tailscale.com, so it stays.
 
 ### Changed (tools)
 

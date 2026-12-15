@@ -29,7 +29,9 @@ Tippen auf "Tailscale" (documents/kts-app.sh)
     Danach fragt app.js /api/status alle 10 s ab, während einer Aktion oder Anmeldung alle 2,5 s.
     Hat der Status ein anderes onboarding als done, öffnet app.js den Einrichtungs-Assistenten.
   → app_watch (Bausatz) fragt alle 2 s com.lab126.appmgrd activeApp ab.
-    App nicht mehr vorne oder 30 Minuten vorbei: Server stoppen, session.js löschen.
+    App nicht mehr vorne: Server stoppen, session.js löschen (Bausatz 3.2: keine
+    Zeitgrenze, solange sie vorne ist). Server endet bei App vorne: auf demselben
+    Port mit demselben Token neu starten (höchstens 5-mal).
     Hat session.js einen anderen Port, läuft eine neuere Sitzung. Der Wächter
     stoppt dann nur seinen eigenen Server und lässt session.js stehen.
 ```

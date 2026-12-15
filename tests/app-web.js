@@ -37,7 +37,10 @@ function i18n() {
     return out;
 }
 
-function page(lang, windowName) {
+// page(lang, windowName, opts): opts.session (null: no session.js),
+// opts.relaunch (AK_RELAUNCH of i18n.js, app kit 3.2).
+function page(lang, windowName, opts) {
+    opts = opts || {};
     var clock = 1000000, timers = [], seq = 0, ids = {}, requests = [], scripts = [], reloads = [];
     var docCapture = {}, docBubble = {}, winListeners = {};
 
@@ -125,7 +128,9 @@ function page(lang, windowName) {
     };
     var window = {
         pageYOffset: 0, innerHeight: 1400,
-        AK_SESSION: { port: 45000, token: "0123456789abcdef0123456789abcdef", autotest: "", lang: lang || "en" },
+        AK_SESSION: opts.session !== undefined ? opts.session :
+            { port: 45000, token: "0123456789abcdef0123456789abcdef", autotest: "", lang: lang || "en" },
+        AK_RELAUNCH: opts.relaunch,
         AK_I18N: i18n(),
         name: windowName || "",
         location: { reload: function (force) { reloads.push({ at: clock, force: force }); } },
@@ -885,6 +890,45 @@ function failStatus(p) {
     p.advance(20000);
     check("without an answer for 30 s the page says it has no connection",
           !/ak-busy/.test(p.body.className) && /No connection/.test(p.ids["state-text"].textContent));
+}());
+
+// Finger test of 0.11.0 (2026-12-14, Paperwhite 4): left open, the app's
+// server stopped after 30 minutes (app kit 3.1). Then "Neu laden" in the
+// settings reloaded the page without session.js, and it showed "No
+// connection to the app" in English above empty rows and button frames.
+var RELAUNCH = "app://tech.example.launcher/mnt/us/documents/kts-app.sh";
+(function () {
+    var p = page("de", "", { relaunch: RELAUNCH }), q, name, bodyKids;
+    p.answerAll("status", status({ lang: "de" }));
+    name = p.window.name;
+    check("the page keeps its language for a reload (window.name)", /(^|;)lang=de(;|$)/.test(name));
+    // the in-app Neu laden after the server and session.js went
+    p.tap("b-settings");
+    p.tap("set-reload");
+    check("in-app Neu laden: the kit first reads session.js again", p.reloads.length === 0 && p.scripts.length === 1);
+    p.loadScript(null);
+    check("in-app Neu laden without session.js: the app opens again through its library entry, no reload into an error",
+          p.starts.length === 1 && p.starts[0] === RELAUNCH && p.reloads.length === 0);
+    // without the relaunch (an older kit's i18n.js): the reloaded page
+    q = page("en", name, { session: null });
+    q.advance(31000);
+    check("a page loaded again without session.js speaks the app's language (German)",
+          /Keine Verbindung zur App/.test(q.ids["state-text"].textContent) && q.ids["b-reload"].textContent === "Neu laden");
+    bodyKids = q.body.all.filter(function (e) { return e.parentNode === q.body; });
+    check("lost: body has ak-lost; only the status card and Reload are marked to show",
+          /(^| )ak-lost( |$)/.test(q.body.className) &&
+          bodyKids.filter(function (e) { return /(^| )ak-lost-show( |$)/.test(e.className); }).map(function (e) { return e.id; }).sort().join(",") === "b-reload,state-card");
+    check("lost: the rows of settings and the main button are not marked (appkit.css hides them)",
+          bodyKids.some(function (e) { return e.tagName === "TABLE" && /rows/.test(e.className) && !/ak-lost-show/.test(e.className); }) &&
+          !/ak-lost-show/.test(q.ids.main.className));
+    check("appkit.css hides the other children of body while ak-lost", /body\.ak-lost > \* \{ display: none; \}/.test(
+          fs.readFileSync(path.join(ROOT, "appkit", "web", "appkit.css"), "utf8")));
+    q.tap("b-reload");
+    check("without AK_RELAUNCH Reload loads the page again", q.reloads.length === 1);
+    q = page("en", name, { session: null, relaunch: RELAUNCH });
+    q.advance(31000);
+    q.tap("b-reload");
+    check("with AK_RELAUNCH Reload of the lost page opens the app again", q.starts.length === 1 && q.reloads.length === 0);
 }());
 
 console.log("app-web: " + pass + " passed, " + failed + " failed");

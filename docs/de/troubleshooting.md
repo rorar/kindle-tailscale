@@ -8,7 +8,7 @@
 | Symptom | Ursache | Lösung |
 | --- | --- | --- |
 | Der Eintrag **Tailscale** fehlt in der Bibliothek. | Der Kindle hat den Ordner `documents` noch nicht neu eingelesen. | Wechsle zur Startseite und zurück. Hilft das nicht: Kindle per USB verbinden und wieder auswerfen. |
-| Die App zeigt „Keine Verbindung zur App.“ | Die Sitzung der App ist nach 30 Minuten abgelaufen (Tailscale bleibt verbunden), oder der App-Server wurde gestoppt, etwa weil die App nicht mehr vorne war. | Tippe auf **Neu laden**. Hilft das nicht: Schließe die App und öffne den Eintrag **Tailscale** erneut. |
+| Die App zeigt „Keine Verbindung zur App.“ | Der App-Server wurde gestoppt, etwa weil die App nicht mehr vorne war (Tailscale bleibt verbunden). Seit Bausatz 3.2 stoppt er nicht mehr, solange die App offen ist, und startet von selbst neu, wenn er endet; vorher lief die Sitzung nach 30 Minuten ab. | Tippe auf **Neu laden**: Das öffnet die App erneut und startet den Server. Hilft das nicht: Schließe die App und öffne den Eintrag **Tailscale** erneut. |
 | Der Einrichtungs-Assistent öffnet sich bei jedem Start der App. | Der Assistent öffnet sich, bis du ihn beendest oder schließt. | Tippe in Schritt 9 auf **Fertig** oder in Schritt 1 auf **Schließen**. |
 | Die Quick Actions erscheinen nicht in der Bibliothek. | Die Bibliothek liest den Ordner `documents` erst nach 1 bis 2 Minuten neu ein. | Warte 2 Minuten. Prüfe in der App, dass der Knopf in der Zeile „Quick Actions“ nicht **Aus** zeigt. |
 | Der QR-Code lässt sich nicht scannen. | Die Kamera erkennt den Code nicht, etwa wegen Spiegelung oder zu wenig Licht. | Tippe den Link unter dem QR-Code am Handy oder Computer ab. Er steht auch in `kindle-tailscale/login-url.txt`. |
