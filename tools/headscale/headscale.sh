@@ -86,7 +86,14 @@ prefixes:
   allocation: sequential
 derp:
   server:
-    enabled: false
+    enabled: true
+    region_id: 999
+    region_code: hs
+    region_name: Headscale (embedded, not in the map)
+    verify_clients: true
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /var/lib/headscale/derp_server_private.key
+    automatically_add_embedded_derp_region: false
   urls: []
   paths:
     - /etc/headscale/derp.yaml
@@ -120,22 +127,27 @@ logtail:
 taildrop:
   enabled: true
 EOF
-    # Headscale refuses to start with an empty DERP map. This region points
-    # nowhere (the guest has no Internet anyway): nodes reach "Running" and
-    # see each other, but peer traffic would need a reachable DERP server.
-    cat >"$HS_DIR/config/derp.yaml" <<'EOF'
+    # The DERP map has one region: the DERP server built into Headscale
+    # (/derp on the same port), as 127.0.0.1:$HS_PORT, which is Headscale on
+    # the host and, through the tunnel, in the guest. Tailscale speaks DERP
+    # over TLS only; a tailscaled started with TS_DEBUG_USE_DERP_HTTP=1 uses
+    # plain HTTP and then relays peer traffic through it (ping and HTTP
+    # between two nodes in the guest). Without that variable the region is
+    # unreachable, as before: nodes reach "Running" and see each other.
+    cat >"$HS_DIR/config/derp.yaml" <<EOF
 regions:
   900:
     regionid: 900
     regioncode: demo
-    regionname: Demo (offline)
+    regionname: Demo (Headscale on 127.0.0.1)
     nodes:
       - name: 900a
         regionid: 900
-        hostname: derp.demo.example
+        hostname: 127.0.0.1
         ipv4: 127.0.0.1
+        ipv6: none
         stunport: -1
-        derpport: 443
+        derpport: $HS_PORT
 EOF
 }
 

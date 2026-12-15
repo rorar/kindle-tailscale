@@ -9,17 +9,18 @@ login without a Tailscale account:
   (an open source Tailscale control server) in a rootless podman container on
   127.0.0.1, reachable in the guest. Nodes reach the state "Running", get an
   address from 100.64.0.0/10, and two nodes see each other in their netmap.
-  Traffic between nodes does not work yet: it needs a DERP server reachable
-  through the tunnel (Headscale v0.29.8 sends the nodes no endpoints of each
-  other).
+  Traffic between nodes goes through the DERP server built into Headscale,
+  reachable through the tunnel, for every tailscaled started with
+  `TS_DEBUG_USE_DERP_HTTP=1` (Headscale v0.29.8 sends the nodes no endpoints
+  of each other, so there is no direct path).
 - `media.sh`: keeps an emulated Kindle running between commands, taps and
   takes screenshots through QEMU, and makes the README animations and a
   contact sheet for the privacy review.
 
 Uses: screenshots and animations of the connected app, emulator tests with a
 real "Running" state (scenario `ts_headscale` in `tests/emulator/run.sh`),
-login flow tests, and later the support of other control servers. Tests
-between two nodes (Taildrop, ping) need a DERP server in addition.
+login flow tests, traffic over `tailscale0` after a module download (scenario
+`ts_kmod`), and later the support of other control servers.
 
 ## Privacy rule
 
@@ -48,10 +49,13 @@ It accepts Tailscale v1.80 and newer, so the pinned Tailscale of
   container with port 127.0.0.1:18080 (`HS_PORT`) and creates the user `demo`.
   `headscale.sh down` removes the container and that folder, `down --image`
   the image too.
-- **DERP:** Headscale does not start with an empty DERP map. The configuration
-  has one region that points nowhere: the guest has no Internet anyway. So
-  nodes reach "Running" and see each other, but cannot send traffic to each
-  other.
+- **DERP:** the DERP map has one region: the DERP server built into Headscale
+  (`/derp` on the same port), as `127.0.0.1:$HS_PORT`, which is Headscale on the
+  host and, through the tunnel, in the guest. It has no TLS. Tailscale speaks
+  DERP over TLS only, except with `TS_DEBUG_USE_DERP_HTTP=1` in the environment
+  of tailscaled: then nodes relay traffic through it (ping, HTTP). Without the
+  variable the region is unreachable: nodes reach "Running" and see each other,
+  but send no traffic to each other.
 - **Into the guest:** the guest network of `tests/emulator/vm.sh` is QEMU user
   mode with `restrict=on`, so the guest reaches nothing on the host. A QEMU
   `guestfwd` would give the guest an address in 10.0.2.0/24 for a host port,
@@ -131,17 +135,18 @@ Tailscale-Anmeldung ohne Tailscale-Konto braucht:
   (ein quelloffener Tailscale-Steuerserver) in einem rootless-podman-Container
   auf 127.0.0.1, im Gast erreichbar. Knoten erreichen den Zustand „Running“,
   bekommen eine Adresse aus 100.64.0.0/10, und zwei Knoten sehen einander in
-  ihrer Netzkarte. Verkehr zwischen Knoten geht noch nicht: Dafür braucht es
-  einen DERP-Server, der durch den Tunnel erreichbar ist.
+  ihrer Netzkarte. Verkehr zwischen Knoten läuft über den DERP-Server, der in
+  Headscale eingebaut und durch den Tunnel erreichbar ist, für jedes tailscaled,
+  das mit `TS_DEBUG_USE_DERP_HTTP=1` startet (Headscale v0.29.8 schickt den
+  Knoten keine Endpunkte voneinander, einen direkten Weg gibt es also nicht).
 - `media.sh`: hält einen emulierten Kindle zwischen den Befehlen am Laufen,
   tippt und macht Bildschirmfotos über QEMU und baut die Animationen für die
   README und einen Kontaktbogen für die Datenschutzprüfung.
 
 Einsatz: Bildschirmfotos und Animationen der verbundenen App, Emulator-Tests
 mit echtem „Running“ (Szenario `ts_headscale` in `tests/emulator/run.sh`),
-Tests des Anmeldeablaufs und später die Unterstützung anderer Steuerserver.
-Tests zwischen zwei Knoten (Taildrop, Ping) brauchen zusätzlich einen
-DERP-Server.
+Tests des Anmeldeablaufs, Verkehr über `tailscale0` nach einem Modul-Download
+(Szenario `ts_kmod`) und später die Unterstützung anderer Steuerserver.
 
 **Datenschutzregel:** Das Repository ist öffentlich. Aufgenommen wird nur der
 Emulator mit diesem Testserver: nie ein echter Kindle, nie ein echtes Tailnet,
@@ -162,9 +167,13 @@ ist mit dem Digest seines Images festgelegt und nimmt Tailscale ab v1.80 an.
   Container auf 127.0.0.1:18080 (`HS_PORT`) und legt den Benutzer `demo` an.
   `headscale.sh down` entfernt Container und Ordner, `down --image` auch das
   Image.
-- Headscale startet nicht ohne DERP-Karte. Die Konfiguration hat eine Region,
-  die ins Leere zeigt; der Gast hat ohnehin kein Internet. Knoten erreichen
-  „Running“ und sehen einander, können aber keinen Verkehr austauschen.
+- Die DERP-Karte hat eine Region: den DERP-Server in Headscale (`/derp` auf
+  demselben Port) als `127.0.0.1:$HS_PORT`, also Headscale auf dem Host und,
+  durch den Tunnel, im Gast. Er hat kein TLS. Tailscale spricht DERP nur über
+  TLS, außer mit `TS_DEBUG_USE_DERP_HTTP=1` in der Umgebung von tailscaled:
+  Dann leiten Knoten ihren Verkehr darüber (Ping, HTTP). Ohne die Variable ist
+  die Region unerreichbar: Knoten erreichen „Running“ und sehen einander,
+  tauschen aber keinen Verkehr aus.
 - Der Gast (QEMU user mode mit `restrict=on`) erreicht nichts auf dem Host.
   Ein QEMU-`guestfwd` hilft nicht: wifid nimmt `wlan0` nach dem Start die
   Adresse weg. Deshalb öffnet `headscale.sh tunnel SSH_PORT` über den
