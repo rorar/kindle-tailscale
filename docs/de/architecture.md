@@ -280,8 +280,8 @@ Die Funktion `param` liefert einen Parameterwert nur, wenn alle seine Zeichen in
 | `status` | keine | 200 mit JSON | Zustand, Adresse, Einstellungen, Sprache, KOReader-Zustand, Anmelde-Link, laufender Job und dessen letzte 4 Zeilen. `mode` ist der Modus in Gebrauch (`tun` oder `userspace`, leer, wenn tailscaled nicht läuft), `mode_setting` ist die Einstellung `mode`. |
 | `start`, `restart`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off`, `logout`, `report`, `kmod-fetch` | keine | 202, oder 409 wenn ein Job läuft | `launch.sh <aktion>` als Hintergrund-Job. PID, Name und Ausgabe in `/tmp/kindle-tailscale/job.*` |
 | `cancel` | keine | 200 mit JSON | Nur wenn der laufende Job `taildrop` ist: `touch taildrop.cancel`, PID aus `taildrop.pid` beenden. Andere Jobs laufen weiter. |
-| `shortlink` | keine | 200 mit JSON | Erstellt den Kurzlink der Anmeldung: `launch.sh shortlink-serve app` im Hintergrund (ak_spawn), wartet bis zu 8 s auf `short.state` `ready` oder `error` (mit `short.reason`: `nowifi`, `nologin`, `firewall`, `port`, `listen`, `code`). 409 `confirm`, solange eine Anmeldung auf die Bestätigung wartet. Siehe „Kurzlink“ in [security.md](security.md). |
-| `shortlink-close` | keine | 200 mit JSON | Beendet den Kurzlink (Listener, Firewall-Regel, Code). |
+| `shortlink` | keine | 200 mit JSON | Erstellt den Kurzlink der Anmeldung: `launch.sh shortlink-serve app` im Hintergrund (ak_spawn), wartet bis zu 8 s auf `short.state` `ready` oder `error` (mit `short.reason`: `nowifi`, `nologin`, `firewall`, `port`, `listen`). Der Link ist immer `http://<WLAN-Adresse>:8765/tslogin` (der nächste freie Port bis 8768, wenn 8765 belegt ist); das Feld `short` des Status hat `state`, `link`, `id` (die Endzeit dieses Links, damit die Seite zwei Links unter derselben Adresse unterscheidet), `left`, `host`, `reason`. 409 `confirm`, solange eine Anmeldung auf die Bestätigung wartet. Siehe „Kurzlink“ in [security.md](security.md). |
+| `shortlink-close` | keine | 200 mit JSON | Beendet den Kurzlink (Listener, Firewall-Regel, das Ticket für seine eine Nutzung). |
 | `login-confirm` | v: `yes` oder `no` | 202, 409 oder 400 | Job: die Antwort auf „Ist das dein Tailscale-Konto?“. `yes` löscht `/var/local/tailscale/login-confirm` und verbindet (`launch.sh restart`), `no` meldet ab. |
 | `rollback` | v: Version | 202, 409, oder 400 wenn v nicht aus Ziffern und Punkten besteht | `launch.sh rollback <version>` als Hintergrund-Job |
 | `versions` | keine | 200 mit JSON | `current`, `latest`, `kept`, `remote`, `auto_update` und die letzten 5 Zeilen von `update.log`. `remote_versions` läuft mit einer Grenze von 20 s. |
@@ -318,7 +318,7 @@ Antworten haben `Cache-Control: no-store` und keine CORS-Kopfzeile. Die Gründe 
 | `scriptlets/kts-app.sh` | Bibliothekseintrag **Tailscale** mit Symbol. Öffnet die App. |
 | `scriptlets/kts-*.sh` | die 7 Quick Actions, je eine pro Aktion |
 | `app/api.sh` | Die Aktionen der App (`app_route`), siehe „Regeln des App-Servers“ |
-| `app/shortlink-http.sh` | Eine Anfrage an den Kurzlink der Anmeldung (busybox `tcpsvd` auf der WLAN-Adresse, gestartet von `launch.sh shortlink-serve`): Subnetz, Code, einmal, 302 zum Anmelde-Link |
+| `app/shortlink-http.sh` | Eine Anfrage an den Kurzlink der Anmeldung (busybox `tcpsvd` auf der WLAN-Adresse, gestartet von `launch.sh shortlink-serve`): Subnetz, nur `GET /tslogin` (beliebige Schreibweise), einmal, 302 zum Anmelde-Link; jeder andere Pfad 404 |
 | `app/koreader-proxy.lua` | Liest und ändert den Proxy in den KOReader-Einstellungen. Läuft mit dem luajit von KOReader. |
 | `app/waf/` | App-Seite: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT) und das App-Symbol `icons/app.png`. Flaggen, Status-Symbole und der Stift kommen aus `appkit/web/`. |
 

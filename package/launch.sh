@@ -519,6 +519,9 @@ do_update() {
     _was_running=0
     daemon_pid >/dev/null && _was_running=1
     _before=$(current_version)
+    # Damaged programs (programs_state) are downloaded again, also in the
+    # same version; they are not kept for a rollback.
+    _pstate=$(programs_state)
     _offline=$DATA_DIR/tailscale_$(pinned_version)_arm.tgz
 
     if [ -z "$_want" ] && [ -f "$_offline" ]; then
@@ -533,11 +536,16 @@ do_update() {
             fi
         fi
         valid_version "$_want" || return 1
-        if [ "$_want" = "$_before" ]; then
+        if [ "$_want" = "$_before" ] && [ "$_pstate" = ok ]; then
             msg tailscale_is_up_to_date "$_before"
             return 0
         fi
         [ "$_was_running" = 1 ] && kill_daemon
+        if [ "$_pstate" = broken ]; then
+            msg programs_damaged
+            update_log "${_before:-?} damaged, download $_want"
+            rm -f "$TS" "$TSD" "$PROG_SUMS"
+        fi
         if [ -d "$VERSIONS_DIR/$_want" ]; then
             restore_version "$_want" || return 1
         elif [ "$_want" = "$(pinned_version)" ]; then
@@ -726,7 +734,6 @@ do_shortlink_serve() {
     _ip=${_wa% *}
     _prefix=${_wa#* }
     _net=$(ip_net "$_ip" "$_prefix")
-    _code=$(sl_code) || sl_error code
     _port=""
     for _p in "$SL_PORT" $((SL_PORT + 1)) $((SL_PORT + 2)) $((SL_PORT + 3)); do
         sl_port_busy "$_ip" "$_p" || { _port=$_p; break; }
@@ -738,7 +745,7 @@ do_shortlink_serve() {
     echo "$_port" >"$SL_DIR/port"
     echo "$_url" >"$SL_DIR/url"
     login_host_of "$_url" >"$SL_DIR/host"
-    (umask 077; echo "$_code" >"$SL_DIR/code")
+    : >"$SL_DIR/ticket"
 
     # The Kindle's firewall drops what comes in from the Wi-Fi. One rule
     # opens this port on this address for the own subnet. A kernel without

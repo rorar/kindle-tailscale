@@ -186,7 +186,7 @@ app_route() {
             _kept=$(kept_versions | awk '{printf "%s\"%s\"", (NR > 1 ? "," : ""), $0}')
             _remote=$(run_limited 20 remote_versions 2>/dev/null | awk '{printf "%s\"%s\"", (NR > 1 ? "," : ""), $0}')
             _latest=$(run_limited 20 latest_version 2>/dev/null)
-            reply "200 OK" "{\"ok\":true,\"current\":$(json_str "$(current_version)"),\"latest\":$(json_str "$_latest"),\"kept\":[$_kept],\"remote\":[$_remote],\"auto_update\":$(json_str "$(get auto_update)"),\"log\":$(json_str "$(tail -n 5 "$UPDATE_LOG" 2>/dev/null)")}" ;;
+            reply "200 OK" "{\"ok\":true,\"programs\":$(json_str "$(programs_state)"),\"current\":$(json_str "$(current_version)"),\"latest\":$(json_str "$_latest"),\"kept\":[$_kept],\"remote\":[$_remote],\"auto_update\":$(json_str "$(get auto_update)"),\"log\":$(json_str "$(tail -n 5 "$UPDATE_LOG" 2>/dev/null)")}" ;;
         catalogs)
             _list=""
             if koreader_installed; then

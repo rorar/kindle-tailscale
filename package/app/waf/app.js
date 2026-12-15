@@ -46,6 +46,25 @@
 
     function closeOverlay() { AK.closeDialog(); goBack(); }
 
+    // Something runs: the text with its "…" (or "...") as the kit's three
+    // moving dots (app kit 3.4: one timer for the page and the dialog; it
+    // stops when the state changes). passing(s) says whether the state of
+    // tailscaled itself is one that passes by itself.
+    function dotsLine(text) { return AK.dotsHtml(text); }
+    function passing(s) { return s.state === "Starting" || s.state === "NoState" || s.state === "Stopping"; }
+
+    // jobHtml(s): the box below the main button while a job runs: its name
+    // and its last lines, the name and a last line that ends in "..." with
+    // the moving dots.
+    function jobHtml(s) {
+        var lines = s.job_output ? String(s.job_output).split("\n") : [], html = dotsLine(t("job." + s.job)), i, l;
+        for (i = 0; i < lines.length; i++) {
+            l = lines[i];
+            html += "\n" + (i === lines.length - 1 && /(?:\u2026|\.\.\.)\s*$/.test(l) ? dotsLine(l.replace(/\s+$/, "")) : esc(l));
+        }
+        return html;
+    }
+
     function qrInto(box, url, px) {
         if (box.getAttribute("data-url") === url) { return; }
         box.setAttribute("data-url", url);
@@ -81,14 +100,34 @@
             '<div class="ucode">' + g + "</div>";
     }
 
-    // shortLinkHtml(link): http://ADDRESS:PORT/ and the code in bold.
+    // shortLinkHtml(link): http://ADDRESS:PORT/ and the path (tslogin) in
+    // bold.
     function shortLinkHtml(link) {
         var i = link.lastIndexOf("/");
         return '<div class="slink">' + esc(link.substring(0, i + 1)) + "<b>" + esc(link.substring(i + 1)) + "</b></div>";
     }
 
-    function shortOf(s) { return (s && s.short) || {}; }
+    // shortOf(s): the short link of a status. While "Create link" waits
+    // for its answer (slPending, seconds on a Kindle), a status from before
+    // the controller started still counts as "being made", so the offer
+    // does not come back in between.
+    var slPending = false;
+    function shortOf(s) {
+        var sh = (s && s.short) || {};
+        if (slPending && sh.state !== "ready" && sh.state !== "error" && sh.state !== "used") { return { state: "starting", host: sh.host || "" }; }
+        return sh;
+    }
     function shortActive(s) { var st = shortOf(s).state; return st === "ready" || st === "starting"; }
+
+    // Hide puts the QR code and the address back while the short link
+    // stays valid; "Show short link" brings the same link back (no second
+    // link while one is valid). slHidden is the id of the hidden link (its
+    // end time: every link has the same address), so a new link shows at
+    // once. A reload of the page shows the link again.
+    var slHidden = "";
+    function shortHidden(s) { var sh = shortOf(s); return sh.state === "ready" && !!sh.id && String(sh.id) === slHidden; }
+    function shortShown(s) { return shortActive(s) && !shortHidden(s); }
+    function shortMinutes(s) { return Math.max(1, Math.ceil((shortOf(s).left || 0) / 60)); }
     function confirmAsk(s) { return !!(s && s.confirm === "ask"); }
     function linkUsed(s) { return !!(s && s.confirm === "pending" && shortOf(s).state === "used"); }
 
@@ -99,11 +138,12 @@
     function loginHidden(s) { return !(qrWanted(s) || shortActive(s) || linkUsed(s) || confirmAsk(s)); }
 
     function qrWanted(s) {
-        return !!(s && s.login_url && s.state === "NeedsLogin" && !shortActive(s) && !linkUsed(s) && !confirmAsk(s));
+        return !!(s && s.login_url && s.state === "NeedsLogin" && !shortShown(s) && !linkUsed(s) && !confirmAsk(s));
     }
 
     // loginParts(s, p): the HTML below the QR code; button ids start with p.
-    // Actions: sl-offer, sl-close, cf-yes, cf-no (loginAction).
+    // Actions: sl-offer, sl-show, sl-hide, sl-close, cf-yes, cf-no
+    // (loginAction).
     function loginParts(s, p) {
         var sh = shortOf(s), html = "", end;
         if (confirmAsk(s)) {
@@ -116,16 +156,21 @@
             return html;
         }
         if (linkUsed(s)) { return '<div class="dinfo slused">' + esc(t("slUsed")) + "</div>"; }
-        if (sh.state === "starting") { return '<div class="dinfo">' + esc(t("slMaking")) + "</div>"; }
-        if (sh.state === "ready") {
+        if (sh.state === "starting") { return '<div class="dinfo">' + dotsLine(t("slMaking")) + "</div>"; }
+        if (shortShown(s)) {
             return '<div class="dinfo">' + esc(t("slReady")) + "</div>" + shortLinkHtml(sh.link) +
-                '<div class="dinfo">' + esc(t("slInfo", Math.max(1, Math.ceil(sh.left / 60)), sh.host)) + "</div>" +
-                AK.button("sl-close", esc(t("slClose")), "mid", p + "sl-close");
+                '<div class="dinfo">' + esc(t("slInfo", shortMinutes(s), sh.host)) + "</div>" +
+                '<div class="dinfo">' + esc(t("slHideHelp")) + "</div>" +
+                AK.buttonPair(AK.button("sl-hide", esc(t("slHide")), "mid", p + "sl-hide"),
+                              AK.button("sl-close", esc(t("slClose")), "mid", p + "sl-close"));
         }
         if (!qrWanted(s)) { return ""; }
         html += '<div class="dinfo">' + esc(t("typeUrl")) + "</div>" + urlHtml(s.login_url);
+        if (shortHidden(s)) {
+            return html + AK.button("sl-show", esc(t("slShow", shortMinutes(s))), "mid", p + "sl-show");
+        }
         end = sh.state === "error" ? t("slErr." + (sh.reason === "nowifi" || sh.reason === "nologin" || sh.reason === "firewall" ? sh.reason : "other")) :
-              (sh.state === "expired" || sh.state === "fails" || sh.state === "app" || sh.state === "wifi" || sh.state === "error") ? t("slEnd." + sh.state) :
+              (sh.state === "expired" || sh.state === "app" || sh.state === "wifi" || sh.state === "error") ? t("slEnd." + sh.state) :
               (sh.state === "closed" ? t("slEnd.closed") : "");
         if (end) { html += '<div class="dinfo"><b>' + esc(end) + "</b></div>"; }
         html += AK.button("sl-offer", esc(end ? t("slNew") : t("slOffer")), "mid", p + "sl-offer");
@@ -144,8 +189,9 @@
                 closeOverlay();
                 if (a !== "create") { return; }
                 // At once on the screen; the Kindle needs some seconds.
+                slPending = true;
                 showShort("starting");
-                AK.api("shortlink", took);
+                AK.api("shortlink", function (d) { slPending = false; took(d); });
             });
     }
 
@@ -153,13 +199,18 @@
     // the answer of the app server (it takes seconds on a Kindle).
     function showShort(st) {
         if (!status) { return; }
-        status.short = { state: st, link: "", code: "", left: 0, host: (status.short && status.short.host) || "", reason: "" };
+        status.short = { state: st, link: "", id: "", left: 0, host: (status.short && status.short.host) || "", reason: "" };
         lastJson = "";
         render();
     }
 
+    // redraw() draws the page (and the open assistant) again at once.
+    function redraw() { lastJson = ""; obHtml = ""; render(); }
+
     function loginAction(a) {
         if (!status || !a) { return; }
+        if (a === "sl-show" || (a === "sl-offer" && shortOf(status).state === "ready")) { slHidden = ""; redraw(); return; }
+        if (a === "sl-hide") { slHidden = String(shortOf(status).id || ""); redraw(); return; }
         if (a === "sl-offer") { if (ob) { obSub(openShortDialog); } else { openShortDialog(); } return; }
         if (a === "sl-close") { showShort("closed"); AK.api("shortlink-close", took); return; }
         if (a === "cf-yes") { run("login-confirm?v=yes"); return; }
@@ -177,11 +228,11 @@
     function inLibrary(dir) { return dir === TAILDROP_OLD_DIR || dir.indexOf(TAILDROP_OLD_DIR + "/") === 0; }
 
     function render() {
-        var s = status;
+        var s = view(status);
         chrome();
         if (!s) {
             if (AK.isLoading()) { return; }
-            setText("state-text", t("lost"));
+            AK.setHtml("state-text", esc(t("lost")));
             AK.setIcon($("dot"), "off");
             show("login-card", false);
             show("main", false);
@@ -192,7 +243,7 @@
         show("main", true);
         show("b-reload", false);
         AK.setLang(s.lang);
-        setText("state-text", confirmAsk(s) ? t("Confirm") : t(s.state || "unknown"));
+        AK.setHtml("state-text", confirmAsk(s) ? esc(t("Confirm")) : (passing(s) ? dotsLine(t(s.state)) : esc(t(s.state || "unknown"))));
         AK.setIcon($("dot"), stateIcon(s));
 
         var lines = [], usable = kernelUsable(s);
@@ -219,15 +270,15 @@
         show("login-card", !!(needsLogin || makingQr || more));
         renderQr(needsLogin ? s.login_url : "");
         show("qr", needsLogin);
-        setText("login-hint", needsLogin ? t("scan") : (makingQr ? t("qrMaking") : ""));
+        AK.setHtml("login-hint", needsLogin ? esc(t("scan")) : (makingQr ? dotsLine(t("qrMaking")) : ""));
         show("login-hint", needsLogin || makingQr);
         if (AK.setHtml("login-more", more)) { bindLoginButtons(); }
 
         if (s.job_running || s.state === "Stopping") {
-            setText("main", t("working"));
+            AK.setHtml("main", dotsLine(t("working")));
             setActive("main", false);
         } else {
-            setText("main", isConnectedOrTrying(s) ? t("disconnect") : t("connect"));
+            AK.setHtml("main", esc(isConnectedOrTrying(s) ? t("disconnect") : t("connect")));
             setActive("main", usable && s.binaries);
         }
         // "Is this your account?" has its own buttons.
@@ -236,12 +287,12 @@
         // While a job runs: its name and last lines. Afterwards: only results
         // that the status card does not show already.
         var jobText = "";
-        if (s.job_running) { jobText = t("job." + s.job) + (s.job_output ? "\n" + s.job_output : ""); }
+        if (s.job_running) { jobText = jobHtml(s); }
         else if (s.job_output && !(((s.job === "start" || s.job === "restart" || s.job === "login-confirm") && (s.state === "Running" || !loginHidden(s))) || s.job === "stop")) {
-            jobText = s.job_output;
+            jobText = esc(s.job_output);
         }
-        if (jobText === "" && noteUntil > new Date().getTime()) { jobText = note; }
-        setText("job", jobText);
+        if (jobText === "" && noteUntil > new Date().getTime()) { jobText = esc(note); }
+        AK.setHtml("job", jobText);
         show("job", jobText !== "");
 
         setText("l-taildrop", t("taildrop"));
@@ -341,7 +392,7 @@
             AK.setHtml("c-ko", "");
         } else {
             AK.segmented("c-ko", s.koreader === "on" ? "on" : "off", [["off", t("off")], ["on", t("on")]], function (v) {
-                if (!status || status.job_running) { return; }
+                if (!status || view(status).job_running) { return; }
                 if (v === "on" && status.koreader !== "on") { run("koreader-proxy-on"); }
                 if (v === "off" && status.koreader === "on") { run("koreader-proxy-off"); }
             });
@@ -881,26 +932,55 @@
     var OB_STEPS = ["lang", "check", "programs", "login", "mode", "koreader", "test", "quick", "autostart"];
 
     function startOnboarding() {
-        ob = { step: 0, probe: null, catalogs: null, url: "" };
+        ob = { step: 0, probe: null, catalogs: null, url: "", vers: null, pick: "", installing: null, checking: null, vfail: false, progNeed: false };
         obHtml = "";
         drawOnboarding();
     }
 
+    // Every button of the assistant has its text centred (mid; ok and
+    // cancel are centred by the kit).
     function obButton(a, label, cls) {
-        return AK.button(a, label, cls || "", "ob-" + a.replace(/[^a-z0-9-]/g, "-"));
+        return AK.button(a, label, "mid" + (cls ? " " + cls : ""), "ob-" + a.replace(/[^a-z0-9-]/g, "-"));
     }
 
-    function obCheck(ok, text) {
-        return '<div class="obcheck"><span class="box' + (ok ? " on" : "") + '"></span>' + esc(text) + "</div>";
+    // obCheck(ok, text, opt): a check line; opt marks an optional item
+    // (a dashed box when it is missing: not an error).
+    function obCheck(ok, text, opt) {
+        return '<div class="obcheck"><span class="box' + (ok ? " on" : "") + (opt && !ok ? " opt" : "") + '"></span>' + esc(text) + "</div>";
+    }
+
+    // obRunning(s): the job that runs, with the moving dots.
+    function obRunning(s) {
+        return s.job_running && s.job ? '<div class="dline">' + AK.iconImg("wait") + dotsLine(t("job." + s.job)) + "</div>" : "";
+    }
+
+    // tunUsed(s): Tailscale reaches the tailnet through TUN on this Kindle:
+    // it runs in TUN mode, or (not running) the chosen mode takes TUN and
+    // the last attempt found TUN. Then every program reaches the tailnet,
+    // and the proxy in KOReader is not needed.
+    var TUN_OK = { builtin: 1, system_module: 1, ok: 1, compatible: 1, custom: 1 };
+    function tunUsed(s) {
+        if (s.running && (s.mode === "tun" || s.mode === "userspace")) { return s.mode === "tun"; }
+        return s.mode_setting !== "userspace" && !!TUN_OK[s.tun_reason];
     }
 
     function drawOnboarding() {
         if (!ob || !status) { return; }
         if ($("oburl")) { ob.url = $("oburl").value; }
-        var s = status, key = OB_STEPS[ob.step], html, done = false, acts = "";
+        var s = view(status), key = OB_STEPS[ob.step], html, done = false, acts = "", skip = false;
+        var koTun = key === "koreader" && s.koreader !== "missing" && tunUsed(s);
         html = '<div class="dprog">' + esc(t("obStep", ob.step + 1, OB_STEPS.length)) + "</div>";
-        html += '<div class="dtitle">' + esc(t("ob." + key)) + "</div>";
-        html += '<div class="dhint">' + esc(t("ob." + key + ".text")) + "</div>";
+        html += '<div class="dtitle">' + esc(t(koTun ? "ob.koreaderOpt" : "ob." + key)) + "</div>";
+        // With TUN the KOReader step says why the proxy is optional instead
+        // of how it works.
+        // The programs step names the download (size, Wi-Fi) only while the
+        // programs are missing or being downloaded.
+        var hint = "ob." + key + ".text", pr = null;
+        if (key === "programs") {
+            pr = obPrograms(s);
+            if (pr.state === "ok" && !pr.busy) { hint = "ob.programs.textOk"; }
+        }
+        if (!koTun) { html += '<div class="dhint">' + esc(t(hint)) + "</div>"; }
 
         if (key === "lang") {
             html += '<div class="dline">' + AK.flagImg(s.lang) + esc(AK.langName(s.lang)) + "</div>";
@@ -909,23 +989,24 @@
         } else if (key === "check") {
             html += obCheck(kernelUsable(s), t("ob.kernel"));
             html += obCheck(s.binaries, t("ob.binaries"));
-            html += obCheck(s.koreader !== "missing", t("ob.hasKoreader"));
+            html += obCheck(s.koreader !== "missing", t(s.koreader !== "missing" ? "ob.hasKoreader" : "ob.noKoreader"), true);
             done = kernelUsable(s);
         } else if (key === "programs") {
-            html += '<div class="dline">' + (s.ts_version ? esc(t("installedVersion")) + ": <b>" + esc(s.ts_version) + "</b>" : esc(t("missing"))) + "</div>";
-            if (!s.binaries) { acts += obButton("run:update", esc(t("update_btn")), "ok"); }
-            done = s.binaries;
+            html += pr.html;
+            acts += pr.acts;
+            done = pr.done;
         } else if (key === "login") {
-            html += '<div class="dline">' + AK.iconImg(stateIcon(s)) + "<b>" + esc(t(s.state || "unknown")) + "</b></div>";
+            html += '<div class="dline">' + AK.iconImg(stateIcon(s)) + "<b>" +
+                (s.job_running && s.job ? dotsLine(t("job." + s.job)) : passing(s) ? dotsLine(t(s.state)) : esc(t(confirmAsk(s) ? "Confirm" : (s.state || "unknown")))) + "</b></div>";
             html += '<div class="dline">' + esc(t("hostname")) + ": <b>" + esc(s.hostname) + "</b></div>";
             acts += obButton("pick-host", esc(t("hostnameChange")) + pencil());
             if (qrWanted(s)) {
                 html += '<div class="qr" id="obqr"></div>';
             } else if (s.job_running && s.job === "start" && s.state === "NeedsLogin") {
-                html += '<div class="dline">' + esc(t("qrMaking")) + "</div>";
+                html += '<div class="dline">' + dotsLine(t("qrMaking")) + "</div>";
             }
             html += loginParts(s, "ob-");
-            if (s.state !== "Running" && !s.job_running && !confirmAsk(s) && !linkUsed(s) && !shortActive(s)) {
+            if (s.state !== "Running" && !s.job_running && !passing(s) && !confirmAsk(s) && !linkUsed(s) && !shortActive(s)) {
                 acts += obButton("run:start", esc(t("connect")), "ok");
             }
             done = s.state === "Running";
@@ -944,10 +1025,15 @@
                 html += '<div class="dline">' + esc(t("koreaderMissing")) + "</div>";
                 done = true;
             } else {
+                // TUN: KOReader reaches the tailnet without the proxy; the
+                // step says so and recommends Skip (the black button).
+                if (koTun) { html += '<div class="note">' + esc(t("ob.koreaderTun")) + "</div>"; }
                 html += obCheck(s.koreader === "on", t("koreader"));
                 if (s.koreader_running) { html += '<div class="dline">' + esc(t("koreaderRunning")) + "</div>"; }
-                if (s.koreader !== "on") { acts += obButton("run:koreader-proxy-on", esc(t("ob.koreaderSet")), "ok"); }
+                html += obRunning(s);
+                if (s.koreader !== "on" && !s.job_running) { acts += obButton("run:koreader-proxy-on", esc(t("ob.koreaderSet")), koTun ? "" : "ok"); }
                 done = s.koreader === "on";
+                skip = koTun && !done;
             }
         } else if (key === "test") {
             if (ob.catalogs === null) {
@@ -960,7 +1046,9 @@
             }
             html += '<input type="text" id="oburl" class="textin" value="' + esc(ob.url || "http://") + '">';
             acts += obButton("probe:input", esc(t("ob.testUrl")));
-            if (ob.probe) {
+            if (ob.probe && ob.probe.code === "…") {
+                html += '<div class="dline">' + dotsLine(t("ob.testing")) + "</div>";
+            } else if (ob.probe) {
                 var code = ob.probe.code, good = code !== "000" && code.charAt(0) !== "5";
                 html += obCheck(good, (good ? t("ob.reached") : t("ob.notReached")) + " (HTTP " + code + ")");
                 done = good;
@@ -971,23 +1059,136 @@
             acts += obButton("pick-quick", esc(t("quickTitle")));
             done = true;
         } else if (key === "autostart") {
-            html += obCheck(s.autostart, t("autostart"));
-            html += '<div class="dline">' + esc(t("autostartSub")) + "</div>";
-            if (!s.autostart) {
+            // On or off, both ways: a second run of the assistant can switch
+            // it off again. On asks once more (it writes to the system area).
+            html += obCheck(s.autostart, t(s.autostart ? "ob.autostartIsOn" : "ob.autostartIsOff"));
+            html += '<div class="dinfo">' + esc(t("ob.autostartHow")) + "</div>";
+            html += obRunning(s);
+            if (!s.job_running && !s.autostart) {
                 var armed = confirmAutostart > new Date().getTime();
                 if (armed) { html += '<div class="dline"><b>' + esc(t("autostartConfirm")) + "</b></div>"; }
                 acts += obButton("ob-autostart", esc(armed ? t("on") : t("ob.autostartOn")), armed ? "ok" : "");
+            } else if (!s.job_running) {
+                acts += obButton("ob-autostart-off", esc(t("ob.autostartOff")));
             }
             done = true;
         }
         html += acts;
         html += AK.buttonPair(obButton("back", esc(ob.step ? t("back") : t("close")), "cancel"),
+            pr ? obButton("next", esc(pr.next), pr.cls) :
             obButton("next", esc(ob.step === OB_STEPS.length - 1 ? t("finish") : (done ? t("next") : t("skip"))),
-                     done ? "ok" : ""));
+                     done || skip ? "ok" : ""));
         if (html === obHtml && AK.dialogOpen()) { return; }
         obHtml = html;
         AK.dialog(html, obAction);
         if ($("obqr")) { qrInto($("obqr"), s.login_url, 380); }
+    }
+
+    // ---------------------------------------------------------- step 3: versions
+    //
+    // The version picker of step 3 uses the answer of "versions" (the same
+    // as the dialog Versions: the newest version of pkgs.tailscale.com, the
+    // kept versions, recent releases) and its field "programs": ok, missing
+    // or broken (the SHA-256 recorded at the install, lib.sh
+    // programs_state). The newest version is chosen first. Next does
+    // nothing more when the chosen version is installed and intact; else it
+    // runs "rollback?v=VERSION" (download and check, or a kept version
+    // without a download; damaged programs are downloaded again) and goes on
+    // when the programs are that version and intact. Without Wi-Fi only the
+    // installed version can be chosen.
+
+    function obVersionList(v) {
+        var list = [], seen = {}, i;
+        function add(x) { if (x && !seen[x] && list.length < 5) { seen[x] = true; list.push(x); } }
+        add(v.latest);
+        add(v.current);
+        for (i = 0; i < (v.kept || []).length; i++) { add(v.kept[i]); }
+        for (i = 0; i < (v.remote || []).length; i++) { add(v.remote[i]); }
+        return list;
+    }
+
+    function obKept(v, x) {
+        var i;
+        for (i = 0; i < (v.kept || []).length; i++) { if (v.kept[i] === x) { return true; } }
+        return false;
+    }
+
+    // obVersions() asks "versions" once per visit of the step. After a
+    // change of version (ob.checking) its answer says whether it worked.
+    function obVersions() {
+        ob.vers = "loading";
+        AK.api("versions", function (d) {
+            if (!ob) { return; }
+            ob.vers = d && d.ok ? d : { ok: false, current: (status && status.ts_version) || "", latest: "", kept: [], remote: [],
+                                        programs: status && status.binaries ? "ok" : "missing" };
+            if (ob.checking) {
+                if (ob.vers.current === ob.checking && ob.vers.programs === "ok") {
+                    ob.checking = null;
+                    if (OB_STEPS[ob.step] === "programs") { ob.step++; ob.vers = null; }
+                } else {
+                    ob.checking = null;
+                    ob.vfail = true;
+                }
+            }
+            obHtml = "";
+            drawOnboarding();
+        });
+    }
+
+    // obPrograms(s): the parts of step 3 (html, acts, the label and class
+    // of the next button, done, state, busy).
+    function obPrograms(s) {
+        var v = ob.vers, r = { html: "", acts: "", next: t("next"), cls: "ok", done: false, state: "", busy: false }, list, i, x, sub, cur, kept;
+        r.busy = !!(s.job_running && (s.job === "update" || s.job === "rollback"));
+        if (ob.installing && !r.busy) { ob.checking = ob.installing; ob.installing = null; v = null; }
+        if (v === null && !r.busy) { obVersions(); v = ob.vers; }
+        r.state = v && v.programs ? v.programs : (s.binaries ? "ok" : "missing");
+        cur = (v && v.current) || s.ts_version || "";
+        r.html += '<div class="dline">' + (cur ? esc(t("installedVersion")) + ": <b>" + esc(cur) + "</b>" +
+            (r.state === "broken" ? " (" + esc(t("ob.damaged")) + ")" : "") : esc(t("missing"))) + "</div>";
+        ob.progNeed = false;
+        if (r.busy) {
+            r.html += '<div class="dline">' + AK.iconImg("wait") + jobHtml(s).replace(/\n/g, "<br>") + "</div>";
+            r.cls = "ok inactive";
+            return r;
+        }
+        if (ob.vfail) { r.html += '<div class="note"><b>' + esc(t("ob.versionFailed")) + "</b> " + esc(s.job_output || "") + "</div>"; }
+        if (v === "loading" || v === null || ob.checking) {
+            r.html += '<div class="dline">' + dotsLine(t("loading")) + "</div>";
+            r.done = r.state === "ok";
+            if (!r.done) { r.next = t("skip"); r.cls = ""; }
+            return r;
+        }
+        if (r.state === "broken") { r.html += '<div class="note">' + esc(t("ob.programs.broken")) + "</div>"; }
+        r.html += '<div class="dinfo">' + esc(v.latest ? t("ob.offered", v.latest) : t("ob.noList")) + "</div>";
+        list = obVersionList(v);
+        if (!ob.pick || list.indexOf(ob.pick) < 0) { ob.pick = v.latest || cur; }
+        for (i = 0; i < list.length; i++) {
+            x = list[i];
+            sub = [];
+            if (x === cur) { sub.push(t(r.state === "broken" ? "ob.verDamaged" : "ob.verInstalled")); }
+            if (x === v.latest) { sub.push(t("ob.verNewest")); }
+            if (x !== cur) { sub.push(obKept(v, x) ? t("kept") : t("download")); }
+            r.acts += obButton("ver:" + x, '<span class="lname">' + esc(t("rollbackTo", x)) + '</span><span class="lsub">' +
+                esc(sub.join(" · ")) + "</span>", "two" + (x === ob.pick ? " sel" : ""));
+        }
+        if (ob.pick && ob.pick === cur && r.state === "ok") {
+            r.done = true;
+            return r;
+        }
+        kept = !!ob.pick && obKept(v, ob.pick);
+        if (!ob.pick || (!kept && !v.latest && !(v.remote || []).length)) {
+            // nothing to download from: no Wi-Fi
+            r.html += '<div class="dinfo"><b>' + esc(t("ob.needWifi")) + "</b></div>";
+            r.next = t("skip");
+            r.cls = "";
+            return r;
+        }
+        ob.progNeed = true;
+        r.html += '<div class="dinfo">' + esc(t(kept ? "ob.willSwitch" : "ob.willLoad", ob.pick)) + "</div>";
+        r.acts += obButton("skip", esc(t("skip")), "cancel");
+        r.next = t(kept ? "ob.switchNext" : "ob.loadNext");
+        return r;
     }
 
     // obSub opens a dialog from the assistant and comes back to it.
@@ -1007,17 +1208,26 @@
         if (!ob || !a) { return; }
         if (a === "back") {
             if (ob.step === 0) { obFinish(); return; }
-            ob.step--; ob.probe = null; drawOnboarding(); return;
+            ob.step--; ob.probe = null; ob.vers = null; ob.vfail = false; drawOnboarding(); return;
         }
-        if (a === "next") {
+        if (a === "next" && OB_STEPS[ob.step] === "programs" && ob.progNeed) {
+            if (view(status).job_running) { return; }
+            ob.installing = ob.pick;
+            ob.vfail = false;
+            run("rollback?v=" + ob.pick);
+            return;
+        }
+        if (a === "next" || a === "skip") {
             if (ob.step === OB_STEPS.length - 1) { obFinish(); return; }
-            ob.step++; ob.probe = null; drawOnboarding(); return;
+            ob.step++; ob.probe = null; ob.vers = null; ob.vfail = false; drawOnboarding(); return;
         }
+        if (a.indexOf("ver:") === 0) { ob.pick = a.substring(4); ob.vfail = false; obHtml = ""; drawOnboarding(); return; }
         if (a === "pick-lang") { obSub(openLangDialog); return; }
         if (a === "pick-host") { obSub(openHostDialog); return; }
         if (a === "pick-mode") { obSub(openModeDialog); return; }
         if (a === "pick-quick") { obSub(openQuickDialog); return; }
         if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
+        if (a === "ob-autostart-off") { pickAutostart("off"); return; }
         if (/^(sl|cf)-/.test(a)) { loginAction(a); return; }
         if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
         if (a.indexOf("probe:") === 0) {
@@ -1045,8 +1255,36 @@
         schedule(300);
     }
 
+    // An action shows as running from the tap on (localJob), not only when
+    // a status says so: on a Kindle a status takes seconds, and a short job
+    // such as Sign out could end before any status showed it (finger test
+    // of 0.12.0: "Melde vom Tailnet ab" stood still). localJob ends with the
+    // first status asked for after the server started the job (pollSeq), or
+    // when the server refused it.
+    var localJob = null, pollSeq = 0, wasBusy = false;
+
+    // view(s): the status as the page shows it: with the action of
+    // localJob as the running job until a status reports on it.
+    function view(s) {
+        if (!s || !localJob || s.job_running) { return s; }
+        var c = {}, k;
+        for (k in s) { if (s.hasOwnProperty(k)) { c[k] = s[k]; } }
+        c.job_running = true;
+        c.job = localJob.name;
+        c.job_output = "";
+        return c;
+    }
+
     function run(action) {
+        var name = action.split("?")[0], mine = { name: name, after: -1 };
+        localJob = mine;
+        lastJson = "";
+        obHtml = "";
+        render();
         AK.api(action, function (data, code) {
+            if (localJob === mine) {
+                if (code === 202 || (data && data.ok)) { mine.after = pollSeq; } else { localJob = null; lastJson = ""; obHtml = ""; render(); }
+            }
             if (code === 409) { setText("job", t("busy")); show("job", true); }
             schedule(500);
         });
@@ -1069,7 +1307,9 @@
     // poll asks for the status. While the loading screen shows, a missing
     // answer is tried again soon; the kit says when to show "no connection".
     function poll() {
+        var seq = ++pollSeq;
         AK.api("status", function (data) {
+            if (localJob && localJob.after >= 0 && seq > localJob.after && data && data.ok) { localJob = null; lastJson = ""; obHtml = ""; }
             if (data && data.ok) {
                 AK.online();
                 var json = JSON.stringify(data);
@@ -1080,11 +1320,15 @@
                 schedule(1000);
                 return;
             }
-            var busy = data && (data.job_running || data.state === "Starting" || data.state === "NoState" ||
+            var busy = localJob || data && (data.job_running || data.state === "Starting" || data.state === "NoState" ||
                                 data.state === "Stopping" || (data.login_url && data.state !== "Running") ||
                                 shortActive(data) || data.confirm === "pending" ||
                                 (data.update && (data.update.state === "running" || data.update.checking)));
-            schedule(busy ? 2500 : 10000);
+            // One quick look more after something ran: the status that saw
+            // the end of a job can still hold the state of tailscaled from
+            // before (Sign out: "Off" with Disconnect for 10 s).
+            schedule(busy || wasBusy ? 2500 : 10000);
+            wasBusy = !!busy;
         });
     }
 
@@ -1095,11 +1339,11 @@
               onShow: function () { chrome(); schedule(0); } });
 
     AK.bindPress("main", function () {
-        if (!status || status.job_running) { return; }
+        if (!status || view(status).job_running) { return; }
         run(isConnectedOrTrying(status) ? "stop" : "start");
     });
     AK.bindPress("b-taildrop", function () {
-        if (status && status.job_running && status.job === "taildrop") { AK.api("cancel", took); return; }
+        if (status && view(status).job_running && view(status).job === "taildrop") { AK.api("cancel", took); return; }
         run("taildrop");
     });
     AK.bindPress("b-tddir", function () { openTaildropDirDialog(); });

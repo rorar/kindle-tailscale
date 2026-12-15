@@ -54,3 +54,5 @@ button.gear { width: 100px; height: 100px; padding: 0; }
 img.picon { width: 64px; height: 64px; vertical-align: middle; }
 button.notebtn img.picon { width: 44px; height: 44px; margin-right: 12px; }
 button.lrow.mid { text-align: center; }
+/* an optional item that is missing (assistant, step 2): a dashed box, not an error */
+.box.opt { border-style: dashed; }

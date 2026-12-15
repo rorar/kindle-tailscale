@@ -10,13 +10,12 @@
 #   - the link is ready, its controller runs and it has not expired
 #   - the caller is in the Kindle's own subnet (the firewall rule says the
 #     same; on a Kindle without netfilter only this check does)
-#   - GET /<code>, the code in any case, once: the first request with the
-#     code gets "302 Found" to the login link, which must still be a link
-#     to the login server (valid_login_url); then the link is closed
-#   - every other path counts as a wrong code (except /favicon.ico and
-#     /robots.txt); after SL_MAX_FAILS the link is closed
+#   - GET /tslogin (SL_PATH, any case, with or without a "/"), once: the
+#     first request gets "302 Found" to the login link, which must still be
+#     a link to the login server (valid_login_url); then the link is closed
+#   - every other path gets "404 Not Found" and changes nothing
 # No request reaches a shell command with its own text: the path is only
-# compared with the code.
+# compared with SL_PATH.
 
 PKG_DIR=${PKG_DIR:?}
 # shellcheck source=package/lib.sh
@@ -66,15 +65,12 @@ TARGET=${TARGET%% *}
 TARGET=${TARGET%%\?*}
 TARGET=${TARGET#/}
 TARGET=${TARGET%/}
-case "$TARGET" in
-    favicon.ico|robots.txt) page "404 Not Found" "Not found" "" ;;
-esac
-GUESS=$(printf '%s' "$TARGET" | tr '[:upper:]' '[:lower:]')
-CODE=$(sl_get code)
+[ "$(printf '%s' "$TARGET" | tr '[:upper:]' '[:lower:]')" = "$SL_PATH" ] ||
+    page "404 Not Found" "Not found" "Check the address on the Kindle and type it again."
 
-if [ -n "$CODE" ] && [ "$GUESS" = "$CODE" ] && mv "$SL_DIR/code" "$SL_DIR/code.$$" 2>/dev/null; then
-    # This request won the code: nobody else gets it.
-    rm -f "$SL_DIR/code.$$"
+if mv "$SL_DIR/ticket" "$SL_DIR/ticket.$$" 2>/dev/null; then
+    # This request won the link: nobody else gets it.
+    rm -f "$SL_DIR/ticket.$$"
     echo used >"$SL_DIR/state"
     URL=$(sl_get url)
     if [ "$URL" != "$(head -n 1 "$LOGIN_URL_FILE" 2>/dev/null)" ] || ! valid_login_url "$URL"; then
@@ -90,9 +86,4 @@ if [ -n "$CODE" ] && [ "$GUESS" = "$CODE" ] && mv "$SL_DIR/code" "$SL_DIR/code.$
     _host=$(login_host_of "$URL")
     page "302 Found" "Log in to Tailscale" "Continue to the login at <a href=\"$URL\">$_host</a>." "$URL"
 fi
-
-echo "$FROM" >>"$SL_DIR/fails"
-_f=$(wc -l <"$SL_DIR/fails" | tr -d ' ')
-log "shortlink: wrong code from $FROM ($_f)"
-[ "$_f" -lt "$SL_MAX_FAILS" ] || echo fails >"$SL_DIR/close"
-page "404 Not Found" "Wrong code" "Check the address on the Kindle and type it again."
+gone

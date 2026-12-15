@@ -985,14 +985,21 @@ sha256_of() {
 
 # fetch URL FILE downloads URL to FILE. file:///PATH copies PATH (tests,
 # or an index on USB storage).
+#
+# The download program gets no stdout: when a time limit (run_limited)
+# ends the caller inside $(...), a download that still waits (a name that
+# never resolves, as in the emulator without network) must not keep the
+# pipe open, or the caller waits for it after all. A connection gets 20 s
+# (curl: name lookup included); a slow transfer of the 33 MB archive is
+# not limited.
 fetch() {
     case "$1" in
         file:///*) cp "${1#file://}" "$2" 2>/dev/null; return ;;
     esac
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --retry 2 -o "$2" "$1"
+        curl -fsSL --retry 2 --connect-timeout 20 -o "$2" "$1" </dev/null >/dev/null
     else
-        wget -q -O "$2" "$1"
+        wget -q -T 20 -O "$2" "$1" </dev/null >/dev/null
     fi
 }
 
@@ -1043,6 +1050,9 @@ install_from_tgz() {
 
 VERSIONS_DIR=$DATA_DIR/versions
 KEEP_VERSIONS=2
+# SHA-256 of the programs in use, written when they are installed (version,
+# tailscale, tailscaled); a kept version keeps its file in VERSIONS_DIR.
+PROG_SUMS=$BIN_DIR/programs.sha256
 UPDATE_LOG=$STATE_DIR/update.log
 UPDATE_STAMP=$STATE_DIR/update.checked
 
@@ -1094,14 +1104,62 @@ update_log() {
     log "update: $1"
 }
 
-# archive_current moves the programs in use to VERSIONS_DIR/<version>.
+# archive_current moves the programs in use (and their SHA-256 record) to
+# VERSIONS_DIR/<version>.
 archive_current() {
     [ -f "$TS" ] && [ -f "$TSD" ] || return 0
     _cv=$(current_version)
-    [ -n "$_cv" ] || { rm -f "$TS" "$TSD"; return 0; }
+    [ -n "$_cv" ] || { rm -f "$TS" "$TSD" "$PROG_SUMS"; return 0; }
     mkdir -p "$VERSIONS_DIR/$_cv" || return 1
     mv -f "$TS" "$VERSIONS_DIR/$_cv/tailscale" &&
-        mv -f "$TSD" "$VERSIONS_DIR/$_cv/tailscaled"
+        mv -f "$TSD" "$VERSIONS_DIR/$_cv/tailscaled" || return 1
+    if [ -f "$PROG_SUMS" ]; then mv -f "$PROG_SUMS" "$VERSIONS_DIR/$_cv/programs.sha256"; fi
+    return 0
+}
+
+# programs_record writes PROG_SUMS for the programs in use: their version
+# and the SHA-256 of both files.
+programs_record() {
+    _rv=$(version_of "$TS")
+    [ -n "$_rv" ] || return 1
+    printf 'version %s\ntailscale %s\ntailscaled %s\n' "$_rv" "$(sha256_of "$TS")" "$(sha256_of "$TSD")" >"$PROG_SUMS.new" &&
+        mv -f "$PROG_SUMS.new" "$PROG_SUMS"
+}
+
+# programs_state prints ok, missing (no programs) or broken: a program is
+# missing, does not run, reports another version than at its install, or
+# its SHA-256 differs from the one recorded at the install (PROG_SUMS).
+# Hashing both programs (about 70 MB) takes about 1 s in the emulator of a
+# Paperwhite 4; the answer is kept in RUN_DIR/progcheck for the same files
+# (inode, size and time) and the same app session (AK_TOKEN), so the app
+# hashes at most once per opening. Programs installed before 0.12.1 have no
+# record yet: if they run, they are taken as they are and recorded now.
+programs_state() {
+    if [ ! -f "$TS" ] && [ ! -f "$TSD" ]; then echo missing; return 0; fi
+    if [ ! -f "$TS" ] || [ ! -f "$TSD" ]; then echo broken; return 0; fi
+    # shellcheck disable=SC2012 # two fixed paths; ls -lin is the fingerprint
+    _pk="$(ls -lin "$TS" "$TSD" 2>/dev/null | tr -s ' ' | tr '\n' '|')${AK_TOKEN:-}"
+    if [ -f "$RUN_DIR/progcheck" ] && [ "$(head -n 1 "$RUN_DIR/progcheck")" = "$_pk" ]; then
+        sed -n 2p "$RUN_DIR/progcheck"
+        return 0
+    fi
+    _ps=ok
+    _pv=$(version_of "$TS")
+    if [ -z "$_pv" ] || ! "$TSD" --version >/dev/null 2>&1; then
+        _ps=broken
+    elif [ -f "$PROG_SUMS" ]; then
+        if [ "$(sed -n 's/^version //p' "$PROG_SUMS")" != "$_pv" ] ||
+            [ "$(sed -n 's/^tailscale //p' "$PROG_SUMS")" != "$(sha256_of "$TS")" ] ||
+            [ "$(sed -n 's/^tailscaled //p' "$PROG_SUMS")" != "$(sha256_of "$TSD")" ]; then
+            _ps=broken
+        fi
+    else
+        programs_record
+    fi
+    [ "$_ps" = ok ] || log "programs: damaged (version ${_pv:-none})"
+    mkdir -p "$RUN_DIR"
+    printf '%s\n%s\n' "$_pk" "$_ps" >"$RUN_DIR/progcheck"
+    echo "$_ps"
 }
 
 # prune_versions keeps the KEEP_VERSIONS newest versions and deletes the rest.
@@ -1136,6 +1194,7 @@ install_pair() {
     fi
     archive_current || return 1
     mv -f "$BIN_DIR/tailscale.new" "$TS" && mv -f "$BIN_DIR/tailscaled.new" "$TSD" || return 1
+    programs_record
     log "installed $(current_version)"
     return 0
 }
@@ -1149,6 +1208,9 @@ restore_version() {
     if archive_current; then
         mv -f "$_from/tailscale" "$TS" && mv -f "$_from/tailscaled" "$TSD"
         _rc=$?
+        # the record from its install, so a kept version is checked too
+        if [ "$_rc" = 0 ] && [ -f "$_from/programs.sha256" ]; then mv -f "$_from/programs.sha256" "$PROG_SUMS"
+        elif [ "$_rc" = 0 ]; then programs_record; fi
     else
         _rc=1
     fi
@@ -1376,43 +1438,34 @@ login_host_of() {
 # ---------------------------------------------------------------- short link
 #
 # For a login without a phone camera: on request, the app makes a short
-# link in the Wi-Fi, http://<Wi-Fi address>:<port>/<code>, that leads
-# once to the login link (302). The controller (launch.sh shortlink-serve)
-# runs a listener on the Wi-Fi address only (busybox tcpsvd with
-# app/shortlink-http.sh) and opens the port in the firewall for the own
-# subnet only. Everything ends after SL_TTL seconds, after the first use,
-# after SL_MAX_FAILS wrong codes, when the app closes, when the login is
-# done, or on "Close link". A controller that was killed is cleaned up by
+# link in the Wi-Fi, the fixed address http://<Wi-Fi address>:8765/tslogin
+# (SL_PATH; the next free port up to 8768 if 8765 is taken), that leads
+# once to the login link (302); every other path gets 404. The controller
+# (launch.sh shortlink-serve) runs a listener on the Wi-Fi address only
+# (busybox tcpsvd with app/shortlink-http.sh) and opens the port in the
+# firewall for the own subnet only. Everything ends after SL_TTL seconds,
+# after the first use, when the app closes, when the login is done, or on
+# "End link". A controller that was killed is cleaned up by
 # shortlink_reap (status, start, stop, every request). The state is in
 # tmpfs, the firewall rule in memory: a restart leaves nothing.
 #
+# The address has no secret: the login itself (the user signs in to the
+# own Tailscale account) and the confirmation on the Kindle protect it.
 # A used link puts the Kindle into "confirm the account" (LOGIN_CONFIRM_FILE,
-# kept across restarts): the link travels over the Wi-Fi without
-# encryption, so someone in the same Wi-Fi could log the Kindle into
-# another account with it. Until the user confirms the account on the
-# Kindle, tailscaled refuses incoming connections (--shields-up), the
-# tailnet DNS is not used, and a connection is ended at once
-# (login_confirm_hold): the Kindle is in no tailnet the user did not see.
+# kept across restarts): someone in the same Wi-Fi who opens the link first
+# can log the Kindle into their own account only. Until the user confirms
+# the account on the Kindle, tailscaled refuses incoming connections
+# (--shields-up), the tailnet DNS is not used, and a connection is ended
+# at once (login_confirm_hold): the Kindle is in no tailnet the user did
+# not see.
 
 SL_DIR=$RUN_DIR/shortlink
 LOGIN_CONFIRM_FILE=$STATE_DIR/login-confirm
 SL_PORT=${KTS_SL_PORT:-8765}
 SL_TTL=${KTS_SL_TTL:-300}
-SL_MAX_FAILS=10
 SL_IF=${KTS_SL_IF:-wlan0}
-# 31 characters without 0 o 1 l i; 5 of them: 28.6 million codes.
-SL_ALPHABET=23456789abcdefghjkmnpqrstuvwxyz
-SL_LEN=5
-
-# sl_code prints a new code: SL_LEN characters of SL_ALPHABET from
-# /dev/urandom (bytes from 248 on are dropped, so each character is
-# equally likely).
-sl_code() {
-    _slc=$(od -An -tu1 -N64 /dev/urandom | tr -s ' ' '\n' |
-        awk -v a="$SL_ALPHABET" -v n="$SL_LEN" 'NF && $1 < 248 && length(s) < n { s = s substr(a, ($1 % 31) + 1, 1) } END { print s }')
-    [ "${#_slc}" = "$SL_LEN" ] || return 1
-    echo "$_slc"
-}
+# the one path that leads to the login (any case, with or without a "/")
+SL_PATH=tslogin
 
 # valid_ipv4 IP returns 0 for four numbers 0-255.
 valid_ipv4() {
@@ -1509,8 +1562,10 @@ stopping_now() {
 sl_alive() { sl_pid_ok "$SL_DIR/pid"; }
 
 # sl_listener_stop ends the listener and removes the firewall rule; the
-# result STATE (expired, used, closed, fails, login, wifi, error) stays
-# for the app. Safe to call more than once and from any process.
+# result STATE (expired, used, closed, login, wifi, error) stays for the
+# app. Safe to call more than once and from any process. The file "ticket"
+# exists while the link may still be used: the first request to SL_PATH
+# takes it (mv), so the link leads to the login once.
 sl_listener_stop() {
     [ -d "$SL_DIR" ] || return 0
     if sl_pid_ok "$SL_DIR/tcpsvd.pid"; then
@@ -1520,15 +1575,15 @@ sl_listener_stop() {
     rm -f "$SL_DIR/tcpsvd.pid"
     sl_unfirewall
     case "$(sl_get state)" in starting|ready) echo "$1" >"$SL_DIR/state" ;; esac
-    rm -f "$SL_DIR/code"
+    rm -f "$SL_DIR/ticket"
 }
 
 # shortlink_reap cleans up after a controller that ended without doing it
-# (killed with SIGKILL, for example): listener, firewall rule, code.
+# (killed with SIGKILL, for example): listener, firewall rule, ticket.
 shortlink_reap() {
     [ -d "$SL_DIR" ] || return 0
     sl_alive && return 0
-    [ -f "$SL_DIR/tcpsvd.pid" ] || [ -f "$SL_DIR/rule" ] || [ -f "$SL_DIR/code" ] || return 0
+    [ -f "$SL_DIR/tcpsvd.pid" ] || [ -f "$SL_DIR/rule" ] || [ -f "$SL_DIR/ticket" ] || return 0
     log "shortlink: the controller is gone; cleaning up"
     sl_listener_stop closed
 }
@@ -1549,19 +1604,20 @@ shortlink_close() {
 }
 
 # shortlink_fields prints the field "short" of the app status: state,
-# link, code, seconds left, target host of the link.
+# link, id (the end time of this link: the page tells two links at the
+# same address apart), seconds left, target host of the link.
 shortlink_fields() {
     _sfs=$(sl_get state)
     _sfl=""
     _sfleft=0
     if [ "$_sfs" = ready ]; then
-        _sfl="http://$(sl_get ip):$(sl_get port)/$(sl_get code)"
+        _sfl="http://$(sl_get ip):$(sl_get port)/$SL_PATH"
         _sfleft=$(($(sl_get expires) - $(date +%s)))
         [ "$_sfleft" -ge 0 ] || _sfleft=0
     fi
-    printf '"short":{"state":%s,"link":%s,"code":%s,"left":%s,"host":%s,"reason":%s}' \
+    printf '"short":{"state":%s,"link":%s,"id":%s,"left":%s,"host":%s,"reason":%s}' \
         "$(json_str "$_sfs")" "$(json_str "$_sfl")" \
-        "$(json_str "$([ "$_sfs" = ready ] && sl_get code)")" "$_sfleft" \
+        "$(json_str "$([ "$_sfs" = ready ] && sl_get expires)")" "$_sfleft" \
         "$(json_str "$(sl_get host)")" "$(json_str "$(sl_get reason)")"
 }
 

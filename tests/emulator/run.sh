@@ -842,7 +842,9 @@ $TS_BIN --socket=$peer/ts.sock up --login-server=http://127.0.0.1:$HS_TEST_PORT 
 # guest's subnet), follows the 302 to Headscale's register page, Headscale
 # registers the node, the app holds the login until the account is
 # confirmed, then connects. Afterwards the link is dead, no firewall rule is
-# left and nothing listens. Also: Close link, a killed controller, expiry,
+# left and nothing listens. The link is the fixed address
+# http://10.0.2.15:8765/tslogin; other paths get 404. Also: End link, a
+# killed controller, expiry,
 # the app closing, and the states while Disconnect runs (no "Starting", no
 # login link). Optional (needs podman, like ts_headscale).
 
@@ -869,10 +871,14 @@ sl_free_port() {
 
 # sl_curl PATH: GET of the short link from the host through the guest's
 # Wi-Fi; prints "HTTP_CODE REDIRECT" (000: no answer, nothing listens).
+# "Nothing listens" is probed with another path than /tslogin: QEMU's port
+# forward can hand a request that got no answer to the next listener on
+# the port, and a late /tslogin would use up the next link (seen: "used
+# from 10.0.2.2" seconds after the next link was made).
 sl_curl() { curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$SL_HOST_PORT/$1"; }
 
 # sl_clean: no firewall rule of the link, no listener, no controller state.
-SL_CLEAN='! iptables -S INPUT | grep -q -- "--dport 876[5-8] " && ! netstat -ltn | grep -q ":876[5-8] " && [ ! -e /tmp/kindle-tailscale/shortlink/tcpsvd.pid ] && [ ! -e /tmp/kindle-tailscale/shortlink/code ]'
+SL_CLEAN='! iptables -S INPUT | grep -q -- "--dport 876[5-8] " && ! netstat -ltn | grep -q ":876[5-8] " && [ ! -e /tmp/kindle-tailscale/shortlink/tcpsvd.pid ] && [ ! -e /tmp/kindle-tailscale/shortlink/ticket ]'
 
 # sl_short FIELD: a field of "short" in the last status (/tmp/app.body).
 sl_short() {
@@ -880,11 +886,18 @@ sl_short() {
 print(json.load(sys.stdin).get("short", {}).get(sys.argv[1], ""))' "$1" 2>/dev/null
 }
 
-# sl_make: the app's "Create link"; prints the code.
+# sl_make: the app's "Create link"; prints the path of the link (tslogin).
 sl_make() {
+    local l n=0
     app_api shortlink >/dev/null
+    # The app server answers after at most 8 s; a busy emulator may need
+    # longer, as the page then follows the status.
+    while [ "$(sl_short state)" = starting ] && [ "$n" -lt 10 ]; do
+        sleep 2; n=$((n + 1)); app_api status >/dev/null
+    done
     [ "$(sl_short state)" = ready ] || return 1
-    sl_short code
+    l=$(sl_short link)
+    echo "${l##*/}"
 }
 
 sl_wait_clean() { vm_wait_guest "${1:-10}" "$SL_CLEAN"; }
@@ -925,64 +938,73 @@ sc_ts_shortlink() {
     vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
     hcheck "app: Connect (/api/start) accepted" app_job start
     app_wait 120 job_running false || true
-    local url code page
+    local url slpath page
     url=$(sl_login_url 120)
     info "login link: $url"
     hcheck "the app shows the link of the own login server (Headscale, not login.tailscale.com)" grep -q "^http://127\.0\.0\.1:$HS_TEST_PORT/register/" <<<"$url"
     hcheck "status names its host as the target" test "$(app_field login_host)" = "127.0.0.1:$HS_TEST_PORT"
 
-    # Close link.
-    code=$(sl_make)
-    hcheck "Create link: ready, http://10.0.2.15:8765/ and 5 characters of the alphabet" grep -qE '^[2-9a-hjkmnp-z]{5}$' <<<"$code"
-    hcheck "the link in the status" test "$(sl_short link)" = "http://10.0.2.15:8765/$code"
+    # End link.
+    slpath=$(sl_make)
+    hcheck "Create link: ready, the fixed address http://10.0.2.15:8765/tslogin" test "$slpath" = tslogin
+    hcheck "the link in the status" test "$(sl_short link)" = "http://10.0.2.15:8765/tslogin"
     check "firewall: one rule, own subnet, Wi-Fi address, port 8765" 'iptables -S INPUT | grep -c -- "--dport 8765 " | grep -qx 1 && iptables -S INPUT | grep -q -- "-A INPUT -s 10.0.2.0/24 -d 10.0.2.15/32 -i wlan0 -p tcp -m tcp --dport 8765 -j ACCEPT"'
     check "the listener is on 10.0.2.15:8765 only (not 0.0.0.0)" 'netstat -ltn | grep -q "10.0.2.15:8765 " && ! netstat -ltn | grep -q "0.0.0.0:8765 "'
-    hcheck "a wrong code from the host: 404" test "$(sl_curl zzzzz)" = "404 "
+    hcheck "another path from the host: 404" test "$(sl_curl zzzzz)" = "404 "
+    hcheck "the root path: 404" test "$(sl_curl "")" = "404 "
+    local k
+    for k in 1 2 3 4 5 6 7 8 9 10 11 12; do sl_curl "wrong$k" >/dev/null; done
+    hcheck "12 other paths: the link stays ready (no wrong-code counter)" test "$(vm_ssh 'cat /tmp/kindle-tailscale/shortlink/state')" = ready
     app_api shortlink-close >/dev/null
-    hcheck "Close link: state closed" test "$(sl_short state)" = closed
-    hcheck "Close link: rule, listener and code gone" sl_wait_clean 10
-    hcheck "Close link: the code gets no answer" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    hcheck "End link: state closed" test "$(sl_short state)" = closed
+    hcheck "End link: rule, listener and ticket gone" sl_wait_clean 10
+    hcheck "End link: nothing answers on the port any more" test "$(sl_curl probe | cut -d' ' -f1)" = 000
 
     # A controller killed with SIGKILL: the next status cleans up.
-    code=$(sl_make)
+    slpath=$(sl_make)
+    hcheck "killed controller: a link first (ready, /tslogin)" test "$slpath" = tslogin
+    [ "$slpath" = tslogin ] || info "short link: state $(sl_short state), reason $(sl_short reason); $(vm_ssh 'grep shortlink /tmp/kindle-tailscale/kindle-tailscale.log | tail -n 4 | tr "\n" ";"')"
     vm_ssh 'kill -9 $(cat /tmp/kindle-tailscale/shortlink/pid)'
     # The open page asks for the status every 2.5 s: it may clean up first.
     app_api status >/dev/null
     hcheck "killed controller: the next status removes rule and listener" sl_wait_clean 10
     check "killed controller: the log says who cleaned up" 'grep -q "shortlink: the controller is gone; cleaning up" /tmp/kindle-tailscale/kindle-tailscale.log'
-    hcheck "killed controller: the code gets no answer" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    hcheck "killed controller: nothing answers on the port any more" test "$(sl_curl probe | cut -d' ' -f1)" = 000
 
     # Expiry (6 s instead of 300 s).
     vm_ssh "cd /tmp; KTS_SL_TTL=6 setsid sh $TS_PKG/launch.sh shortlink-serve </dev/null >/dev/null 2>&1 &"
     vm_wait_guest 20 'grep -qx ready /tmp/kindle-tailscale/shortlink/state' || true
-    code=$(vm_ssh 'cat /tmp/kindle-tailscale/shortlink/code' 2>/dev/null)
-    hcheck "expiry: the link answers while it is valid (wrong code 404)" test "$(sl_curl zzzzz)" = "404 "
+    slpath=tslogin
+    hcheck "expiry: the link answers while it is valid (another path 404)" test "$(sl_curl zzzzz)" = "404 "
     hcheck "expiry: after 6 s state expired" vm_wait_guest 20 'grep -qx expired /tmp/kindle-tailscale/shortlink/state'
     hcheck "expiry: rule and listener gone" sl_wait_clean 10
-    hcheck "expiry: the code gets no answer" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    hcheck "expiry: nothing answers on the port any more" test "$(sl_curl probe | cut -d' ' -f1)" = 000
 
     # The app leaves the screen: its server ends, the link with it.
-    code=$(sl_make)
+    slpath=$(sl_make)
+    hcheck "app closed: the app made a link first (ready, /tslogin)" test "$slpath" = tslogin
+    [ "$slpath" = tslogin ] || info "short link: state $(sl_short state), reason $(sl_short reason); $(vm_ssh 'grep shortlink /tmp/kindle-tailscale/kindle-tailscale.log | tail -n 4 | tr "\n" ";"')"
     vm_ssh "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
     hcheck "app closed: state app" vm_wait_guest 40 'grep -qx app /tmp/kindle-tailscale/shortlink/state'
+    [ "$(vm_ssh 'cat /tmp/kindle-tailscale/shortlink/state')" = app ] || info "app closed: state $(vm_ssh 'cat /tmp/kindle-tailscale/shortlink/state'); $(vm_ssh 'grep -E "shortlink|app:" /tmp/kindle-tailscale/kindle-tailscale.log | tail -n 6 | tr "\n" ";"')"
     hcheck "app closed: rule and listener gone" sl_wait_clean 10
     vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
     app_wait 30 state NeedsLogin || true
 
     # The use: a browser on the host opens the link and lands on the login
     # page of Headscale.
-    code=$(sl_make)
-    info "short link http://10.0.2.15:8765/$code (host: 127.0.0.1:$SL_HOST_PORT)"
+    slpath=$(sl_make)
+    info "short link http://10.0.2.15:8765/$slpath (host: 127.0.0.1:$SL_HOST_PORT)"
     page=$(mktemp)
     local got
-    got=$(curl -s -L -m 20 -o "$page" -w '%{num_redirects} %{http_code} %{url_effective}' "http://127.0.0.1:$SL_HOST_PORT/$(tr a-z A-Z <<<"$code")")
+    got=$(curl -s -L -m 20 -o "$page" -w '%{num_redirects} %{http_code} %{url_effective}' "http://127.0.0.1:$SL_HOST_PORT/$(tr a-z A-Z <<<"$slpath")")
     info "browser: $got"
-    hcheck "the code (in capitals): one 302, straight to the login link" test "$got" = "1 200 $url"
+    hcheck "/TSLOGIN (in capitals): one 302, straight to the login link" test "$got" = "1 200 $url"
     hcheck "the browser shows Headscale's registration of this node" grep -q "${url##*/}" "$page"
     rm -f "$page"
-    hcheck "used: the code at once again: no redirect (410, or no answer)" grep -qE '^(410|000) $' <<<"$(sl_curl "$code")"
+    hcheck "used: /tslogin at once again: no redirect (410, or no answer)" grep -qE '^(410|000) $' <<<"$(sl_curl "$slpath")"
     hcheck "used: rule and listener gone" sl_wait_clean 10
-    hcheck "used: the code gets no answer any more" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    hcheck "used: nothing answers on the port any more" test "$(sl_curl probe | cut -d' ' -f1)" = 000
     app_api status >/dev/null
     hcheck "used: state used, the login waits for a confirmation" test "$(sl_short state) $(app_field confirm)" = "used pending"
     check "used: tailscaled refuses incoming connections (ShieldsUp)" "$TS_BIN --socket=$TS_SOCK debug prefs | grep -q '\"ShieldsUp\": true'"
@@ -995,7 +1017,7 @@ sc_ts_shortlink() {
     hcheck "Yes, connect (login-confirm v=yes) accepted" app_job "login-confirm?v=yes"
     hcheck "Connected after Yes" app_wait 90 state Running
     check "Yes: incoming connections allowed again, the confirmation gone" "$TS_BIN --socket=$TS_SOCK debug prefs | grep -q '\"ShieldsUp\": false' && [ ! -e /var/local/tailscale/login-confirm ]"
-    hcheck "after the login: the link is dead" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    hcheck "after the login: the link is dead (nothing answers)" test "$(sl_curl probe | cut -d' ' -f1)" = 000
     check "after the login: no firewall rule of the link, nothing listens on 8765" "$SL_CLEAN && ! netstat -ltn | grep -q '10.0.2.15:'"
 
     # Disconnect: the states the page gets while it runs. Finger test of
@@ -1022,8 +1044,8 @@ for n in json.load(sys.stdin) or []: print(n["id"])' | while read -r id; do hs_t
     hcheck "app: Connect again" app_job start
     app_wait 120 job_running false || true
     url=$(sl_login_url 120)
-    code=$(sl_make)
-    hcheck "second link: one 302 to the new login link" test "$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$SL_HOST_PORT/$code")" = "302 $url"
+    slpath=$(sl_make)
+    hcheck "second link: /tslogin answers one 302 to the new login link" test "$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$SL_HOST_PORT/$slpath")" = "302 $url"
     hcheck "someone else registers the node (user other)" hs_tool approve "$url" other
     hcheck "the Kindle asks, account other" app_wait 60 confirm_login other
     hcheck "No, sign out (login-confirm v=no) accepted" app_job "login-confirm?v=no"

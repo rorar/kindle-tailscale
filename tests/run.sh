@@ -1219,6 +1219,48 @@ check "only the 2 newest old versions are kept" '[ "$(lib kept_versions | tr "\n
 check "the rollback refuses a bad version string" '! sh "$PKG_DIR/launch.sh" rollback "1.0;reboot" >/dev/null 2>&1'
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
 
+# The programs step of the assistant (0.12.1): the SHA-256 record of the
+# programs in use, damaged programs, no download when nothing is to do.
+setup programs
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" 1.0.0
+serve 1.2.0
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" update >/dev/null 2>&1
+P=$R/mnt/us/kindle-tailscale/bin
+check "programs: an install records version and SHA-256 of both programs" 'grep -qx "version 1.2.0" "$P/programs.sha256" && grep -qx "tailscale $(sha "$P/tailscale")" "$P/programs.sha256" && grep -qx "tailscaled $(sha "$P/tailscaled")" "$P/programs.sha256"'
+check "programs: intact programs are ok" '[ "$(lib programs_state)" = ok ]'
+: >"$STUB/calls"
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" rollback 1.2.0 >"$R/out" 2>&1
+check "programs: the newest version is installed and intact: nothing is downloaded" 'grep -q "1.2.0 is up to date" "$R/out" && ! grep -q "tailscale_1.2.0_arm.tgz" "$STUB/calls"'
+check "programs: a kept version keeps its record" 'KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" rollback 1.0.0 >/dev/null 2>&1; [ -f "$P/programs.sha256" ] && grep -qx "version 1.0.0" "$P/programs.sha256" && [ "$(lib programs_state)" = ok ]'
+serve 1.3.0
+: >"$STUB/calls"
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" rollback 1.3.0 >"$R/out" 2>&1
+check "programs: another version is downloaded and checked" '[ "$(lib current_version)" = 1.3.0 ] && grep -q "tailscale_1.3.0_arm.tgz" "$STUB/calls" && [ "$(lib programs_state)" = ok ]'
+# one changed byte (the stub still runs): the hash shows it
+printf '#' >>"$P/tailscaled"
+check "programs: one changed byte in tailscaled is damage" '[ "$(lib programs_state)" = broken ]'
+check "programs: the answer is kept for the same files and session" '[ -f "$R/tmp/kindle-tailscale/progcheck" ] && [ "$(lib programs_state)" = broken ]'
+: >"$STUB/calls"
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" rollback 1.3.0 >"$R/out" 2>&1
+check "programs: damaged programs of the chosen version are downloaded again" 'grep -q "damaged. They are downloaded again" "$R/out" && grep -q "tailscale_1.3.0_arm.tgz" "$STUB/calls" && [ "$(lib programs_state)" = ok ] && ! lib kept_versions | grep -qx 1.3.0'
+check "programs: the damage is in the update log" 'grep -q "1.3.0 damaged, download 1.3.0" "$R/var/local/tailscale/update.log"'
+rm -f "$P/tailscale"
+check "programs: a missing tailscale (tailscaled there) is damage" '[ "$(lib programs_state)" = broken ]'
+rm -f "$P/tailscaled"
+check "programs: none at all is missing" '[ "$(lib programs_state)" = missing ]'
+make_ts_stubs "$P" 1.3.0
+rm -f "$P/programs.sha256"
+check "programs: running programs without a record (before 0.12.1) are taken and recorded" '[ "$(lib programs_state)" = ok ] && grep -qx "version 1.3.0" "$P/programs.sha256"'
+export AK_TOKEN=0123456789abcdef AK_PORT=45000 AK_API="$PKG_DIR/app/api.sh"
+rm -rf "$STUB/net"
+printf 'GET /api/versions?t=%s HTTP/1.1\r\nHost: 127.0.0.1:45000\r\n\r\n' "$AK_TOKEN" | sh "$PKG_DIR/appkit/server.sh" | tail -n 1 >"$R/versions.json"
+check "programs: without Wi-Fi the versions answer has no newest version, the installed one and its state" 'grep -q "\"programs\":\"ok\",\"current\":\"1.3.0\",\"latest\":\"\"" "$R/versions.json" && grep -q "\"remote\":\[\]" "$R/versions.json"'
+printf '#' >>"$P/tailscaled"
+: >"$STUB/calls"
+KTS_HEALTH_WAIT=5 sh "$PKG_DIR/launch.sh" rollback 1.3.0 >"$R/out" 2>&1
+check "programs: damaged and without Wi-Fi: the download fails and says to check Wi-Fi" 'grep -q "Check Wi-Fi" "$R/out" && [ "$(lib programs_state)" != ok ]'
+unset AK_TOKEN AK_PORT AK_API
+
 setup auto_update
 make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" 1.0.0
 mkdir -p "$R/mnt/us/kindle-tailscale"
@@ -1557,7 +1599,6 @@ chmod 755 "$R/stubs/ip" "$R/stubs/iptables" "$R/stubs/netstat" "$R/stubs/tcpsvd"
 SLD=$R/tmp/kindle-tailscale/shortlink
 LOGIN=https://login.tailscale.com/a/0123456789abcdef
 RULE="-i wlan0 -p tcp -s 10.0.2.0/24 -d 10.0.2.15 --dport 8765 -j ACCEPT"
-ALPHA=23456789abcdefghjkmnpqrstuvwxyz
 
 # A running "tailscaled" that needs a login, and its login link.
 mkdir -p "$R/tmp/kindle-tailscale" "$R/var/local/tailscale"
@@ -1567,9 +1608,7 @@ touch "$STUB/daemon"
 echo NeedsLogin >"$STUB/state"
 echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
 
-CODES=$( (. "$PKG_DIR/lib.sh"; i=0; while [ $i -lt 300 ]; do sl_code; i=$((i + 1)); done) )
-check "codes: 300 codes of 5 characters, only from the alphabet without 0 o 1 l i" '[ "$(printf "%s\n" "$CODES" | grep -c "^[$ALPHA]\{5\}\$")" = 300 ] && ! printf "%s" "$CODES" | grep -q "[01ilo]"'
-check "codes: different, and every character can come" '[ "$(printf "%s\n" "$CODES" | sort -u | wc -l)" -ge 298 ] && [ "$(printf "%s" "$CODES" | fold -w1 | sort -u | tr -d "\n")" = "$ALPHA" ]'
+check "no code generator is left (fixed address /tslogin)" '! grep -q "sl_code\|SL_ALPHABET\|SL_MAX_FAILS" "$PKG_DIR/lib.sh" "$PKG_DIR/launch.sh" "$PKG_DIR/app/shortlink-http.sh"'
 check "addresses: network, subnet and mask" '[ "$(lib ip_net 10.0.2.15 24)" = 10.0.2.0 ] && [ "$(lib ip_net 172.20.5.9 20)" = 172.20.0.0 ] && [ "$(lib ip_net 172.20.37.9 20)" = 172.20.32.0 ] && [ "$(lib ip_net 192.168.1.200 25)" = 192.168.1.128 ] && lib ip_in_net 10.0.2.2 10.0.2.0 24 && ! lib ip_in_net 10.0.3.2 10.0.2.0 24 && ! lib ip_in_net 10.0.2.256 10.0.2.0 24 && [ "$(lib mask_prefix 255.255.240.0)" = 20 ]'
 check "Wi-Fi address: 10.0.2.15/24" '[ "$(lib wifi_addr)" = "10.0.2.15 24" ]'
 echo "203.0.113.7/24" >"$STUB/wlan"
@@ -1615,35 +1654,36 @@ slstart() { # [ARGS]: a new link
     SLC=$!
     slwait ready 10
 }
-slgone() { # no listener, no rule, no controller, no code
-    ! alive "$1" && ! alive "$2" && [ ! -s "$STUB/rules" ] && [ ! -e "$SLD/code" ] && [ ! -e "$SLD/tcpsvd.pid" ]
+slgone() { # no listener, no rule, no controller, no ticket
+    ! alive "$1" && ! alive "$2" && [ ! -s "$STUB/rules" ] && [ ! -e "$SLD/ticket" ] && [ ! -e "$SLD/tcpsvd.pid" ]
 }
 
 check "short link: ready within 10 s" 'slstart'
 TCP=$(slpid tcpsvd.pid)
-CODE=$(cat "$SLD/code")
 check "short link: the firewall opens one port, for the own subnet, on the Wi-Fi address only" '[ "$(cat "$STUB/rules")" = "INPUT $RULE" ]'
 check "short link: the listener binds the Wi-Fi address (not 0.0.0.0), port 8765" 'grep -q "^tcpsvd -c 8 -C 4 10.0.2.15 8765 sh .*/app/shortlink-http.sh" "$STUB/calls" && alive "$TCP"'
-check "short link: the code is private and not on USB storage" '[ "$(ls -l "$SLD/code" | cut -c1-10)" = "-rw-------" ] && ! grep -rq "$CODE" "$R/mnt/us" 2>/dev/null'
+check "short link: the ticket for one use is there, nothing on USB storage" '[ -e "$SLD/ticket" ] && ! grep -rq "tslogin" "$R/mnt/us" 2>/dev/null'
 export AK_TOKEN=0123456789abcdef AK_PORT=45000 AK_API="$PKG_DIR/app/api.sh"
 req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
-check "status: the short link, its target and time" 'grep -q "\"short\":{\"state\":\"ready\",\"link\":\"http://10.0.2.15:8765/$CODE\",\"code\":\"$CODE\",\"left\":[0-9]*,\"host\":\"login.tailscale.com\",\"reason\":\"\"}" "$R/status.json" && grep -q "\"login_url\":\"$LOGIN\",\"login_host\":\"login.tailscale.com\"" "$R/status.json"'
+check "status: the short link /tslogin, its id (end time), target and time" 'grep -q "\"short\":{\"state\":\"ready\",\"link\":\"http://10.0.2.15:8765/tslogin\",\"id\":\"$(cat "$SLD/expires")\",\"left\":[0-9]*,\"host\":\"login.tailscale.com\",\"reason\":\"\"}" "$R/status.json" && grep -q "\"login_url\":\"$LOGIN\",\"login_host\":\"login.tailscale.com\"" "$R/status.json"'
+check "status: the short link has no code field" '! grep -q "\"short\":{[^}]*\"code\"" "$R/status.json"'
 if command -v python3 >/dev/null 2>&1; then
     check "status with a short link parses as JSON" 'python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$R/status.json"'
 else
     skip "short link: status parses as JSON" "python3"
 fi
-check "request from another subnet: 403, not counted" '[ "$(hcode "/$CODE" 10.0.3.9)" = 403 ] && [ ! -e "$SLD/fails" ] && [ -e "$SLD/code" ]'
-check "POST: 405, not counted" '[ "$(hcode "/$CODE" 10.0.2.2 POST)" = 405 ] && [ ! -e "$SLD/fails" ]'
-check "/favicon.ico: 404, not counted" '[ "$(hcode /favicon.ico)" = 404 ] && [ ! -e "$SLD/fails" ]'
-check "a wrong code: 404 and counted" '[ "$(hcode /abcde)" = 404 ] && [ "$(wc -l <"$SLD/fails" | tr -d " ")" = 1 ] && [ -e "$SLD/code" ]'
-UPPER=$(printf '%s' "$CODE" | tr a-z A-Z)
-hreq "/$UPPER/" >"$R/answer"
-check "the code (any case, with /): 302 to the login link, nothing else" 'head -n 1 "$R/answer" | grep -q "^HTTP/1.0 302 Found" && [ "$(grep -c "^Location:" "$R/answer")" = 1 ] && grep -q "^Location: $LOGIN$(printf "\r")\$" "$R/answer" && grep -q "Cache-Control: no-store" "$R/answer"'
+check "request from another subnet: 403, the link stays" '[ "$(hcode /tslogin 10.0.3.9)" = 403 ] && [ -e "$SLD/ticket" ]'
+check "POST: 405, the link stays" '[ "$(hcode /tslogin 10.0.2.2 POST)" = 405 ] && [ -e "$SLD/ticket" ]'
+check "other paths: 404, nothing counted, the link stays" '[ "$(hcode /favicon.ico)" = 404 ] && [ "$(hcode /)" = 404 ] && [ "$(hcode /abcde)" = 404 ] && [ "$(hcode /tslogin2)" = 404 ] && [ "$(hcode /x/tslogin)" = 404 ] && [ ! -e "$SLD/fails" ] && [ -e "$SLD/ticket" ] && [ "$(cat "$SLD/state")" = ready ]'
+i=0
+while [ "$i" -lt 12 ]; do hcode "/wrong$i" >/dev/null; i=$((i + 1)); done
+check "many other paths do not close the link (no wrong-code counter)" '[ "$(cat "$SLD/state")" = ready ] && [ -e "$SLD/ticket" ]'
+hreq "/TSLogin/?x=1" >"$R/answer"
+check "/tslogin (any case, with /): 302 to the login link, nothing else" 'head -n 1 "$R/answer" | grep -q "^HTTP/1.0 302 Found" && [ "$(grep -c "^Location:" "$R/answer")" = 1 ] && grep -q "^Location: $LOGIN$(printf "\r")\$" "$R/answer" && grep -q "Cache-Control: no-store" "$R/answer"'
 check "the page names the target" 'grep -q "Continue to the login at <a href=\"$LOGIN\">login.tailscale.com</a>" "$R/answer"'
 check "before the link leaves: shields up, the login waits for a confirmation" 'grep -q "^set --shields-up=true" "$STUB/calls" && [ -f "$R/var/local/tailscale/login-confirm" ]'
-check "the code works once: the second request gets 410" '[ "$(hcode "/$CODE")" = 410 ]'
-check "after the use: listener, firewall rule and code gone within 3 s" 'n=0; while [ -e "$SLD/tcpsvd.pid" ] && [ $n -lt 6 ]; do sleep 1; n=$((n + 1)); done; slgone "$TCP" && [ "$(cat "$SLD/state")" = used ]'
+check "the link works once: the second request gets 410" '[ "$(hcode /tslogin)" = 410 ]'
+check "after the use: listener, firewall rule and ticket gone within 3 s" 'n=0; while [ -e "$SLD/tcpsvd.pid" ] && [ $n -lt 6 ]; do sleep 1; n=$((n + 1)); done; slgone "$TCP" && [ "$(cat "$SLD/state")" = used ]'
 check "the controller waits for the login (no listener)" 'alive "$SLC" && [ ! -e "$SLD/tcpsvd.pid" ]'
 req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
 check "status: used, the confirmation pending" 'grep -q "\"short\":{\"state\":\"used\"" "$R/status.json" && grep -q "\"confirm\":\"pending\"" "$R/status.json"'
@@ -1684,26 +1724,18 @@ echo NeedsLogin >"$STUB/state"
 echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
 touch "$STUB/daemon"
 
-# Expiry, wrong codes, Close link, the app closing, a killed controller.
+# Expiry, End link, the app closing, a killed controller.
 KTS_SL_TTL=3 slstart
 TCP=$(slpid tcpsvd.pid)
-CODE=$(cat "$SLD/code")
 check "expiry: after its time the link is closed, listener and rule gone" 'slwait expired 8 && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
-check "expiry: the code no longer works (410)" '[ "$(hcode "/$CODE")" = 410 ] && [ ! -e "$R/var/local/tailscale/login-confirm" ]'
-slstart
-TCP=$(slpid tcpsvd.pid)
-CODE=$(cat "$SLD/code")
-i=0
-while [ "$i" -lt 10 ]; do hcode "/wrong$i" >/dev/null; i=$((i + 1)); done
-check "10 wrong codes close the link" 'slwait fails 5 && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
-check "after that the right code gets 410" '[ "$(hcode "/$CODE")" = 410 ]'
+check "expiry: /tslogin no longer works (410)" '[ "$(hcode /tslogin)" = 410 ] && [ ! -e "$R/var/local/tailscale/login-confirm" ]'
 sleep 600 &
 APPSRV=$!
 echo "$APPSRV" >"$R/tmp/kindle-tailscale/app-server.pid"
 check "the app makes a short link (api shortlink)" '[ "$(code "/api/shortlink?t=$AK_TOKEN")" = 200 ] && slwait ready 10'
 SLC=$(slpid pid)
 TCP=$(slpid tcpsvd.pid)
-check "Close link (api shortlink-close) ends it" 'req "/api/shortlink-close?t=$AK_TOKEN" | tail -n 1 | grep -q "\"short\":{\"state\":\"closed\"" && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
+check "End link (api shortlink-close) ends it" 'req "/api/shortlink-close?t=$AK_TOKEN" | tail -n 1 | grep -q "\"short\":{\"state\":\"closed\"" && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
 slstart app
 TCP=$(slpid tcpsvd.pid)
 kill "$APPSRV"
@@ -1718,10 +1750,9 @@ req "/api/status?t=$AK_TOKEN" >/dev/null
 check "... which the next status removes" 'slgone "$SLC" "$TCP" && [ "$(cat "$SLD/state")" = closed ]'
 slstart
 TCP=$(slpid tcpsvd.pid)
-CODE=$(cat "$SLD/code")
 kill -9 "$SLC"; wait "$SLC" 2>/dev/null
 sleep 1
-check "a killed controller: the next request gets 410 and cleans up" '[ "$(hcode "/$CODE")" = 410 ] && slgone "$SLC" "$TCP"'
+check "a killed controller: the next request gets 410 and cleans up" '[ "$(hcode /tslogin)" = 410 ] && slgone "$SLC" "$TCP"'
 slstart
 TCP=$(slpid tcpsvd.pid)
 sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
@@ -1734,9 +1765,8 @@ echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
 
 # Only to the login link of the moment, only to an allowed host.
 slstart
-CODE=$(cat "$SLD/code")
 echo "https://login.tailscale.com/a/ffffffffffff" >"$R/mnt/us/kindle-tailscale/login-url.txt"
-check "a newer login link: the old short link gets 410, no redirect" '[ "$(hcode "/$CODE")" = 410 ] && ! hreq "/$CODE" | grep -q "^Location"'
+check "a newer login link: the old short link gets 410, no redirect" '[ "$(hcode /tslogin)" = 410 ] && ! hreq /tslogin | grep -q "^Location"'
 shortlink_close_t() {
     ( . "$PKG_DIR/lib.sh"; shortlink_close closed )
     n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done
@@ -1754,6 +1784,8 @@ echo "10.0.2.15/24" >"$STUB/wlan"
 echo "tcp 0 0 0.0.0.0:8765 0.0.0.0:* LISTEN" >"$STUB/listen"
 slstart
 check "port 8765 taken: the next one (8766)" '[ "$(cat "$SLD/port")" = 8766 ] && grep -q -- "--dport 8766" "$STUB/rules"'
+req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
+check "port 8766: the status shows http://10.0.2.15:8766/tslogin" 'grep -q "\"link\":\"http://10.0.2.15:8766/tslogin\"" "$R/status.json"'
 shortlink_close_t
 rm -f "$STUB/listen"
 
@@ -1761,9 +1793,8 @@ rm -f "$STUB/listen"
 mkdir -p "$R/proc/net" && : >"$R/proc/net/no_netfilter"
 : >"$STUB/calls"
 slstart
-CODE=$(cat "$SLD/code")
 check "no netfilter: the link works without an iptables rule" '! grep -q "^iptables -[IDA]" "$STUB/calls" && grep -q "no iptables; the listener checks the subnet" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
-check "no netfilter: another subnet is refused, the own one gets the link" '[ "$(hcode "/$CODE" 192.168.1.9)" = 403 ] && [ "$(hcode "/$CODE" 10.0.2.77)" = 302 ]'
+check "no netfilter: another subnet is refused, the own one gets the link" '[ "$(hcode /tslogin 192.168.1.9)" = 403 ] && [ "$(hcode /tslogin 10.0.2.77)" = 302 ]'
 rm -f "$R/proc/net/no_netfilter" "$R/var/local/tailscale/login-confirm"
 n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done
 kill "$SLC" 2>/dev/null
