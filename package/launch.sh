@@ -53,6 +53,9 @@ RESOLV_SAVED=$RUN_DIR/resolv.wifi
 
 dns_apply() {
     [ -f "$RESOLV" ] || return 0
+    # A login that waits for the user's confirmation (short link) does not
+    # get the tailnet's DNS.
+    [ -f "$LOGIN_CONFIRM_FILE" ] && return 0
     _suffix=$(ts status --json --peers=false 2>/dev/null |
         sed -n 's/.*"MagicDNSSuffix"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9.-]*\)".*/\1/p' | head -n 1)
     if grep -q "^nameserver 100\.100\.100\.100" "$RESOLV"; then
@@ -100,6 +103,7 @@ do_dns_keeper() {
         [ "$(cat "$RUN_DIR/dns.pid" 2>/dev/null)" = "$$" ] || break
         daemon_pid >/dev/null || break
         [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ] || break
+        login_confirm_hold
         dns_apply
         # About every 10 minutes: an app update check may be due (app kit 3).
         _dk_n=$((_dk_n + 1))
@@ -215,6 +219,9 @@ start_daemon() {
 up_args() {
     printf '%s' "--reset --timeout=25s --hostname=$(get hostname)"
     if [ "$(get ssh)" = on ]; then printf ' --ssh'; else printf ' --ssh=false'; fi
+    # A login link went over the Wi-Fi (short link): no incoming connections
+    # until the user confirmed the account.
+    [ -f "$LOGIN_CONFIRM_FILE" ] && printf ' --shields-up'
     if [ "$(cat "$RUN_DIR/mode" 2>/dev/null)" = tun ]; then
         printf ' --netfilter-mode=off --accept-dns=false'
     fi
@@ -238,7 +245,9 @@ take_usb_key() {
 }
 
 # show_login_url runs "tailscale up" until it prints a login URL, then shows
-# the URL. The URL stays valid after "tailscale up" ends.
+# the URL. The URL stays valid after "tailscale up" ends. Accepted are links
+# to login.tailscale.com and to the --login-server of extra_up_args
+# (valid_login_url in lib.sh).
 show_login_url() {
     _out=$RUN_DIR/up.out
     : >"$_out"
@@ -250,7 +259,10 @@ show_login_url() {
     _n=0
     _url=""
     while [ "$_n" -lt 20 ]; do
-        _url=$(grep -o 'https://login\.tailscale\.com/[A-Za-z0-9/_-]*' "$_out" | head -n 1)
+        # The link of Tailscale or of the login server in extra_up_args
+        # (Headscale, for example); nothing else.
+        _url=$(grep -o 'https\{0,1\}://[A-Za-z0-9.:-]*/[A-Za-z0-9/_.~-]*' "$_out" |
+            while IFS= read -r _c; do valid_login_url "$_c" && { echo "$_c"; break; }; done)
         [ -n "$_url" ] && break
         kill -0 "$_up" 2>/dev/null || break
         sleep 1
@@ -280,6 +292,10 @@ show_login_url() {
 do_start() {
     require_runtime || return 1
     check_settings
+    if login_confirm_hold; then
+        msg login_confirm_first
+        return 0
+    fi
     if [ "${1:-}" != restart ] && daemon_pid >/dev/null && [ "$(backend_state)" = Running ]; then
         log "start: already running"
         msg tailscale_already_running "$(current_mode)"
@@ -291,6 +307,16 @@ do_start() {
         msg tailscaled_does_not_answer
         return 1
     }
+
+    # A short link was used: the login waits until the user confirmed the
+    # account in the app (login-confirm yes). Until then no "tailscale up"
+    # that would connect: autostart, the quick action Start and Connect
+    # only start tailscaled. A login that is not done yet goes on.
+    if [ -f "$LOGIN_CONFIRM_FILE" ] && [ "$(backend_state)" != NeedsLogin ]; then
+        login_confirm_hold
+        msg login_confirm_first
+        return 0
+    fi
 
     _key_args=""
     if take_usb_key || [ -s "$STATE_KEY_FILE" ]; then
@@ -338,17 +364,24 @@ do_stop() {
         # removes what a crashed tailscaled may have left.
         kill_daemon
         firewall_close
+        shortlink_close closed
         rm -f "$RUN_DIR/mode" "$LOGIN_URL_FILE"
         msg tailscale_already_off
         return 0
     fi
     msg stopping_tailscale
+    # The app shows "Disconnecting" while tailscaled ends (it answers
+    # nothing then), and no old login link (finger test 2026-12-14: the app
+    # showed "Starting" and the QR code of the last login for a moment).
+    echo $$ >"$RUN_DIR/stopping"
+    rm -f "$LOGIN_URL_FILE"
+    shortlink_close closed
     # No "tailscale down": it would store "off" and stop the next start
     # from connecting on its own.
     kill_daemon
     [ -f "$TSD" ] && "$TSD" -cleanup >/dev/null 2>&1
     firewall_close
-    rm -f "$RUN_DIR/mode" "$LOGIN_URL_FILE"
+    rm -f "$RUN_DIR/mode" "$LOGIN_URL_FILE" "$RUN_DIR/stopping"
     msg tailscale_stopped
 }
 
@@ -361,13 +394,18 @@ do_logout() {
         wait_backend 15
     fi
     if [ "$(backend_state)" = NeedsLogin ]; then
+        rm -f "$LOGIN_CONFIRM_FILE"
         msg logout_already
         return 0
     fi
     msg logout_running
+    shortlink_close closed
     run_limited 30 ts logout </dev/null >/dev/null 2>&1
     rm -f "$STATE_KEY_FILE" "$LOGIN_URL_FILE"
     if [ "$(backend_state)" = NeedsLogin ]; then
+        # A new login starts without the confirmation of the old one, and
+        # with incoming connections allowed again (the next "up --reset").
+        rm -f "$LOGIN_CONFIRM_FILE"
         log "logged out"
         msg logout_done
         return 0
@@ -645,6 +683,137 @@ dns_keeper_rearm() {
     start_dns_keeper
 }
 
+# ---------------------------------------------------------------- short link
+
+# sl_error REASON: the short link could not be made; the app shows why.
+sl_error() {
+    echo "$1" >"$SL_DIR/reason"
+    echo error >"$SL_DIR/state"
+    log "shortlink: not made ($1)"
+    exit 1
+}
+
+# sl_port_busy IP PORT returns 0 if something listens on PORT (on IP or on
+# all addresses).
+sl_port_busy() {
+    sys netstat -ltn 2>/dev/null | awk -v a="$1:$2" -v b="0.0.0.0:$2" -v c=":::$2" \
+        '$4 == a || $4 == b || $4 == c { f = 1 } END { exit !f }'
+}
+
+# do_shortlink_serve [app]: the controller of the short link (see "short
+# link" in lib.sh). The app starts it with ak_spawn; "app": the link ends
+# when the app's session ends. It runs until the link ends; after a use it
+# waits (without a listener) up to 30 minutes for the login and then holds
+# it for the user's confirmation (login_confirm_hold).
+do_shortlink_serve() {
+    shortlink_reap
+    if [ -d "$SL_DIR" ] && sl_alive; then
+        log "shortlink: one runs already"
+        return 0
+    fi
+    rm -rf "$SL_DIR"
+    mkdir -p "$SL_DIR" || return 1
+    chmod 700 "$SL_DIR"
+    echo $$ >"$SL_DIR/pid"
+    echo starting >"$SL_DIR/state"
+    trap 'sl_listener_stop closed' EXIT
+    trap 'exit 0' INT TERM HUP
+
+    _url=$(head -n 1 "$LOGIN_URL_FILE" 2>/dev/null)
+    valid_login_url "$_url" || sl_error nologin
+    [ "$(backend_state)" = NeedsLogin ] || sl_error nologin
+    _wa=$(wifi_addr) || sl_error nowifi
+    _ip=${_wa% *}
+    _prefix=${_wa#* }
+    _net=$(ip_net "$_ip" "$_prefix")
+    _code=$(sl_code) || sl_error code
+    _port=""
+    for _p in "$SL_PORT" $((SL_PORT + 1)) $((SL_PORT + 2)) $((SL_PORT + 3)); do
+        sl_port_busy "$_ip" "$_p" || { _port=$_p; break; }
+    done
+    [ -n "$_port" ] || sl_error port
+    echo "$_ip" >"$SL_DIR/ip"
+    echo "$_prefix" >"$SL_DIR/prefix"
+    echo "$_net" >"$SL_DIR/net"
+    echo "$_port" >"$SL_DIR/port"
+    echo "$_url" >"$SL_DIR/url"
+    login_host_of "$_url" >"$SL_DIR/host"
+    (umask 077; echo "$_code" >"$SL_DIR/code")
+
+    # The Kindle's firewall drops what comes in from the Wi-Fi. One rule
+    # opens this port on this address for the own subnet. A kernel without
+    # netfilter (Kindle 8) has no firewall: the listener checks the subnet
+    # itself (app/shortlink-http.sh).
+    if netfilter_present; then
+        echo 1 >"$SL_DIR/rule"
+        sl_rule -I "$SL_IF" "$_net" "$_prefix" "$_ip" "$_port" || { rm -f "$SL_DIR/rule"; sl_error firewall; }
+        log "shortlink: firewall open for $_net/$_prefix to $_ip:$_port"
+    else
+        log "shortlink: this kernel has no iptables; the listener checks the subnet"
+    fi
+
+    # The listener: on the Wi-Fi address only, at most 8 connections, 4 per
+    # caller.
+    (
+        export PKG_DIR KT_ROOT KT_STUBS
+        if [ -n "${KT_STUBS:-}" ] && [ -x "$KT_STUBS/tcpsvd" ]; then
+            exec "$KT_STUBS/tcpsvd" -c 8 -C 4 "$_ip" "$_port" sh "$PKG_DIR/app/shortlink-http.sh"
+        fi
+        exec tcpsvd -c 8 -C 4 "$_ip" "$_port" sh "$PKG_DIR/app/shortlink-http.sh"
+    ) </dev/null >>"$LOG_DIR/shortlink.log" 2>&1 &
+    echo $! >"$SL_DIR/tcpsvd.pid"
+    sleep 1
+    sl_pid_ok "$SL_DIR/tcpsvd.pid" || sl_error listen
+    echo $(($(date +%s) + SL_TTL)) >"$SL_DIR/expires"
+    echo ready >"$SL_DIR/state"
+    log "shortlink: ready on $_ip:$_port for ${SL_TTL}s"
+
+    _why=""
+    _n=0
+    while [ -z "$_why" ]; do
+        sleep 1
+        _n=$((_n + 1))
+        if [ -f "$SL_DIR/close" ]; then _why=$(sl_get close)
+        elif [ "$(date +%s)" -ge "$(sl_get expires)" ]; then _why=expired
+        elif ! sl_pid_ok "$SL_DIR/tcpsvd.pid"; then _why=error
+        elif [ "${1:-}" = app ] && ! sl_pid_ok "$APP_SERVER_PID"; then _why=app
+        elif [ $((_n % 5)) = 0 ]; then
+            [ "$(backend_state)" = NeedsLogin ] || _why=login
+            [ "$(wifi_addr)" = "$_wa" ] || _why=wifi
+        fi
+    done
+    sl_listener_stop "${_why:-closed}"
+    trap - EXIT
+    [ -f "$SL_DIR/used" ] || return 0
+
+    # Used: the listener and the firewall rule are gone. Wait for the login
+    # and hold it until the user confirmed the account.
+    _n=0
+    while [ "$_n" -lt 900 ] && [ -f "$LOGIN_CONFIRM_FILE" ]; do
+        login_confirm_hold && break
+        [ "$(login_confirm_state)" = ask ] && break
+        sleep 2
+        _n=$((_n + 1))
+    done
+}
+
+# do_login_confirm yes|no: the user's answer to "Is this your account?".
+# yes: the confirmation is done; Tailscale connects. no: sign out.
+do_login_confirm() {
+    case "$1" in
+        yes)
+            [ -f "$LOGIN_CONFIRM_FILE" ] || { do_start; return; }
+            log "login: the user confirmed the account $(login_confirm_field login)"
+            rm -f "$LOGIN_CONFIRM_FILE"
+            msg login_confirmed
+            do_start restart ;;
+        no)
+            log "login: the user did not confirm the account $(login_confirm_field login); signing out"
+            do_logout ;;
+        *) return 2 ;;
+    esac
+}
+
 # ---------------------------------------------------------------- app
 
 # do_app opens the Tailscale app: the kit's session with a small HTTP
@@ -893,6 +1062,8 @@ EOF
 
 case "${1:-}" in
     report) do_report ;;
+    shortlink-serve) do_shortlink_serve "${2:-}" ;;
+    login-confirm) do_login_confirm "${2:-}" ;;
     kmod-fetch) do_kmod_fetch ;;
     app) do_app ;;
     app-watch) app_watch "${2:-}" "${3:-}" ;;
@@ -926,6 +1097,6 @@ case "${1:-}" in
     dns-keeper) do_dns_keeper ;;
     allow-old-kernel) do_allow_old_kernel ;;
     *)
-        echo "usage: launch.sh app|start|restart|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST|hints-reset"
+        echo "usage: launch.sh app|start|restart|stop|status|taildrop|update|autostart-on|autostart-off|quick-on|quick-off|quick LIST|hints-reset|login-confirm yes|no"
         exit 2 ;;
 esac

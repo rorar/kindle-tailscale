@@ -8,7 +8,7 @@
 #   tests/emulator/run.sh -m kt4-5.18.1.1.1 ts_tun   (installs first if needed)
 #   tests/emulator/run.sh -m KEY --set device    another scenario set
 #   tests/emulator/run.sh --list
-#   tests/emulator/run.sh --with-optional       default run plus ts_headscale
+#   tests/emulator/run.sh --with-optional       default run plus ts_headscale, ts_shortlink
 #
 # tests/emulator/matrix.py runs the rows of firmware.tsv one after another.
 #
@@ -48,7 +48,7 @@ ALL="env kpkg ts_install ts_userspace ts_tun ts_launcher ts_app ts_render ts_reo
 # --with-optional adds them on the first instance of the run (check-all
 # --emu does), or name them. They are skipped with the reason when a host
 # tool is missing.
-OPTIONAL="ts_headscale ts_kmod"
+OPTIONAL="ts_headscale ts_kmod ts_shortlink"
 
 # The instances are the rows of firmware.tsv (shared with setup.sh): key,
 # model, firmware, URL, SHA-256, MD5, jailbreak, expected TUN result of
@@ -721,9 +721,13 @@ sc_ts_selfupdate() {
 # the Headscale image from Docker Hub once).
 hs_tool() { HS_NAME=$HS_TEST_NAME HS_PORT=$HS_TEST_PORT bash "$REPO/tools/headscale/headscale.sh" "$@"; }
 
-# app_api ACTION: GET /api/ACTION of the open app, as its page does; prints
-# the HTTP code, the body is in /tmp/app.body of the guest.
-app_api() { app_code "$(session_field port)" "/api/$1?t=$(session_field token)"; }
+# app_api ACTION[?QUERY]: GET /api/ACTION of the open app, as its page does;
+# prints the HTTP code, the body is in /tmp/app.body of the guest.
+app_api() {
+    local sep='?'
+    case $1 in *\?*) sep='&' ;; esac
+    app_code "$(session_field port)" "/api/$1${sep}t=$(session_field token)"
+}
 
 # app_job ACTION: start a job of the app (Connect, Disconnect, Sign out) as
 # its buttons do; 0 if the server took it (202 Accepted).
@@ -827,6 +831,210 @@ $TS_BIN --socket=$peer/ts.sock up --login-server=http://127.0.0.1:$HS_TEST_PORT 
     vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
     ts_set extra_up_args ""
     pkg_set mode auto
+    hs_tool down >>"$SC_LOG" 2>&1
+}
+
+# ---------------------------------------------------------------- short link
+
+# The short login link (lib.sh "short link") end to end: the app makes it
+# on request, a browser on the host opens it through the Wi-Fi of the guest
+# (a QEMU port forward to 10.0.2.15:8765; the caller is 10.0.2.2, in the
+# guest's subnet), follows the 302 to Headscale's register page, Headscale
+# registers the node, the app holds the login until the account is
+# confirmed, then connects. Afterwards the link is dead, no firewall rule is
+# left and nothing listens. Also: Close link, a killed controller, expiry,
+# the app closing, and the states while Disconnect runs (no "Starting", no
+# login link). Optional (needs podman, like ts_headscale).
+
+# sl_wifi_up: the emulator's wifid finds no Internet behind the access point
+# Kindle-QEMU and drops the connection and its address after a minute (see
+# tools/headscale/README.md). The scenario stops wifid and associates wlan0
+# by hand, as a Wi-Fi at home stays connected.
+sl_wifi_up() {
+    vm_ssh 'stop wifid >/dev/null 2>&1; sleep 2
+wpa_cli -i wlan0 select_network 0 >/dev/null 2>&1
+n=0; while [ $n -lt 20 ] && ! wpa_cli -i wlan0 status | grep -q wpa_state=COMPLETED; do sleep 1; n=$((n + 1)); done
+ip addr flush dev wlan0; ip addr add 10.0.2.15/24 dev wlan0; ip link set wlan0 up
+wpa_cli -i wlan0 status | grep -q wpa_state=COMPLETED'
+}
+sl_wifi_down() { vm_ssh 'ip addr flush dev wlan0; start wifid >/dev/null 2>&1; true'; }
+
+sl_free_port() {
+    local p
+    for p in $(seq 18700 18799); do
+        [ -n "$(ss -Hltn "( sport = :$p )" 2>/dev/null)" ] || { echo "$p"; return 0; }
+    done
+    return 1
+}
+
+# sl_curl PATH: GET of the short link from the host through the guest's
+# Wi-Fi; prints "HTTP_CODE REDIRECT" (000: no answer, nothing listens).
+sl_curl() { curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$SL_HOST_PORT/$1"; }
+
+# sl_clean: no firewall rule of the link, no listener, no controller state.
+SL_CLEAN='! iptables -S INPUT | grep -q -- "--dport 876[5-8] " && ! netstat -ltn | grep -q ":876[5-8] " && [ ! -e /tmp/kindle-tailscale/shortlink/tcpsvd.pid ] && [ ! -e /tmp/kindle-tailscale/shortlink/code ]'
+
+# sl_short FIELD: a field of "short" in the last status (/tmp/app.body).
+sl_short() {
+    vm_ssh 'cat /tmp/app.body' | python3 -I -c 'import json, sys
+print(json.load(sys.stdin).get("short", {}).get(sys.argv[1], ""))' "$1" 2>/dev/null
+}
+
+# sl_make: the app's "Create link"; prints the code.
+sl_make() {
+    app_api shortlink >/dev/null
+    [ "$(sl_short state)" = ready ] || return 1
+    sl_short code
+}
+
+sl_wait_clean() { vm_wait_guest "${1:-10}" "$SL_CLEAN"; }
+
+# sl_login_url SECONDS: wait until the status has a login link; print it.
+sl_login_url() {
+    local deadline=$(($(date +%s) + $1)) u=""
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        app_api status >/dev/null
+        u=$(app_field login_url)
+        case $u in http*) break ;; esac
+        sleep 3
+    done
+    echo "$u"
+}
+
+sc_ts_shortlink() {
+    ensure_installed
+    # SL_HS_NAME, SL_HS_PORT: an own Headscale instance (name and port)
+    # when other runs use Headscale on this host at the same time.
+    HS_TEST_NAME=${SL_HS_NAME:-kts-test-sl-$VM_NAME}
+    HS_TEST_PORT=${SL_HS_PORT:-$(hs_free_port)} || { say "    FAIL  no free port 18100-18199"; SC_FAILS=$((SC_FAILS + 1)); return; }
+    if ! HS_URL_STYLE=real hs_tool up >>"$SC_LOG" 2>&1; then
+        say "    FAIL  Headscale did not start (log $SC_LOG)"
+        SC_FAILS=$((SC_FAILS + 1))
+        hs_tool down >>"$SC_LOG" 2>&1
+        return
+    fi
+    hcheck "reverse SSH tunnel into the guest" hs_tool tunnel "$VM_SSH_PORT"
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; true"
+    ts_set extra_up_args "--login-server=http://127.0.0.1:$HS_TEST_PORT"
+    pkg_set mode auto
+    SL_HOST_PORT=$(sl_free_port) || { say "    FAIL  no free port 18700-18799"; SC_FAILS=$((SC_FAILS + 1)); hs_tool down >>"$SC_LOG" 2>&1; return; }
+    vm_qmp hmp "hostfwd_add wifi tcp:127.0.0.1:$SL_HOST_PORT-:8765" >>"$SC_LOG" 2>&1
+    hcheck "Wi-Fi of the guest: wlan0 10.0.2.15/24, associated" sl_wifi_up
+    info "the guest's 10.0.2.15:8765 is 127.0.0.1:$SL_HOST_PORT on the host (callers come from 10.0.2.2)"
+
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+    hcheck "app: Connect (/api/start) accepted" app_job start
+    app_wait 120 job_running false || true
+    local url code page
+    url=$(sl_login_url 120)
+    info "login link: $url"
+    hcheck "the app shows the link of the own login server (Headscale, not login.tailscale.com)" grep -q "^http://127\.0\.0\.1:$HS_TEST_PORT/register/" <<<"$url"
+    hcheck "status names its host as the target" test "$(app_field login_host)" = "127.0.0.1:$HS_TEST_PORT"
+
+    # Close link.
+    code=$(sl_make)
+    hcheck "Create link: ready, http://10.0.2.15:8765/ and 5 characters of the alphabet" grep -qE '^[2-9a-hjkmnp-z]{5}$' <<<"$code"
+    hcheck "the link in the status" test "$(sl_short link)" = "http://10.0.2.15:8765/$code"
+    check "firewall: one rule, own subnet, Wi-Fi address, port 8765" 'iptables -S INPUT | grep -c -- "--dport 8765 " | grep -qx 1 && iptables -S INPUT | grep -q -- "-A INPUT -s 10.0.2.0/24 -d 10.0.2.15/32 -i wlan0 -p tcp -m tcp --dport 8765 -j ACCEPT"'
+    check "the listener is on 10.0.2.15:8765 only (not 0.0.0.0)" 'netstat -ltn | grep -q "10.0.2.15:8765 " && ! netstat -ltn | grep -q "0.0.0.0:8765 "'
+    hcheck "a wrong code from the host: 404" test "$(sl_curl zzzzz)" = "404 "
+    app_api shortlink-close >/dev/null
+    hcheck "Close link: state closed" test "$(sl_short state)" = closed
+    hcheck "Close link: rule, listener and code gone" sl_wait_clean 10
+    hcheck "Close link: the code gets no answer" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+
+    # A controller killed with SIGKILL: the next status cleans up.
+    code=$(sl_make)
+    vm_ssh 'kill -9 $(cat /tmp/kindle-tailscale/shortlink/pid)'
+    # The open page asks for the status every 2.5 s: it may clean up first.
+    app_api status >/dev/null
+    hcheck "killed controller: the next status removes rule and listener" sl_wait_clean 10
+    check "killed controller: the log says who cleaned up" 'grep -q "shortlink: the controller is gone; cleaning up" /tmp/kindle-tailscale/kindle-tailscale.log'
+    hcheck "killed controller: the code gets no answer" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+
+    # Expiry (6 s instead of 300 s).
+    vm_ssh "cd /tmp; KTS_SL_TTL=6 setsid sh $TS_PKG/launch.sh shortlink-serve </dev/null >/dev/null 2>&1 &"
+    vm_wait_guest 20 'grep -qx ready /tmp/kindle-tailscale/shortlink/state' || true
+    code=$(vm_ssh 'cat /tmp/kindle-tailscale/shortlink/code' 2>/dev/null)
+    hcheck "expiry: the link answers while it is valid (wrong code 404)" test "$(sl_curl zzzzz)" = "404 "
+    hcheck "expiry: after 6 s state expired" vm_wait_guest 20 'grep -qx expired /tmp/kindle-tailscale/shortlink/state'
+    hcheck "expiry: rule and listener gone" sl_wait_clean 10
+    hcheck "expiry: the code gets no answer" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+
+    # The app leaves the screen: its server ends, the link with it.
+    code=$(sl_make)
+    vm_ssh "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
+    hcheck "app closed: state app" vm_wait_guest 40 'grep -qx app /tmp/kindle-tailscale/shortlink/state'
+    hcheck "app closed: rule and listener gone" sl_wait_clean 10
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh app >/dev/null 2>&1; true"
+    app_wait 30 state NeedsLogin || true
+
+    # The use: a browser on the host opens the link and lands on the login
+    # page of Headscale.
+    code=$(sl_make)
+    info "short link http://10.0.2.15:8765/$code (host: 127.0.0.1:$SL_HOST_PORT)"
+    page=$(mktemp)
+    local got
+    got=$(curl -s -L -m 20 -o "$page" -w '%{num_redirects} %{http_code} %{url_effective}' "http://127.0.0.1:$SL_HOST_PORT/$(tr a-z A-Z <<<"$code")")
+    info "browser: $got"
+    hcheck "the code (in capitals): one 302, straight to the login link" test "$got" = "1 200 $url"
+    hcheck "the browser shows Headscale's registration of this node" grep -q "${url##*/}" "$page"
+    rm -f "$page"
+    hcheck "used: the code at once again: no redirect (410, or no answer)" grep -qE '^(410|000) $' <<<"$(sl_curl "$code")"
+    hcheck "used: rule and listener gone" sl_wait_clean 10
+    hcheck "used: the code gets no answer any more" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    app_api status >/dev/null
+    hcheck "used: state used, the login waits for a confirmation" test "$(sl_short state) $(app_field confirm)" = "used pending"
+    check "used: tailscaled refuses incoming connections (ShieldsUp)" "$TS_BIN --socket=$TS_SOCK debug prefs | grep -q '\"ShieldsUp\": true'"
+
+    hcheck "Headscale registers the node (user demo)" hs_tool approve "$url"
+    hcheck "after the login the Kindle disconnects and asks (confirm ask)" app_wait 60 confirm ask
+    hcheck "the account shown is demo" test "$(app_field confirm_login)" = demo
+    hcheck "tailscaled is not connected while it asks (Stopped)" test "$(ts_state)" = Stopped
+    check "no tailnet DNS while it asks" '! grep -q "^nameserver 100.100.100.100" /var/run/resolv.conf'
+    hcheck "Yes, connect (login-confirm v=yes) accepted" app_job "login-confirm?v=yes"
+    hcheck "Connected after Yes" app_wait 90 state Running
+    check "Yes: incoming connections allowed again, the confirmation gone" "$TS_BIN --socket=$TS_SOCK debug prefs | grep -q '\"ShieldsUp\": false' && [ ! -e /var/local/tailscale/login-confirm ]"
+    hcheck "after the login: the link is dead" test "$(sl_curl "$code" | cut -d' ' -f1)" = 000
+    check "after the login: no firewall rule of the link, nothing listens on 8765" "$SL_CLEAN && ! netstat -ltn | grep -q '10.0.2.15:'"
+
+    # Disconnect: the states the page gets while it runs. Finger test of
+    # 2026-12-14: "Starting" and the QR code of the last login for a moment
+    # ("tailscaled -cleanup" of launch.sh stop counted as the daemon).
+    local p t
+    p=$(session_field port)
+    t=$(session_field token)
+    vm_ssh "rm -f /tmp/sl-states; (i=0; while [ \$i -lt 40 ]; do curl -s -m 5 'http://127.0.0.1:$p/api/status?t=$t' | sed -n 's/.*\"state\":\"\\([A-Za-z]*\\)\",\"ip\".*\"login_url\":\"\\([^\"]*\\)\".*/\\1 url=\\2/p' >>/tmp/sl-states; echo >>/tmp/sl-states; i=\$((i + 1)); done) </dev/null >/dev/null 2>&1 &"
+    sleep 2
+    hcheck "app: Disconnect (/api/stop) accepted" app_job stop
+    app_wait 60 job_running false || true
+    vm_wait_guest 120 '[ "$(grep -c . /tmp/sl-states)" -ge 30 ]' || true
+    info "states while disconnecting: $(vm_ssh 'grep . /tmp/sl-states | uniq -c | tr -s " " | tr "\n" ";"')"
+    check "Disconnect: never Starting, never a login link" '! grep -q "^Starting" /tmp/sl-states && ! grep -q "url=." /tmp/sl-states && grep -q "^Stopped" /tmp/sl-states'
+    info "Disconnect: \"Stopping\" seen $(vm_ssh 'grep -c "^Stopping" /tmp/sl-states') times (sampled every 2-3 s; the stop may be faster)"
+
+    # "No, sign out": a login through the short link into an account that
+    # is not the user's ends in a sign-out; the Kindle was never connected.
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh logout >/dev/null 2>&1; true"
+    hs_tool hs nodes list -o json 2>/dev/null | python3 -I -c 'import json, sys
+for n in json.load(sys.stdin) or []: print(n["id"])' | while read -r id; do hs_tool delete-node "$id" >>"$SC_LOG" 2>&1; done
+    hs_tool user other >>"$SC_LOG" 2>&1
+    hcheck "app: Connect again" app_job start
+    app_wait 120 job_running false || true
+    url=$(sl_login_url 120)
+    code=$(sl_make)
+    hcheck "second link: one 302 to the new login link" test "$(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://127.0.0.1:$SL_HOST_PORT/$code")" = "302 $url"
+    hcheck "someone else registers the node (user other)" hs_tool approve "$url" other
+    hcheck "the Kindle asks, account other" app_wait 60 confirm_login other
+    hcheck "No, sign out (login-confirm v=no) accepted" app_job "login-confirm?v=no"
+    hcheck "No: signed out (NeedsLogin), the confirmation gone" app_wait 60 state NeedsLogin
+    check "No: no confirmation left, tailscaled was not connected after the hold" '[ ! -e /var/local/tailscale/login-confirm ] && grep -q "user did not confirm the account other" /tmp/kindle-tailscale/kindle-tailscale.log'
+
+    # Clean up: sign out, the settings of before, Headscale removed.
+    vm_ssh "cd /tmp; sh $TS_PKG/launch.sh logout >/dev/null 2>&1; sh $TS_PKG/launch.sh stop >/dev/null 2>&1; rm -f /tmp/sl-states; lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home >/dev/null 2>&1; true"
+    ts_set extra_up_args ""
+    sl_wifi_down
+    vm_qmp hmp "hostfwd_remove wifi tcp:127.0.0.1:$SL_HOST_PORT" >>"$SC_LOG" 2>&1
     hs_tool down >>"$SC_LOG" 2>&1
 }
 
@@ -1100,7 +1308,7 @@ optional_ready() {
     local m=$1 s out=""
     shift
     for s in "$@"; do
-        if { [ "$s" = ts_headscale ] || [ "$s" = ts_kmod ]; } && ! command -v podman >/dev/null 2>&1; then
+        if { [ "$s" = ts_headscale ] || [ "$s" = ts_kmod ] || [ "$s" = ts_shortlink ]; } && ! command -v podman >/dev/null 2>&1; then
             printf '%-12s %-14s SKIP (needs podman for tools/headscale/headscale.sh)\n' "$m" "$s" | tee -a "$SUMMARY" >&2
             continue
         fi

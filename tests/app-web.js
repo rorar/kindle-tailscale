@@ -877,9 +877,137 @@ function failStatus(p) {
 (function () {
     var p = page();
     p.answerAll("status", status({ state: "NeedsLogin", running: true, login_url: "https://login.tailscale.com/a/0123456789abcdef" }));
-    check("the login card shows the QR code and link", !p.hidden("login-card") && p.ids["login-url"].textContent.indexOf("https://login") === 0);
+    check("the login card shows the QR code", !p.hidden("login-card") && !p.hidden("qr") && /qr\.gif/.test(p.ids.qr.innerHTML));
     p.tap("main");
     check("the main button connects when a login is needed", !!p.pending("start"));
+}());
+
+// ------------------------------------------------------------ login: address to type, short link, confirmation (WP11)
+
+var LOGIN = "https://login.tailscale.com/a/0123456789abcdef";
+function needsLogin(extra) {
+    var e = { state: "NeedsLogin", running: true, login_url: LOGIN, login_host: "login.tailscale.com",
+              short: { state: "", link: "", code: "", left: 0, host: "", reason: "" }, confirm: "", confirm_login: "", confirm_tailnet: "" }, k;
+    for (k in extra || {}) { if (extra.hasOwnProperty(k)) { e[k] = extra[k]; } }
+    return status(e);
+}
+function readyShort() { return { state: "ready", link: "http://10.0.2.15:8765/k7m4q", code: "k7m4q", left: 290, host: "login.tailscale.com", reason: "" }; }
+// push(p, status): the next poll of the page gets this status.
+function push(p, st) { p.advance(11000); return p.answerAll("status", st); }
+function textOf(p, id) { return p.ids[id] ? p.ids[id].innerHTML.replace(/<[^>]*>/g, "") : ""; }
+
+(function () {
+    var p = page(), more, r;
+    p.answerAll("status", needsLogin());
+    more = p.ids["login-more"].innerHTML;
+    check("the address to type: without https://, the last part in groups of four",
+          /<div class="uhead">login\.tailscale\.com\/a\/<\/div>/.test(more) &&
+          /<span class="ug">0123<\/span><span class="ug">4567<\/span><span class="ug">89ab<\/span><span class="ug">cdef<\/span>/.test(more));
+    check("the short link is only offered, not made", !!p.ids["lg-sl-offer"] && /Short link for this Wi-Fi/.test(textOf(p, "lg-sl-offer")) && !p.pending("shortlink"));
+    p.tap("lg-sl-offer");
+    check("Short link asks first: Create a short link?, names the target and the risk",
+          p.AK.dialogOpen() && /Create a short link\?/.test(p.ids["ak-overlay"].innerHTML) &&
+          /leads to login\.tailscale\.com/.test(p.ids["ak-overlay"].innerHTML) && /not encrypted/.test(p.ids["ak-overlay"].innerHTML) && !p.pending("shortlink"));
+    p.tap("sl-cancel");
+    check("Cancel makes no link", !p.AK.dialogOpen() && !p.pending("shortlink"));
+    p.tap("lg-sl-offer");
+    p.tap("sl-create");
+    r = p.pending("shortlink");
+    check("Create link asks the app server for the short link", !p.AK.dialogOpen() && !!r && !/shortlink-close/.test(r.url));
+    check("Create link: at once 'being made'", /The short link is being made/.test(p.ids["login-more"].innerHTML) && p.hidden("qr"));
+    r.answer(200, needsLogin({ short: readyShort() }));
+    more = p.ids["login-more"].innerHTML;
+    check("the short link shows large, the code in bold, instead of the QR code",
+          /<div class="slink">http:\/\/10\.0\.2\.15:8765\/<b>k7m4q<\/b><\/div>/.test(more) && p.hidden("qr"));
+    check("it says once, the minutes left and the target", /Works once, for 5 more minutes\. Leads to login\.tailscale\.com\./.test(more));
+    push(p, needsLogin({ short: { state: "ready", link: "http://10.0.2.15:8765/k7m4q", code: "k7m4q", left: 59, host: "login.tailscale.com", reason: "" } }));
+    check("one minute left", /for 1 more minutes/.test(p.ids["login-more"].innerHTML));
+    p.tap("lg-sl-close");
+    check("Close link closes it", !!p.pending("shortlink-close"));
+    check("Close link: at once closed on the screen", /The short link was closed\./.test(p.ids["login-more"].innerHTML) && !/slink/.test(p.ids["login-more"].innerHTML));
+    p.answerAll("shortlink-close", needsLogin({ short: { state: "closed", link: "", code: "", left: 0, host: "login.tailscale.com", reason: "" } }));
+    check("after Close link: QR code and address again, New short link", !p.hidden("qr") && /The short link was closed\./.test(p.ids["login-more"].innerHTML) &&
+          /New short link/.test(textOf(p, "lg-sl-offer")));
+    push(p, needsLogin({ short: { state: "expired", link: "", code: "", left: 0, host: "login.tailscale.com", reason: "" } }));
+    check("an expired link says so", /The short link expired\./.test(p.ids["login-more"].innerHTML));
+    push(p, needsLogin({ short: { state: "fails", link: "", code: "", left: 0, host: "login.tailscale.com", reason: "" } }));
+    check("too many wrong codes say so", /too many wrong codes/.test(p.ids["login-more"].innerHTML));
+    push(p, needsLogin({ short: { state: "error", link: "", code: "", left: 0, host: "", reason: "nowifi" } }));
+    check("no Wi-Fi: the reason", /no address in a home Wi-Fi/.test(p.ids["login-more"].innerHTML));
+    push(p, needsLogin({ confirm: "pending", short: { state: "used", link: "", code: "", left: 0, host: "login.tailscale.com", reason: "" } }));
+    check("a used link: log in in the browser, no QR code, no link", /The link was opened/.test(p.ids["login-more"].innerHTML) && p.hidden("qr") &&
+          !/slink/.test(p.ids["login-more"].innerHTML));
+}());
+
+(function () {
+    var p = page();
+    p.answerAll("status", status({ state: "Stopped", running: true, login_url: "", confirm: "ask", confirm_login: "demo@demo.example", confirm_tailnet: "demo.example",
+                                   short: { state: "used", link: "", code: "", left: 0, host: "", reason: "" } }));
+    check("confirmation: the state says Confirm the account", p.ids["state-text"].textContent === "Confirm the account");
+    check("confirmation: account and tailnet, the question, no main button", /Is this your Tailscale account\?/.test(p.ids["login-more"].innerHTML) &&
+          /Account: demo@demo\.example/.test(p.ids["login-more"].innerHTML) && /Tailnet: demo\.example/.test(p.ids["login-more"].innerHTML) && p.hidden("main"));
+    check("confirmation: No is the danger button, Yes the next step", /danger/.test(p.ids["lg-cf-no"].className) && /(^| )ok( |$)/.test(p.ids["lg-cf-yes"].className));
+    p.tap("lg-cf-no");
+    check("No signs out (login-confirm v=no)", !!p.pending("login-confirm") && /login-confirm\?v=no&/.test(p.pending("login-confirm").url));
+    p.answerAll("login-confirm", { ok: true, job: "login-confirm" });
+    p.tap("lg-cf-yes");
+    check("Yes connects (login-confirm v=yes)", /login-confirm\?v=yes&/.test(p.pending("login-confirm").url));
+}());
+
+// Finger test of 2026-12-14: Disconnect showed "Starting …" (German: the
+// QR code of the last login) for a moment. While launch.sh stop ends
+// tailscaled the status says Stopping and has no login link.
+(function () {
+    var p = page();
+    p.answerAll("status", status());
+    p.tap("main");
+    check("Disconnect sends stop", !!p.pending("stop"));
+    p.answerAll("stop", { ok: true, job: "stop" });
+    p.advance(600);
+    push(p, status({ state: "Stopping", running: true, ip: "", job: "stop", job_running: true, job_output: "Stopping Tailscale ..." }));
+    push(p, status({ state: "Stopping", running: false, ip: "", job: "stop", job_running: false }));
+    check("Stopping after the job ended (one status): Please wait, not Disconnect", p.ids.main.textContent === "Please wait …");
+    check("while disconnecting: Disconnecting …, no Starting, no login card",
+          p.ids["state-text"].textContent === "Disconnecting …" && !/Start/.test(p.ids["state-text"].textContent) && p.hidden("login-card"));
+    push(p, status({ state: "Stopped", running: false, ip: "", job: "stop", job_running: false }));
+    check("after it: Off, Connect, no login card", p.ids["state-text"].textContent === "Off" && p.ids.main.textContent === "Connect" && p.hidden("login-card"));
+    var q = page("de");
+    push(q, status({ lang: "de", state: "Stopping", running: true, ip: "", job: "stop", job_running: true }));
+    check("German: Trenne …", q.ids["state-text"].textContent === "Trenne …" && q.hidden("login-card"));
+}());
+
+(function () {
+    // Headscale: the code after the last "-" in groups; the output of
+    // Connect with the same link is not shown below the card.
+    var p = page();
+    p.answerAll("status", needsLogin({ login_url: "http://127.0.0.1:18090/register/hskey-authreq-Ab12Cd34Ef56", login_host: "127.0.0.1:18090",
+                                       job: "start", job_running: false, job_output: "Log in on your phone or PC:\nhttp://127.0.0.1:18090/register/hskey-authreq-Ab12Cd34Ef56" }));
+    check("Headscale link: http:// stays, the code after the last - in groups",
+          /<div class="uhead">http:\/\/127\.0\.0\.1:18090\/register\/hskey-authreq-<\/div><div class="ucode"><span class="ug">Ab12<\/span><span class="ug">Cd34<\/span><span class="ug">Ef56<\/span>/.test(p.ids["login-more"].innerHTML));
+    check("the output of Connect is not shown again below the login card", p.hidden("job"));
+    push(p, status({ job: "login-confirm", job_running: false, job_output: "Address: 100.64.0.1" }));
+    check("after Yes and Connected no output of the job", p.hidden("job") && p.hidden("login-card"));
+}());
+
+(function () {
+    // The assistant, step 4: the same parts, the short link on request.
+    var p = page(), i;
+    p.answerAll("status", needsLogin({ onboarding: "new" }));
+    for (i = 0; i < 3; i++) { p.tap("ob-next"); }
+    check("assistant step 4 shows the QR code, the address and the short link offer",
+          /Step 4 of 9/.test(p.ids["ak-overlay"].innerHTML) && !!p.ids.obqr && /class="ucode"/.test(p.ids["ak-overlay"].innerHTML) && !!p.ids["ob-sl-offer"]);
+    p.tap("ob-sl-offer");
+    check("assistant: Short link asks first", /Create a short link\?/.test(p.ids["ak-overlay"].innerHTML));
+    p.tap("sl-cancel");
+    check("assistant: Cancel comes back to step 4", /Step 4 of 9/.test(p.ids["ak-overlay"].innerHTML) && !p.pending("shortlink"));
+    p.tap("ob-sl-offer");
+    p.tap("sl-create");
+    p.pending("shortlink").answer(200, needsLogin({ onboarding: "new", short: readyShort() }));
+    check("assistant: the short link in step 4, no Connect while it runs", /Step 4 of 9/.test(p.ids["ak-overlay"].innerHTML) &&
+          /<b>k7m4q<\/b>/.test(p.ids["ak-overlay"].innerHTML) && !!p.ids["ob-sl-close"] && !/data-a="run:start"/.test(p.ids["ak-overlay"].innerHTML));
+    var q = page("de");
+    push(q, needsLogin({ lang: "de" }));
+    check("German: Kurzlink für dieses WLAN …", textOf(q, "lg-sl-offer") === "Kurzlink für dieses WLAN …");
 }());
 
 (function () {

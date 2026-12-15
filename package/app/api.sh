@@ -20,11 +20,25 @@ status_json() {
     _self=""
     _tagged=false
     _expiry=""
-    if daemon_pid >/dev/null; then
+    # A short link whose controller was killed: listener and firewall rule
+    # go now.
+    shortlink_reap
+    # While "launch.sh stop" ends tailscaled (and runs "tailscaled
+    # -cleanup"), tailscaled answers nothing; that is not "Starting"
+    # (finger test 2026-12-14: Disconnect showed "Starting" and the QR code
+    # of the last login for a moment).
+    if stopping_now; then
+        _state=Stopping
+    elif daemon_pid >/dev/null; then
         _running=true
         # One start of the tailscale program for all of its fields.
         _self=$(self_status)
         _state=$(state_of "$_self")
+        # A login that waits for the user's confirmation stays disconnected.
+        if [ "$_state" = Running ] && login_confirm_hold; then
+            _self=$(self_status)
+            _state=$(state_of "$_self")
+        fi
         [ -n "$_state" ] || _state=Starting
         _ip=$(ip4_of "$_self")
         tagged_of "$_self" && _tagged=true
@@ -32,9 +46,17 @@ status_json() {
     fi
     _bin=false
     _tsver=$(ts_version_cached) && _bin=true
+    # The login link only while a login is needed; once connected, the
+    # link of the last login is gone (an old QR code showed for a moment
+    # when disconnecting).
     _url=""
-    [ "$_state" != Running ] && _url=$(head -n 1 "$LOGIN_URL_FILE" 2>/dev/null)
-    printf '{"ok":true,%s,"kernel_ok":%s,"kernel_level":%s,"kernel_usable":%s,"old_kernel":%s,"kernel":%s,"kernel_short":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"mode_setting":%s,"tun_reason":%s,"tun_module":%s,"tun_system":%s,"custom_ko":%s,"custom_vermagic":%s,"custom_same_kernel":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"taildrop_dir":%s,"taildrop_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,%s}' \
+    if [ "$_state" = NeedsLogin ]; then
+        _url=$(head -n 1 "$LOGIN_URL_FILE" 2>/dev/null)
+        valid_login_url "$_url" || _url=""
+    elif [ "$_state" = Running ]; then
+        rm -f "$LOGIN_URL_FILE"
+    fi
+    printf '{"ok":true,%s,"kernel_ok":%s,"kernel_level":%s,"kernel_usable":%s,"old_kernel":%s,"kernel":%s,"kernel_short":%s,"binaries":%s,"running":%s,"state":%s,"ip":%s,"hostname":%s,"mode":%s,"mode_setting":%s,"tun_reason":%s,"tun_module":%s,"tun_system":%s,"custom_ko":%s,"custom_vermagic":%s,"custom_same_kernel":%s,"proxy":%s,"ts_version":%s,"autostart":%s,"quick_actions":%s,"ssh":%s,"auto_update":%s,"onboarding":%s,"tagged":%s,"key_expiry":%s,"expiry_note":%s,"taildrop_dir":%s,"taildrop_note":%s,"koreader":%s,"koreader_restorable":%s,"koreader_running":%s,"update_note":%s,"login_url":%s,"login_host":%s,%s,"confirm":%s,"confirm_login":%s,"confirm_tailnet":%s,%s}' \
         "$(kit_status_fields)" "$(json_bool kernel_ok)" "$(json_str "$(kernel_level)")" "$(json_bool kernel_usable)" \
         "$(json_str "$(get old_kernel)")" "$(json_str "$(sys uname -r)")" "$(json_str "$(kernel_short)")" \
         "$_bin" "$_running" \
@@ -55,6 +77,9 @@ status_json() {
         "$(json_str "$(koreader_proxy_state)")" "$([ -f "$KO_PREV" ] && echo true || echo false)" \
         "$(json_bool koreader_running)" \
         "$(json_str "$(tail -n 1 "$UPDATE_LOG" 2>/dev/null)")" "$(json_str "$_url")" \
+        "$(json_str "$([ -n "$_url" ] && login_host_of "$_url")")" "$(shortlink_fields)" \
+        "$(json_str "$(login_confirm_state)")" "$(json_str "$(login_confirm_field login)")" \
+        "$(json_str "$(login_confirm_field tailnet)")" \
         "$(job_fields)"
 }
 
@@ -126,6 +151,33 @@ app_route() {
                 sleep 1
             fi
             reply "200 OK" "$(status_json)" ;;
+        shortlink)
+            # "Short link" in the login: the controller makes it in the
+            # background (launch.sh shortlink-serve); the answer comes when
+            # the link is ready or could not be made (short.state error,
+            # short.reason).
+            shortlink_reap
+            if sl_alive; then
+                case "$(sl_get state)" in starting|ready) reply "200 OK" "$(status_json)" ;; esac
+            fi
+            [ "$(login_confirm_state)" = ask ] && fail "409 Conflict" "confirm"
+            rm -rf "$SL_DIR"
+            ak_spawn sh "$AK_LAUNCH" shortlink-serve app
+            _sn=0
+            while [ "$_sn" -lt 16 ]; do
+                sys usleep 500000 2>/dev/null || sleep 1
+                _sn=$((_sn + 1))
+                case "$(sl_get state)" in ready|error) break ;; esac
+            done
+            reply "200 OK" "$(status_json)" ;;
+        shortlink-close)
+            shortlink_close closed
+            reply "200 OK" "$(status_json)" ;;
+        login-confirm)
+            # The answer to "Is this your account?": yes connects, no signs out.
+            _v=$(param v)
+            case "$_v" in yes|no) ;; *) fail "400 Bad Request" "value" ;; esac
+            start_job login-confirm "$_v" ;;
         rollback)
             _v=$(param v)
             valid_version "$_v" || fail "400 Bad Request" "version"

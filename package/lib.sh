@@ -299,7 +299,8 @@ require_runtime() {
 # daemon starts children of the same program ("tailscaled be-child
 # ssh-monitor", and for a moment a plain fork before that); pidof lists
 # them too. A child of a tailscaled is never the daemon, nor is a process
-# that ended between pidof and the look at it.
+# that ended between pidof and the look at it, nor "tailscaled -cleanup"
+# of "launch.sh stop" (the app showed "Starting" for it, 2026-12-14).
 daemon_pid() {
     _p=$(cat "$RUN_DIR/tailscaled.pid" 2>/dev/null)
     if [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null; then
@@ -312,7 +313,7 @@ daemon_pid() {
         _dpp=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$_dp/status" 2>/dev/null)
         [ -n "$_dpp" ] && case "$_da" in *" $_dpp "*) continue ;; esac
         case " $(tr '\000' ' ' <"/proc/$_dp/cmdline" 2>/dev/null)" in
-            " "|*" be-child "*) ;;  # ended meanwhile, or a helper
+            " "|*" be-child "*|*" -cleanup "*) ;;  # ended meanwhile, a helper, or the cleanup of "launch.sh stop"
             *) _p=$_dp; break ;;
         esac
     done
@@ -1321,4 +1322,319 @@ probe() {
     valid_probe_url "$1" || { echo 000; return 1; }
     _code=$(curl -s -o /dev/null -m 15 -x "http://$(get proxy)" -w '%{http_code}' "$1" 2>/dev/null)
     echo "${_code:-000}"
+}
+
+# ---------------------------------------------------------------- login links
+#
+# tailscale up prints the login link of the control server: Tailscale
+# (login.tailscale.com) or the server of --login-server in extra_up_args
+# (Headscale, for example). Only links to these servers are shown, made
+# into a short link or followed.
+
+# login_server prints the URL of --login-server in extra_up_args, or nothing.
+login_server() {
+    get extra_up_args | awk '{ for (i = 1; i <= NF; i++) {
+        if ($i ~ /^--login-server=/) { sub(/^--login-server=/, "", $i); print $i; exit }
+        if ($i == "--login-server" && i < NF) { print $(i + 1); exit } } }'
+}
+
+# login_origins prints the origins (scheme://host[:port]) a login link may
+# point to, one per line: login.tailscale.com, and the configured login
+# server, if there is one.
+login_origins() {
+    echo https://login.tailscale.com
+    _lsv=$(login_server)
+    case "$_lsv" in http://?*|https://?*) ;; *) return 0 ;; esac
+    _lso=${_lsv#*://}
+    _lso=${_lso%%/*}
+    case "$_lso" in ""|*[!A-Za-z0-9.:-]*) return 0 ;; esac
+    echo "${_lsv%%://*}://$_lso"
+}
+
+# valid_login_url URL returns 0 if URL is a login link to one of the
+# login_origins: the origin, "/", then only A-Z a-z 0-9 / _ . ~ -, at most
+# 300 bytes.
+valid_login_url() {
+    [ "${#1}" -le 300 ] || return 1
+    for _lvo in $(login_origins); do
+        case "$1" in
+            "$_lvo"/?*)
+                case "${1#"$_lvo"/}" in *[!A-Za-z0-9/_.~-]*) return 1 ;; esac
+                return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# login_host_of URL prints host[:port] of a URL (the target that the app
+# shows next to a login link).
+login_host_of() {
+    _lh=${1#*://}
+    echo "${_lh%%/*}"
+}
+
+# ---------------------------------------------------------------- short link
+#
+# For a login without a phone camera: on request, the app makes a short
+# link in the Wi-Fi, http://<Wi-Fi address>:<port>/<code>, that leads
+# once to the login link (302). The controller (launch.sh shortlink-serve)
+# runs a listener on the Wi-Fi address only (busybox tcpsvd with
+# app/shortlink-http.sh) and opens the port in the firewall for the own
+# subnet only. Everything ends after SL_TTL seconds, after the first use,
+# after SL_MAX_FAILS wrong codes, when the app closes, when the login is
+# done, or on "Close link". A controller that was killed is cleaned up by
+# shortlink_reap (status, start, stop, every request). The state is in
+# tmpfs, the firewall rule in memory: a restart leaves nothing.
+#
+# A used link puts the Kindle into "confirm the account" (LOGIN_CONFIRM_FILE,
+# kept across restarts): the link travels over the Wi-Fi without
+# encryption, so someone in the same Wi-Fi could log the Kindle into
+# another account with it. Until the user confirms the account on the
+# Kindle, tailscaled refuses incoming connections (--shields-up), the
+# tailnet DNS is not used, and a connection is ended at once
+# (login_confirm_hold): the Kindle is in no tailnet the user did not see.
+
+SL_DIR=$RUN_DIR/shortlink
+LOGIN_CONFIRM_FILE=$STATE_DIR/login-confirm
+SL_PORT=${KTS_SL_PORT:-8765}
+SL_TTL=${KTS_SL_TTL:-300}
+SL_MAX_FAILS=10
+SL_IF=${KTS_SL_IF:-wlan0}
+# 31 characters without 0 o 1 l i; 5 of them: 28.6 million codes.
+SL_ALPHABET=23456789abcdefghjkmnpqrstuvwxyz
+SL_LEN=5
+
+# sl_code prints a new code: SL_LEN characters of SL_ALPHABET from
+# /dev/urandom (bytes from 248 on are dropped, so each character is
+# equally likely).
+sl_code() {
+    _slc=$(od -An -tu1 -N64 /dev/urandom | tr -s ' ' '\n' |
+        awk -v a="$SL_ALPHABET" -v n="$SL_LEN" 'NF && $1 < 248 && length(s) < n { s = s substr(a, ($1 % 31) + 1, 1) } END { print s }')
+    [ "${#_slc}" = "$SL_LEN" ] || return 1
+    echo "$_slc"
+}
+
+# valid_ipv4 IP returns 0 for four numbers 0-255.
+valid_ipv4() {
+    echo "$1" | awk -F. 'NF != 4 { exit 1 } { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255 || length($i) > 3) exit 1 }'
+}
+
+# ip_net IP PREFIX prints the network address (octet by octet: busybox ash
+# on a Kindle computes with 32-bit signed numbers).
+ip_net() {
+    echo "$1" | awk -F. -v p="$2" '{ o = ""
+        for (i = 1; i <= 4; i++) { b = p - (i - 1) * 8
+            if (b >= 8) v = $i; else if (b <= 0) v = 0; else { k = 2 ^ (8 - b); v = $i - $i % k }
+            o = o (i > 1 ? "." : "") v }
+        print o }'
+}
+
+# ip_in_net IP NET PREFIX returns 0 if IP is in NET/PREFIX.
+ip_in_net() {
+    valid_ipv4 "$1" && [ "$(ip_net "$1" "$3")" = "$2" ]
+}
+
+# mask_prefix 255.255.255.0 prints 24.
+mask_prefix() {
+    echo "$1" | awk -F. '{ n = 0; for (i = 1; i <= 4; i++) { v = $i; while (v > 0) { n += v % 2; v = int(v / 2) } } print n }'
+}
+
+# private_ipv4 IP returns 0 for an address of a home or office network
+# (10/8, 172.16/12, 192.168/16).
+private_ipv4() {
+    case "$1" in
+        10.*|192.168.*) return 0 ;;
+        172.*) _pa=${1#172.}; _pa=${_pa%%.*}; [ "$_pa" -ge 16 ] && [ "$_pa" -le 31 ] ;;
+        *) return 1 ;;
+    esac
+}
+
+# wifi_addr prints "IP PREFIX" of the Wi-Fi interface (SL_IF), or returns
+# 1 if it has no private IPv4 address in a network of /16 to /30.
+wifi_addr() {
+    _wa=$(sys ip -4 -o addr show dev "$SL_IF" 2>/dev/null |
+        sed -n 's/.* inet \([0-9.]*\)\/\([0-9]*\).*/\1 \2/p' | head -n 1)
+    if [ -z "$_wa" ]; then
+        _wi=$(sys ifconfig "$SL_IF" 2>/dev/null)
+        _wip=$(printf '%s\n' "$_wi" | sed -n 's/.*inet addr: *\([0-9.]*\).*/\1/p' | head -n 1)
+        _wm=$(printf '%s\n' "$_wi" | sed -n 's/.*Mask: *\([0-9.]*\).*/\1/p' | head -n 1)
+        [ -n "$_wip" ] && valid_ipv4 "$_wm" && _wa="$_wip $(mask_prefix "$_wm")"
+    fi
+    _wip=${_wa% *}
+    _wp=${_wa#* }
+    valid_ipv4 "$_wip" && private_ipv4 "$_wip" || return 1
+    case "$_wp" in ""|*[!0-9]*) return 1 ;; esac
+    [ "$_wp" -ge 16 ] && [ "$_wp" -le 30 ] || return 1
+    echo "$_wip $_wp"
+}
+
+# sl_get NAME prints a value of the short link (SL_DIR/NAME).
+sl_get() { head -n 1 "$SL_DIR/$1" 2>/dev/null; }
+
+# sl_rule -I|-D|-C IF NET PREFIX IP PORT: the firewall rule of the short
+# link: TCP to IP:PORT on IF, only from NET/PREFIX.
+sl_rule() {
+    sys iptables "$1" INPUT -i "$2" -p tcp -s "$3/$4" -d "$5" --dport "$6" -j ACCEPT 2>/dev/null
+}
+
+# sl_unfirewall removes the rule of the short link as often as it is there.
+sl_unfirewall() {
+    [ "$(sl_get rule)" = 1 ] || return 0
+    _sun=0
+    while sl_rule -D "$SL_IF" "$(sl_get net)" "$(sl_get prefix)" "$(sl_get ip)" "$(sl_get port)" && [ "$_sun" -lt 10 ]; do
+        _sun=$((_sun + 1))
+    done
+    rm -f "$SL_DIR/rule"
+    log "shortlink: firewall rule removed"
+}
+
+# sl_pid_ok FILE returns 0 if the PID in FILE runs.
+sl_pid_ok() {
+    _spo=$(head -n 1 "$1" 2>/dev/null)
+    case "$_spo" in ""|*[!0-9]*) return 1 ;; esac
+    kill -0 "$_spo" 2>/dev/null
+}
+
+# stopping_now returns 0 while "launch.sh stop" ends tailscaled: the PID in
+# RUN_DIR/stopping runs, and it is launch.sh (PIDs are used again).
+stopping_now() {
+    sl_pid_ok "$RUN_DIR/stopping" || return 1
+    case "$(tr '\000' ' ' <"/proc/$(head -n 1 "$RUN_DIR/stopping")/cmdline" 2>/dev/null)" in
+        *launch.sh*) return 0 ;;
+    esac
+    return 1
+}
+
+# sl_alive returns 0 while the controller of the short link runs.
+sl_alive() { sl_pid_ok "$SL_DIR/pid"; }
+
+# sl_listener_stop ends the listener and removes the firewall rule; the
+# result STATE (expired, used, closed, fails, login, wifi, error) stays
+# for the app. Safe to call more than once and from any process.
+sl_listener_stop() {
+    [ -d "$SL_DIR" ] || return 0
+    if sl_pid_ok "$SL_DIR/tcpsvd.pid"; then
+        kill "$(sl_get tcpsvd.pid)" 2>/dev/null
+        log "shortlink: listener ended ($1)"
+    fi
+    rm -f "$SL_DIR/tcpsvd.pid"
+    sl_unfirewall
+    case "$(sl_get state)" in starting|ready) echo "$1" >"$SL_DIR/state" ;; esac
+    rm -f "$SL_DIR/code"
+}
+
+# shortlink_reap cleans up after a controller that ended without doing it
+# (killed with SIGKILL, for example): listener, firewall rule, code.
+shortlink_reap() {
+    [ -d "$SL_DIR" ] || return 0
+    sl_alive && return 0
+    [ -f "$SL_DIR/tcpsvd.pid" ] || [ -f "$SL_DIR/rule" ] || [ -f "$SL_DIR/code" ] || return 0
+    log "shortlink: the controller is gone; cleaning up"
+    sl_listener_stop closed
+}
+
+# shortlink_close [REASON] asks the controller to end the link (Close link,
+# stop, sign out) and cleans up itself if it does not within 3 s.
+shortlink_close() {
+    [ -d "$SL_DIR" ] || return 0
+    sl_alive || { shortlink_reap; return 0; }
+    case "$(sl_get state)" in starting|ready) ;; *) return 0 ;; esac
+    echo "${1:-closed}" >"$SL_DIR/close"
+    _scn=0
+    while [ -f "$SL_DIR/tcpsvd.pid" ] && [ "$_scn" -lt 6 ]; do
+        sys usleep 500000 2>/dev/null || sleep 1
+        _scn=$((_scn + 1))
+    done
+    sl_listener_stop "${1:-closed}"
+}
+
+# shortlink_fields prints the field "short" of the app status: state,
+# link, code, seconds left, target host of the link.
+shortlink_fields() {
+    _sfs=$(sl_get state)
+    _sfl=""
+    _sfleft=0
+    if [ "$_sfs" = ready ]; then
+        _sfl="http://$(sl_get ip):$(sl_get port)/$(sl_get code)"
+        _sfleft=$(($(sl_get expires) - $(date +%s)))
+        [ "$_sfleft" -ge 0 ] || _sfleft=0
+    fi
+    printf '"short":{"state":%s,"link":%s,"code":%s,"left":%s,"host":%s,"reason":%s}' \
+        "$(json_str "$_sfs")" "$(json_str "$_sfl")" \
+        "$(json_str "$([ "$_sfs" = ready ] && sl_get code)")" "$_sfleft" \
+        "$(json_str "$(sl_get host)")" "$(json_str "$(sl_get reason)")"
+}
+
+# ---------------------------------------------------------------- account confirmation
+
+# login_confirm_state prints "" (nothing to confirm), "pending" (a short
+# link was used, the login is not done yet) or "ask" (logged in; the app
+# asks whether the account is the user's).
+login_confirm_state() {
+    [ -f "$LOGIN_CONFIRM_FILE" ] || return 0
+    if grep -q '^held=1' "$LOGIN_CONFIRM_FILE"; then echo ask; else echo pending; fi
+}
+
+# login_confirm_field NAME prints login or tailnet of the held login.
+login_confirm_field() {
+    sed -n "s/^$1=//p" "$LOGIN_CONFIRM_FILE" 2>/dev/null | head -n 1
+}
+
+# login_dns_off: while a login waits for the confirmation, the Kindle does
+# not ask the tailnet's resolver (100.100.100.100, set by dns_apply in
+# launch.sh when TUN started): the Wi-Fi resolver file comes back.
+login_dns_off() {
+    _ldr=$KT_ROOT/var/run/resolv.conf
+    [ -f "$RUN_DIR/resolv.wifi" ] && grep -q "^nameserver 100\.100\.100\.100" "$_ldr" 2>/dev/null || return 0
+    cat "$RUN_DIR/resolv.wifi" >"$_ldr" && rm -f "$RUN_DIR/resolv.wifi"
+    log "dns: wifi resolver restored (login waits for confirmation)"
+}
+
+# login_confirm_start marks that the login link went over the Wi-Fi: from
+# now on the login waits for the user's confirmation, and tailscaled
+# accepts no incoming connections.
+login_confirm_start() {
+    mkdir -p "$STATE_DIR"
+    [ -f "$LOGIN_CONFIRM_FILE" ] || echo "since=$(date +%s)" >"$LOGIN_CONFIRM_FILE"
+    chmod 600 "$LOGIN_CONFIRM_FILE" 2>/dev/null
+    run_limited 15 ts set --shields-up=true </dev/null >/dev/null 2>&1
+    login_dns_off
+    log "login: confirmation needed (login link went over the Wi-Fi), shields up"
+}
+
+# json_text_field JSON KEY prints the first string value of "KEY" in JSON
+# (letters, digits and . _ @ + - only: the names shown on the screen).
+json_text_field() {
+    printf '%s\n' "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\\([A-Za-z0-9._@+ -]*\\)\".*/\\1/p" | head -n 1
+}
+
+# login_confirm_hold: while a confirmation is due and tailscaled reached
+# Running, note the account and the tailnet and disconnect at once
+# (tailscale down keeps the login). Returns 0 if it disconnected.
+login_confirm_hold() {
+    [ -f "$LOGIN_CONFIRM_FILE" ] || return 1
+    _lch=$(self_status)
+    [ "$(state_of "$_lch")" = Running ] || return 1
+    run_limited 20 ts down </dev/null >/dev/null 2>&1
+    login_dns_off
+    # The login name of the own user: the entry of "User" with the UserID
+    # of Self. The JSON of status --json lists it after "User": {.
+    _lcu=$(printf '%s\n' "$_lch" | sed -n 's/.*"UserID"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' | head -n 1)
+    _lcl=$(printf '%s\n' "$_lch" | awk -v id="$_lcu" '
+        /"User"[[:space:]]*:/ { u = 1 }
+        u && $0 ~ "\"ID\"[[:space:]]*:[[:space:]]*" id "[,}]?[[:space:]]*$" { m = 1 }
+        u && m && /"LoginName"/ { sub(/.*"LoginName"[[:space:]]*:[[:space:]]*"/, ""); sub(/".*/, ""); print; exit }')
+    case "$_lcl" in *[!A-Za-z0-9._@+-]*) _lcl="" ;; esac
+    _lct=$(printf '%s\n' "$_lch" | awk '/"CurrentTailnet"/ { c = 1 } c && /"Name"/ { sub(/.*"Name"[[:space:]]*:[[:space:]]*"/, ""); sub(/".*/, ""); print; exit }')
+    case "$_lct" in *[!A-Za-z0-9._@+-]*) _lct="" ;; esac
+    {
+        grep '^since=' "$LOGIN_CONFIRM_FILE"
+        echo "held=1"
+        echo "login=$_lcl"
+        echo "tailnet=$_lct"
+        echo "dns=$(json_text_field "$_lch" MagicDNSSuffix)"
+    } >"$LOGIN_CONFIRM_FILE.new" && mv -f "$LOGIN_CONFIRM_FILE.new" "$LOGIN_CONFIRM_FILE"
+    rm -f "$LOGIN_URL_FILE"
+    log "login: logged in as ${_lcl:-?} (tailnet ${_lct:-?}); disconnected until the user confirms"
+    return 0
 }

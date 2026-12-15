@@ -21,11 +21,11 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 <sub>Screenshots from the emulator (Paperwhite 4, firmware 5.18.1, no network, not logged in). The device name is the default, kindle.</sub>
 
 <p>
-<img src="docs/images/connect/connect.gif" width="300" alt="Animation: Connect, the app shows a QR code and the login link, after the login Connected with address 100.64.0.1, device kindle, mode tun and the proxy for KOReader, then Disconnect">
+<img src="docs/images/connect/connect.gif" width="300" alt="Animation: Connect, the app shows a QR code, the login link in groups of four and the button Short link for this Wi-Fi; Create a short link? with Create link; the short link http://10.0.2.15:8765/ with a 5-character code; the link was opened in a browser; Is this your Tailscale account? demo, Yes, connect; Connected with address 100.64.0.2; Disconnect, Disconnecting, Off">
 <img src="docs/images/app/scroll.gif" width="300" alt="Animation: the app page from top to bottom: state, Disconnect, Taildrop, target folder, Tailscale programs, app updates, proxy in KOReader, autostart, quick actions, device name, network mode, Tailscale SSH, sign out, language, setup assistant, info">
 </p>
 
-<sub>Connecting and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the address 100.64.0.1 comes from that server, and the login link, shaped like Tailscale's, ended with it.</sub>
+<sub>Connecting with the short link and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the login link, the account demo and the address come from that server; a browser on the PC opened the short link through the emulated Wi-Fi.</sub>
 
 <p>
 <img src="docs/images/onboarding/assistant.gif" width="300" alt="Animation: the setup assistant from step 1 to 9: language, check of the Kindle, Tailscale programs, login with QR code, Connected, network mode, KOReader, book server test, quick actions, autostart; at the end the app is connected">
@@ -40,7 +40,7 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 
 - **App "Tailscale":** one single entry in the library, the state at a glance with a status icon, and one button to connect and disconnect
 - **Setup assistant:** 9 steps from the language to the autostart, with login, network mode, KOReader proxy, and a test of your book server through Tailscale
-- **Login with a QR code:** scan it with your phone, or use an auth key file
+- **Login with a QR code:** scan it with your phone. No camera? Type the login link, shown large in groups of four, or ask for a **short link** for this Wi-Fi (`http://<Kindle>:8765/<code>`, once, 5 minutes; afterwards the Kindle shows the account and connects only when you confirm it). Or use an auth key file. Your own control server (Headscale) works too.
 - **Device name:** give the Kindle its own name in your tailnet, for example kindle-anna, in the app and in the setup assistant
 - **Quick actions** if you want them: up to 7 single entries in the library, each one selectable in the app
 - **TUN for every program**, also on the Paperwhite 4 (bundled kernel module). The app uses the Kindle's own TUN first and downloads nothing then; **Settings > Advanced** can load your own `tun.ko` or no module at all. Every program on the Kindle reaches the tailnet and its names, without a proxy setting. You choose the **network mode** (Automatic, TUN, Proxy only) in the app.

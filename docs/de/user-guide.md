@@ -15,11 +15,11 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 
 | Element | Was es zeigt oder tut |
 | --- | --- |
-| Zustand mit Symbol | Ein schwarzer Kreis mit Häkchen und „Verbunden“: Der Kindle ist im Tailnet. Alle anderen Symbole heißen: Der Kindle ist nicht im Tailnet. 3 Punkte: Tailscale startet, oder eine Aktion läuft. Ein Ausrufezeichen: „Anmeldung nötig“ oder „Wartet auf Freigabe“. Ein X: „Aus“, oder die App hat keine Verbindung. |
+| Zustand mit Symbol | Ein schwarzer Kreis mit Häkchen und „Verbunden“: Der Kindle ist im Tailnet. Alle anderen Symbole heißen: Der Kindle ist nicht im Tailnet. 3 Punkte: Tailscale startet, eine Aktion läuft, oder „Trenne …“. Ein Ausrufezeichen: „Anmeldung nötig“, „Wartet auf Freigabe“ oder „Konto bestätigen“ (nach einer Anmeldung mit dem Kurzlink). Ein X: „Aus“, oder die App hat keine Verbindung. |
 | Angaben unter dem Zustand | „Adresse“: Tailscale-Adresse, zum Beispiel `100.64.0.1`. „Gerät“: der Name aus `hostname`. „Modus“ (`tun` oder `userspace`) und „Proxy für KOReader“: nur, wenn Tailscale läuft. Dazu ein Hinweis, wenn der Kernel zu alt ist, zum Beispiel „Dieser Kindle hat Linux 3.0 – Tailscale braucht mindestens 3.2.“, oder wenn die Tailscale-Programme fehlen. |
 | Hinweis „Experimentell“ | Nur auf Linux 3.0 und 3.1: „Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“ **Trotzdem verwenden …** öffnet eine Bestätigung; **Erlauben** dort lässt Tailscale starten (Einstellung `old_kernel`). Bis dahin reagiert **Verbinden** nicht. |
 | Einstellungen, Zahnrad oben rechts | Öffnet die Einstellungen mit dem Abschnitt „Erweitert“: welches TUN-Modul die App laden darf. Siehe „Einstellungen: Erweitert“ unten. Ohne Verbindung zur App öffnet es sich auch und bietet **Neu laden**. |
-| QR-Code und Link | Erscheint, wenn eine Anmeldung nötig ist. Scanne den QR-Code mit dem Handy. Darunter steht derselbe Link als Text. Solange **Verbinden** läuft und noch kein Link da ist, zeigt die Karte „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. |
+| QR-Code, Adresse und Kurzlink | Erscheint, wenn eine Anmeldung nötig ist. Scanne den QR-Code mit dem Handy. Darunter: „Keine Kamera? Tippe diese Adresse in einen Browser, ohne die Lücken:“ und derselbe Link, groß, sein Code in Vierergruppen, zum Beispiel `login.tailscale.com/a/` und `1a2b 3c4d 5e6f`. **Kurzlink für dieses WLAN …** erstellt stattdessen eine kurze Adresse, siehe „Anmelden ohne Kamera“ unten. Solange **Verbinden** läuft und noch kein Link da ist, zeigt die Karte „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. |
 | TUN-Hinweis | Nur wenn `mode` auf `auto` oder `tun` steht und TUN nicht starten konnte: „Kein passendes TUN-Modul für diese Firmware. Proxy-Modus aktiv …“, mit **Modul suchen** und **Geräte-Bericht erstellen**. Siehe „Dein Kindle hat kein TUN und kein mitgeliefertes Modul“ in [compatibility.md](compatibility.md). Mit „Eigenes tun.ko verwenden“ in den Einstellungen und noch keiner gewählten Datei: „Noch kein eigenes tun.ko gewählt. Proxy-Modus.“ mit dem Knopf **Einstellungen**. |
 | **Verbinden** / **Trennen** | Startet Tailscale und verbindet den Kindle mit dem Tailnet, oder beendet Tailscale. Die Anmeldung bleibt beim Trennen gespeichert. Während einer Aktion steht dort „Bitte warten …“. |
 | Meldungsfeld | Während einer Aktion: der Name der Aktion und die letzten 4 Zeilen ihrer Meldungen. Danach: das Ergebnis, zum Beispiel „Dateien empfangen.“ |
@@ -39,6 +39,28 @@ Zum Schließen tippst du auf den Schließen-Knopf in der Titelleiste oder wechse
 Ein gestrichelter Knopf reagiert nicht. Das passiert, wenn eine Aktion noch läuft, wenn Tailscale nicht verbunden ist (**Abholen**), wenn der Kindle ein ACL-Tag hat (**Abholen**), wenn die Programme fehlen (**Verbinden**) oder wenn der Kernel zu alt ist (**Versionen**). Es läuft immer nur eine Aktion. Tippst du währenddessen eine zweite an, meldet die App „Eine andere Aktion läuft noch.“
 
 **Scrollen:** Bewege den Finger auf der Seite nach oben oder unten. Die Seite folgt dem Finger. Ein Wisch, der auf einem Knopf beginnt, drückt den Knopf nicht. Ein Knopf reagiert nur auf ein Tippen: Der Finger hebt sich, nachdem er sich weniger als 30 Pixel bewegt hat.
+
+## Anmelden ohne Kamera
+
+Der QR-Code braucht ein Handy oder eine Webcam. Ohne geht es auf 2 Wegen.
+
+**Adresse abtippen.** Die Karte zeigt den Anmeldelink groß: `login.tailscale.com/a/` und seinen Code in Vierergruppen. Tippe ihn in einen beliebigen Browser, ohne die Lücken. Der Browser geht dabei von selbst zu `https://login.tailscale.com`. Dafür verlässt nichts den Kindle; es ist der sicherste Weg.
+
+**Kurzlink für dieses WLAN.** Für einen Computer oder ein Handy im selben WLAN, wenn die lange Adresse zu mühsam ist:
+
+1. Tippe auf **Kurzlink für dieses WLAN …**. Die App fragt „Kurzlink erstellen?“ und nennt, wohin der Link führt, zum Beispiel `login.tailscale.com`. Tippe auf **Link erstellen**.
+2. Nach einigen Sekunden zeigt die Karte „Tippe diese Adresse in einen Browser im selben WLAN:“ und den Link, zum Beispiel `http://192.168.1.23:8765/k7m4q`: die WLAN-Adresse des Kindle, einen Port und einen Code aus 5 Zeichen (Buchstaben und Ziffern ohne `0 o 1 l i`). Darunter: „Gilt einmal, noch 5 Minuten. Führt zu login.tailscale.com.“
+3. Tippe ihn in einen Browser im selben WLAN. Groß- und Kleinschreibung ist egal. Der Kindle schickt den Browser weiter zur Anmeldeseite (nur zu ihr; sonst liefert er nichts aus). Die Karte zeigt „Der Link wurde geöffnet. Melde dich im Browser an. Danach bittet dich der Kindle, das Konto zu bestätigen.“
+4. Melde dich im Browser an.
+5. Der Kindle zeigt „Ist das dein Tailscale-Konto?“ mit Konto und Tailnet, zum Beispiel „Konto: alice@example.com“. Bis du antwortest, ist der Kindle nicht verbunden und nimmt keine Verbindungen aus dem Tailnet an. **Ja, verbinden** verbindet. **Nein, abmelden** meldet den Kindle wieder ab: Nimm das, wenn das Konto nicht deins ist.
+
+Der Link endet nach der ersten Nutzung, nach 5 Minuten, nach 10 falschen Codes, wenn die Anmeldung fertig ist, wenn das WLAN wechselt, wenn die App schließt, und mit **Link schließen**. Dann sagt die Karte, warum, etwa „Der Kurzlink ist abgelaufen.“, und bietet **Neuer Kurzlink** an. Nur Geräte im Subnetz des Kindle erreichen den Link: Die App öffnet einen Port in der Firewall des Kindle für dieses Subnetz und schließt ihn mit dem Link wieder, auch nach einem Absturz (der nächste Status der App räumt Reste weg) und bei einem Neustart (die Regel steht nur im Arbeitsspeicher).
+
+> **Achtung:** Nutze den Kurzlink nur in einem WLAN, dem du vertraust, etwa zu Hause. Der Kurzlink ist einfaches `http`: Ein anderes Gerät im selben WLAN kann den Anmeldelink darin sehen, und wer sich zuerst damit anmeldet, dem gehört die Anmeldung. Deshalb fragt der Kindle danach nach dem Konto und bleibt getrennt, bis du auf **Ja, verbinden** tippst. Sagt der Browser, dass der Link schon benutzt wurde, oder ist das Konto nicht deins, tippe auf **Nein, abmelden** und melde dich neu an. In einem öffentlichen WLAN scanne lieber den QR-Code oder tippe die Adresse ab. Einzelheiten: „Kurzlink“ in [security.md](security.md).
+
+Der Kurzlink braucht eine WLAN-Adresse eines Heim- oder Büronetzes (`10.x`, `172.16–31.x`, `192.168.x`, ein Netz mit höchstens 65.536 Adressen). Sonst sagt die App „Kein Kurzlink: Der Kindle hat keine Adresse in einem Heim-WLAN.“
+
+**Eigener Steuerserver:** Mit `--login-server=URL` in `extra_up_args` (zum Beispiel Headscale) zeigt die App auch die Anmeldelinks dieses Servers, als QR-Code, Adresse und Kurzlink. Andere Links zeigt sie nie.
 
 ## Einrichtungs-Assistent
 
@@ -60,7 +82,7 @@ Du kannst jeden Schritt überspringen.
 | 1. Sprache | Die benutzte Sprache mit Flagge | **Sprache wählen** öffnet den Sprach-Dialog. |
 | 2. Diesen Kindle prüfen | 3 Kästchen: „Kernel ist neu genug“, „Tailscale-Programme sind vorhanden“, „KOReader ist installiert“ | Nichts. Der Schritt ist erledigt, wenn der Kernel neu genug ist. |
 | 3. Tailscale-Programme | Die installierte Version oder „Nicht installiert“ | **Aktualisieren** lädt und prüft die neueste Version. Der Knopf erscheint nur, wenn die Programme fehlen. |
-| 4. Anmelden | Den Zustand mit seinem Symbol und den „Gerätename“. Während Tailscale startet: „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. Wenn eine Anmeldung nötig ist: einen QR-Code und den Link. | **Gerätenamen ändern** öffnet den Dialog „Gerätename“. **Verbinden** startet Tailscale. Der Schritt ist bei „Verbunden“ erledigt. |
+| 4. Anmelden | Den Zustand mit seinem Symbol und den „Gerätename“. Während Tailscale startet: „Der QR-Code wird erstellt. Das dauert etwa 10 Sekunden …“. Wenn eine Anmeldung nötig ist: einen QR-Code, den Link zum Abtippen und **Kurzlink für dieses WLAN …**, wie im Hauptbildschirm. | **Gerätenamen ändern** öffnet den Dialog „Gerätename“. **Verbinden** startet Tailscale. **Kurzlink für dieses WLAN …**, **Link schließen**, **Ja, verbinden** und **Nein, abmelden** wirken wie in „Anmelden ohne Kamera“ unten. Der Schritt ist bei „Verbunden“ erledigt. |
 | 5. Netzwerkmodus | Einen Text zum automatischen Modus, die Einstellung, zum Beispiel „Netzwerkmodus: Automatisch (empfohlen)“, und den Modus in Gebrauch, zum Beispiel „Jetzt in Gebrauch: TUN (alle Programme)“ | **Netzwerkmodus wählen** öffnet den Dialog „Netzwerkmodus“. Der Schritt ist immer erledigt. |
 | 6. KOReader | Das Kästchen „Proxy in KOReader“ | **Proxy in KOReader eintragen**. Siehe „KOReader-Proxy“ unten. |
 | 7. Bücher-Server testen (optional) | Einen Knopf pro OPDS-Katalog in KOReader, ein Textfeld für eine Adresse und das Ergebnis | „testen“ mit der Adresse eines Katalogs, oder **Diese Adresse testen** für das Textfeld |
@@ -414,7 +436,7 @@ Nutzt KOReader einen anderen Proxy, zeigt die Zeile „KOReader nutzt einen ande
 
 ## Vom Tailnet abmelden
 
-Die Zeile **Vom Tailnet abmelden** löscht die Anmeldung dieses Kindle. Danach ist eine neue Anmeldung nötig, etwa per QR-Code.
+Die Zeile **Vom Tailnet abmelden** löscht die Anmeldung dieses Kindle. Danach ist eine neue Anmeldung nötig, etwa per QR-Code. Das Abmelden beendet auch ein offenes „Konto bestätigen“.
 
 > **Achtung:** Die nächste Anmeldung legt den Besitzer fest. Wer sich anmeldet, wird Besitzer des Geräts. ACL-Tags fallen weg und müssen bei Bedarf neu vergeben werden. Der Geräteeintrag in der Tailscale-Verwaltung bleibt, bis du ihn dort entfernst.
 

@@ -7,6 +7,14 @@
 .qr img { display: block; margin: 0 auto; }
 .hint { text-align: center; font-size: 32px; margin: 18px 0 8px 0; }
 .url { text-align: center; font-size: 22px; word-wrap: break-word; margin: 0; }
+/* the login link to type, and the short link: large, the code in groups */
+.uhead { text-align: center; font-size: 30px; word-wrap: break-word; margin: 6px 0 2px 0; }
+.ucode { text-align: center; font-size: 44px; font-weight: bold; word-wrap: break-word; margin: 0 0 12px 0; }
+.ug { margin: 0 12px; }
+.slink { text-align: center; font-size: 46px; word-wrap: break-word; margin: 14px 0; }
+.slink b { font-size: 56px; letter-spacing: 4px; }
+.lmore .dinfo { margin-top: 12px; text-align: center; }
+.cftitle { font-size: 34px; font-weight: bold; margin: 6px 0 12px 0; }
 
 /* notes with a close button */
 .note { position: relative; padding-right: 90px; }

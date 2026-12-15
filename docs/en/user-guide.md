@@ -15,11 +15,11 @@ To close the app, tap the close button in the title bar or go to the home screen
 
 | Element | What it shows or does |
 | --- | --- |
-| State with icon | A black circle with a check mark and "Connected": The Kindle is in the tailnet. All other icons mean: The Kindle is not in the tailnet. 3 dots: Tailscale starts, or an action runs. An exclamation mark: "Login needed" or "Waiting for approval". An X: "Off", or the app has no connection. |
+| State with icon | A black circle with a check mark and "Connected": The Kindle is in the tailnet. All other icons mean: The Kindle is not in the tailnet. 3 dots: Tailscale starts, an action runs, or "Disconnecting …". An exclamation mark: "Login needed", "Waiting for approval", or "Confirm the account" (after a login with the short link). An X: "Off", or the app has no connection. |
 | Details below the state | "Address": Tailscale address, for example `100.64.0.1`. "Device": the name from `hostname`. "Mode" (`tun` or `userspace`) and "Proxy for KOReader": only when Tailscale runs. Also a note if the kernel is too old, for example "This Kindle has Linux 3.0 – Tailscale needs at least 3.2.", or if the Tailscale programs are missing. |
 | Note "Experimental" | Only on Linux 3.0 and 3.1: "Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested." **Use anyway …** opens a confirmation; **Allow** there lets Tailscale start (setting `old_kernel`). Until then **Connect** does not react. |
 | Settings, gear top right | Opens the settings with the section "Advanced": which TUN module the app may load. See "Settings: Advanced" below. Without a connection to the app it opens too and offers **Reload**. |
-| QR code and link | Appears when a login is necessary. Scan the QR code with your phone. Below it is the same link as text. While **Connect** runs and no link is there yet, the card shows "The QR code is being made. This takes about 10 seconds …". |
+| QR code, address and short link | Appears when a login is necessary. Scan the QR code with your phone. Below it: "No camera? Type this address in a browser, without the gaps:" and the same link, large, its code in groups of four, for example `login.tailscale.com/a/` and `1a2b 3c4d 5e6f`. **Short link for this Wi-Fi …** makes a short address instead, see "Login without a camera" below. While **Connect** runs and no link is there yet, the card shows "The QR code is being made. This takes about 10 seconds …". |
 | TUN note | Only when `mode` is `auto` or `tun` and TUN could not start: "No matching TUN module for this firmware. Proxy mode is active …", with **Look for a module** and **Write device report**. See "Your Kindle has no TUN and no bundled module" in [compatibility.md](compatibility.md). With "Own tun.ko" in the settings and no file chosen yet: "No own tun.ko is chosen yet. Proxy mode." with the button **Settings**. |
 | **Connect** / **Disconnect** | Starts Tailscale and connects the Kindle to the tailnet, or stops Tailscale. The login stays saved when you disconnect. During an action, the button shows "Please wait …". |
 | Message box | During an action: the name of the action and the last 4 lines of its messages. After it: the result, for example "Files received." |
@@ -39,6 +39,28 @@ To close the app, tap the close button in the title bar or go to the home screen
 A button with a dashed border does not react. This occurs when an action still runs, when Tailscale is not connected (**Receive**), when the Kindle has an ACL tag (**Receive**), when the programs are missing (**Connect**), or when the kernel is too old (**Versions**). Only one action runs at a time. If you tap a second action during this time, the app shows "Another action is still running."
 
 **Scroll:** Move your finger up or down on the page. The page follows the finger. A swipe that starts on a button does not press the button. A button reacts only to a tap: the finger lifts after it moved less than 30 pixels.
+
+## Login without a camera
+
+The QR code needs a phone or webcam. Without one, you have 2 ways.
+
+**Type the address.** The card shows the login link large: `login.tailscale.com/a/` and its code in groups of four. Type it in any browser, without the gaps. The browser goes to `https://login.tailscale.com` by itself. Nothing leaves the Kindle for this; it is the safest way.
+
+**Short link for this Wi-Fi.** For a computer or phone in the same Wi-Fi, when typing the long address is too hard:
+
+1. Tap **Short link for this Wi-Fi …**. The app asks "Create a short link?" and names where the link leads, for example `login.tailscale.com`. Tap **Create link**.
+2. After a few seconds the card shows "Type this address into a browser in the same Wi-Fi:" and the link, for example `http://192.168.1.23:8765/k7m4q`: the Wi-Fi address of the Kindle, a port and a code of 5 characters (letters and digits without `0 o 1 l i`). Below: "Works once, for 5 more minutes. Leads to login.tailscale.com."
+3. Type it in a browser in the same Wi-Fi. Capitals do not matter. The Kindle sends the browser on to the login page (only that page; nothing else is served). The card shows "The link was opened. Log in in the browser. Then the Kindle asks you to confirm the account."
+4. Log in in the browser.
+5. The Kindle shows "Is this your Tailscale account?" with the account and the tailnet, for example "Account: alice@example.com". Until you answer, the Kindle is not connected and accepts no connections from the tailnet. **Yes, connect** connects. **No, sign out** signs the Kindle out again: use it if the account is not yours.
+
+The link ends after its first use, after 5 minutes, after 10 wrong codes, when the login is done, when the Wi-Fi changes, when the app closes, and with **Close link**. Then the card says why, for example "The short link expired.", and offers **New short link**. Only devices in the subnet of the Kindle reach the link: the app opens one port in the firewall of the Kindle for this subnet and closes it again with the link, also after a crash (the next status of the app removes what is left) and at a restart (the rule exists only in memory).
+
+> **Caution:** Use the short link only in a Wi-Fi you trust, for example at home. The short link is plain `http`: another device in the same Wi-Fi can see the login link in it, and the first person who logs in with it owns the login. This is why the Kindle asks for the account afterwards and stays disconnected until you tap **Yes, connect**. If the browser says that the link was already used, or the account is not yours, tap **No, sign out** and make a new login. In a public Wi-Fi, scan the QR code or type the address instead. Details: "Short link" in [security.md](security.md).
+
+The short link needs a Wi-Fi address of a home or office network (`10.x`, `172.16–31.x`, `192.168.x`, a network of at most 65,536 addresses). Otherwise the app says "No short link: the Kindle has no address in a home Wi-Fi."
+
+**Own control server:** With `--login-server=URL` in `extra_up_args` (for example Headscale), the app shows the login links of that server too, as QR code, address and short link. Other links are never shown.
 
 ## Setup assistant
 
@@ -60,7 +82,7 @@ You can skip each step.
 | 1. Language | The language in use with its flag | **Choose a language** opens the language dialog. |
 | 2. Check this Kindle | 3 checkboxes: "Kernel is new enough", "Tailscale programs are present", "KOReader is installed" | Nothing. The step is complete when the kernel is new enough. |
 | 3. Tailscale programs | The installed version or "Not installed" | **Update** downloads and checks the newest version. The button appears only when the programs are missing. |
-| 4. Log in | The state with its icon and the "Device name". While Tailscale starts: "The QR code is being made. This takes about 10 seconds …". When a login is necessary: a QR code and the link. | **Change device name** opens the dialog "Device name". **Connect** starts Tailscale. The step is complete at "Connected". |
+| 4. Log in | The state with its icon and the "Device name". While Tailscale starts: "The QR code is being made. This takes about 10 seconds …". When a login is necessary: a QR code, the link to type and **Short link for this Wi-Fi …**, as in the main screen. | **Change device name** opens the dialog "Device name". **Connect** starts Tailscale. **Short link for this Wi-Fi …**, **Close link**, **Yes, connect** and **No, sign out** work as in "Login without a camera" below. The step is complete at "Connected". |
 | 5. Network mode | A text about the automatic mode, the setting, for example "Network mode: Automatic (recommended)", and the mode in use, for example "In use now: TUN (all programs)" | **Choose network mode** opens the dialog "Network mode". The step is always complete. |
 | 6. KOReader | The checkbox "Proxy in KOReader" | **Enter proxy in KOReader**. See "KOReader proxy" below. |
 | 7. Test a book server (optional) | One button for each OPDS catalog in KOReader, a text field for an address, and the result | "Test" with an address of a catalog, or **Test this address** for the text field |
@@ -414,7 +436,7 @@ Through the proxy, addresses with `http://` work. It depends on the KOReader ver
 
 ## Sign out of the tailnet
 
-The row **Sign out of the tailnet** removes the login of this Kindle. After that, a new login is needed, for example with the QR code.
+The row **Sign out of the tailnet** removes the login of this Kindle. After that, a new login is needed, for example with the QR code. A sign-out also ends a pending "Confirm the account".
 
 > **Caution:** The next login decides the owner. The person who logs in becomes the owner of the device. ACL tags are removed and must be given again if you want them. The device entry in the Tailscale admin console stays until you remove it there.
 
