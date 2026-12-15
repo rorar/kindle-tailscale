@@ -4,7 +4,9 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.12.0] - 2026-12-15
+
+<!-- update-action: none -->
 
 TUN modules for the Kindles without TUN, in the module list of the release (no change of the app: **Look for a module** of 0.11.0 reads the list of the release v0.11.0, where the new list and modules can be added).
 
