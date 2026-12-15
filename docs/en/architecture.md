@@ -280,6 +280,9 @@ The function `param` returns a parameter value only if all its characters are in
 | `status` | none | 200 with JSON | State, address, settings, language, KOReader state, login link, running job and its last 4 lines. `mode` is the mode in use (`tun` or `userspace`, empty when tailscaled does not run), `mode_setting` is the setting `mode`. |
 | `start`, `restart`, `stop`, `taildrop`, `update`, `autostart-on`, `autostart-off`, `koreader-proxy-on`, `koreader-proxy-off`, `logout`, `report`, `kmod-fetch` | none | 202, or 409 if a job runs | `launch.sh <action>` as a background job. PID, name, and output in `/tmp/kindle-tailscale/job.*` |
 | `cancel` | none | 200 with JSON | Only if the running job is `taildrop`: `touch taildrop.cancel`, kill the PID from `taildrop.pid`. Other jobs continue. |
+| `shortlink` | none | 200 with JSON | Makes the short login link: `launch.sh shortlink-serve app` in the background (ak_spawn), waits up to 8 s for `short.state` `ready` or `error` (with `short.reason`: `nowifi`, `nologin`, `firewall`, `port`, `listen`, `code`). 409 `confirm` while a login waits for the confirmation. See "Short link" in [security.md](security.md). |
+| `shortlink-close` | none | 200 with JSON | Ends the short link (listener, firewall rule, code). |
+| `login-confirm` | v: `yes` or `no` | 202, 409, or 400 | Job: the answer to "Is this your Tailscale account?". `yes` removes `/var/local/tailscale/login-confirm` and connects (`launch.sh restart`), `no` signs out. |
 | `rollback` | v: version | 202, 409, or 400 if v is not digits and dots | `launch.sh rollback <version>` as a background job |
 | `versions` | none | 200 with JSON | `current`, `latest`, `kept`, `remote`, `auto_update`, and the last 5 lines of `update.log`. `remote_versions` runs with a limit of 20 s. |
 | `catalogs` | none | 200 with JSON | OPDS addresses from KOReader (`koreader-proxy.lua catalogs`), each checked with `valid_probe_url` |
@@ -315,6 +318,7 @@ Answers have `Cache-Control: no-store` and no CORS header. For the reasons, see 
 | `scriptlets/kts-app.sh` | Library entry **Tailscale** with an icon. Opens the app. |
 | `scriptlets/kts-*.sh` | the 7 quick actions, one for each action |
 | `app/api.sh` | The actions of the app (`app_route`), see "Rules of the app server" |
+| `app/shortlink-http.sh` | One request to the short login link (busybox `tcpsvd` on the Wi-Fi address, started by `launch.sh shortlink-serve`): subnet, code, once, 302 to the login link |
 | `app/koreader-proxy.lua` | Reads and changes the proxy in the KOReader settings. Runs with the luajit of KOReader. |
 | `app/waf/` | App page: `index.html`, `app.js`, `app.css`, `config.xml`, `qrcode.js` (Kazuhiko Arase, MIT), and the app icon `icons/app.png`. Flags and the status and pencil icons come from `appkit/web/`. |
 

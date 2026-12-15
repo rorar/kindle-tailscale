@@ -61,6 +61,119 @@
 
     function renderQr(url) { qrInto($("qr"), url, 480); }
 
+    // ---------------------------------------------------------- login
+    //
+    // The login link as a QR code, as an address to type (large, in groups
+    // of four), and on request as a short link in the Wi-Fi (lib.sh, "short
+    // link"). A login through the short link waits until the user confirmed
+    // the account (status confirm "ask"). The main card and step 4 of the
+    // assistant show the same parts (loginParts).
+
+    // urlHtml(url): the login link to type: without "https://", the code at
+    // its end (after the last "/" or "-") in groups of four characters.
+    function urlHtml(url) {
+        var m = /^(https?):\/\/([^\/]+)(\/.*)$/.exec(url || ""), i, last, g = "", k;
+        if (!m) { return esc(url); }
+        i = Math.max(m[3].lastIndexOf("/"), m[3].lastIndexOf("-"));
+        last = m[3].substring(i + 1);
+        for (k = 0; k < last.length; k += 4) { g += '<span class="ug">' + esc(last.substring(k, k + 4)) + "</span>"; }
+        return '<div class="uhead">' + esc((m[1] === "https" ? "" : "http://") + m[2] + m[3].substring(0, i + 1)) + "</div>" +
+            '<div class="ucode">' + g + "</div>";
+    }
+
+    // shortLinkHtml(link): http://ADDRESS:PORT/ and the code in bold.
+    function shortLinkHtml(link) {
+        var i = link.lastIndexOf("/");
+        return '<div class="slink">' + esc(link.substring(0, i + 1)) + "<b>" + esc(link.substring(i + 1)) + "</b></div>";
+    }
+
+    function shortOf(s) { return (s && s.short) || {}; }
+    function shortActive(s) { var st = shortOf(s).state; return st === "ready" || st === "starting"; }
+    function confirmAsk(s) { return !!(s && s.confirm === "ask"); }
+    function linkUsed(s) { return !!(s && s.confirm === "pending" && shortOf(s).state === "used"); }
+
+    // qrWanted(s): the QR code and the address show while a login is
+    // needed and no short link or confirmation takes their place.
+    // loginHidden(s): false while the login card shows the login (then the
+    // output of Connect, with the same link, is not shown again).
+    function loginHidden(s) { return !(qrWanted(s) || shortActive(s) || linkUsed(s) || confirmAsk(s)); }
+
+    function qrWanted(s) {
+        return !!(s && s.login_url && s.state === "NeedsLogin" && !shortActive(s) && !linkUsed(s) && !confirmAsk(s));
+    }
+
+    // loginParts(s, p): the HTML below the QR code; button ids start with p.
+    // Actions: sl-offer, sl-close, cf-yes, cf-no (loginAction).
+    function loginParts(s, p) {
+        var sh = shortOf(s), html = "", end;
+        if (confirmAsk(s)) {
+            html += '<div class="cftitle">' + esc(t("cfTitle")) + "</div>" +
+                '<div class="dline"><b>' + esc(t("cfAccount", s.confirm_login || "?")) + "</b></div>" +
+                '<div class="dline">' + esc(t("cfTailnet", s.confirm_tailnet || "?")) + "</div>" +
+                '<div class="dinfo">' + esc(t("cfText")) + "</div>" +
+                AK.buttonPair(AK.button("cf-no", esc(t("cfNo")), "danger", p + "cf-no"),
+                              AK.button("cf-yes", esc(t("cfYes")), "ok", p + "cf-yes"));
+            return html;
+        }
+        if (linkUsed(s)) { return '<div class="dinfo slused">' + esc(t("slUsed")) + "</div>"; }
+        if (sh.state === "starting") { return '<div class="dinfo">' + esc(t("slMaking")) + "</div>"; }
+        if (sh.state === "ready") {
+            return '<div class="dinfo">' + esc(t("slReady")) + "</div>" + shortLinkHtml(sh.link) +
+                '<div class="dinfo">' + esc(t("slInfo", Math.max(1, Math.ceil(sh.left / 60)), sh.host)) + "</div>" +
+                AK.button("sl-close", esc(t("slClose")), "mid", p + "sl-close");
+        }
+        if (!qrWanted(s)) { return ""; }
+        html += '<div class="dinfo">' + esc(t("typeUrl")) + "</div>" + urlHtml(s.login_url);
+        end = sh.state === "error" ? t("slErr." + (sh.reason === "nowifi" || sh.reason === "nologin" || sh.reason === "firewall" ? sh.reason : "other")) :
+              (sh.state === "expired" || sh.state === "fails" || sh.state === "app" || sh.state === "wifi" || sh.state === "error") ? t("slEnd." + sh.state) :
+              (sh.state === "closed" ? t("slEnd.closed") : "");
+        if (end) { html += '<div class="dinfo"><b>' + esc(end) + "</b></div>"; }
+        html += AK.button("sl-offer", esc(end ? t("slNew") : t("slOffer")), "mid", p + "sl-offer");
+        return html;
+    }
+
+    // openShortDialog(): "Create a short link?" (only on request).
+    function openShortDialog() {
+        var host = (status && status.login_host) || "login.tailscale.com";
+        AK.dialog('<div class="dtitle">' + esc(t("slTitle")) + "</div>" +
+            '<div class="dhint">' + esc(t("slText1", host)) + "</div>" +
+            '<div class="dhint">' + esc(t("slText2")) + "</div>" +
+            AK.buttonPair(AK.button("cancel", esc(t("cancel")), "cancel", "sl-cancel"),
+                          AK.button("create", esc(t("slCreate")), "ok", "sl-create")),
+            function (a) {
+                closeOverlay();
+                if (a !== "create") { return; }
+                // At once on the screen; the Kindle needs some seconds.
+                showShort("starting");
+                AK.api("shortlink", took);
+            });
+    }
+
+    // showShort(state): the page shows a new state of the short link before
+    // the answer of the app server (it takes seconds on a Kindle).
+    function showShort(st) {
+        if (!status) { return; }
+        status.short = { state: st, link: "", code: "", left: 0, host: (status.short && status.short.host) || "", reason: "" };
+        lastJson = "";
+        render();
+    }
+
+    function loginAction(a) {
+        if (!status || !a) { return; }
+        if (a === "sl-offer") { if (ob) { obSub(openShortDialog); } else { openShortDialog(); } return; }
+        if (a === "sl-close") { showShort("closed"); AK.api("shortlink-close", took); return; }
+        if (a === "cf-yes") { run("login-confirm?v=yes"); return; }
+        if (a === "cf-no") { run("login-confirm?v=no"); }
+    }
+
+    // The buttons of loginParts in the main card.
+    function bindLoginButtons() {
+        var b = $("login-more").getElementsByTagName("button"), i;
+        for (i = 0; i < b.length; i++) {
+            AK.bindPress(b[i], (function (btn) { return function () { loginAction(btn.getAttribute("data-a")); }; }(b[i])));
+        }
+    }
+
     function inLibrary(dir) { return dir === TAILDROP_OLD_DIR || dir.indexOf(TAILDROP_OLD_DIR + "/") === 0; }
 
     function render() {
@@ -79,14 +192,14 @@
         show("main", true);
         show("b-reload", false);
         AK.setLang(s.lang);
-        setText("state-text", t(s.state || "unknown"));
+        setText("state-text", confirmAsk(s) ? t("Confirm") : t(s.state || "unknown"));
         AK.setIcon($("dot"), stateIcon(s));
 
         var lines = [], usable = kernelUsable(s);
         if (s.kernel_level === "old" && usable) { lines.push(t("oldKernelAllowed", s.kernel_short || "?")); }
         else if (!s.kernel_ok && s.kernel_level !== "old") { lines.push(t("oldKernel", s.kernel_short || s.kernel || "?")); }
         else if (!s.binaries) { lines.push(t("noBinaries")); }
-        if (s.ip) { lines.push(t("address") + ": " + s.ip); }
+        if (s.ip && !confirmAsk(s)) { lines.push(t("address") + ": " + s.ip); }
         lines.push(t("device") + ": " + s.hostname);
         if (s.running) { lines.push(t("mode") + ": " + s.mode + " · " + t("proxy") + ": " + s.proxy); }
         if (s.state === "Running") {
@@ -97,32 +210,34 @@
         for (i = 0; i < lines.length; i++) { html += "<div>" + esc(lines[i]) + "</div>"; }
         AK.setHtml("details", html);
 
-        var needsLogin = s.login_url && s.state !== "Running";
+        // The login: only while tailscaled needs one (the status has no
+        // login link otherwise), a short link runs, or the account waits
+        // for the user's confirmation.
+        var needsLogin = qrWanted(s);
         var makingQr = !s.login_url && s.job_running && (s.job === "start" || s.job === "restart") && s.state === "NeedsLogin";
-        show("login-card", !!(needsLogin || makingQr));
-        if (needsLogin) {
-            renderQr(s.login_url);
-            setText("login-hint", t("scan"));
-            setText("login-url", s.login_url);
-        } else if (makingQr) {
-            renderQr("");
-            setText("login-hint", t("qrMaking"));
-            setText("login-url", "");
-        }
+        var more = loginParts(s, "lg-");
+        show("login-card", !!(needsLogin || makingQr || more));
+        renderQr(needsLogin ? s.login_url : "");
+        show("qr", needsLogin);
+        setText("login-hint", needsLogin ? t("scan") : (makingQr ? t("qrMaking") : ""));
+        show("login-hint", needsLogin || makingQr);
+        if (AK.setHtml("login-more", more)) { bindLoginButtons(); }
 
-        if (s.job_running) {
+        if (s.job_running || s.state === "Stopping") {
             setText("main", t("working"));
             setActive("main", false);
         } else {
             setText("main", isConnectedOrTrying(s) ? t("disconnect") : t("connect"));
             setActive("main", usable && s.binaries);
         }
+        // "Is this your account?" has its own buttons.
+        show("main", !confirmAsk(s));
 
         // While a job runs: its name and last lines. Afterwards: only results
         // that the status card does not show already.
         var jobText = "";
         if (s.job_running) { jobText = t("job." + s.job) + (s.job_output ? "\n" + s.job_output : ""); }
-        else if (s.job_output && !(((s.job === "start" || s.job === "restart") && s.state === "Running") || s.job === "stop")) {
+        else if (s.job_output && !(((s.job === "start" || s.job === "restart" || s.job === "login-confirm") && (s.state === "Running" || !loginHidden(s))) || s.job === "stop")) {
             jobText = s.job_output;
         }
         if (jobText === "" && noteUntil > new Date().getTime()) { jobText = note; }
@@ -574,7 +689,8 @@
     function stateIcon(s) {
         if (!s) { return "off"; }
         if (s.state === "Running") { return "ok"; }
-        if (s.job_running || s.state === "Starting" || s.state === "NoState") { return "wait"; }
+        if (confirmAsk(s)) { return "login"; }
+        if (s.job_running || s.state === "Starting" || s.state === "NoState" || s.state === "Stopping") { return "wait"; }
         if (s.state === "NeedsLogin" || s.state === "NeedsMachineAuth") { return "login"; }
         return "off";
     }
@@ -803,12 +919,15 @@
             html += '<div class="dline">' + AK.iconImg(stateIcon(s)) + "<b>" + esc(t(s.state || "unknown")) + "</b></div>";
             html += '<div class="dline">' + esc(t("hostname")) + ": <b>" + esc(s.hostname) + "</b></div>";
             acts += obButton("pick-host", esc(t("hostnameChange")) + pencil());
-            if (s.login_url && s.state !== "Running") {
-                html += '<div class="qr" id="obqr"></div><div class="url">' + esc(s.login_url) + "</div>";
+            if (qrWanted(s)) {
+                html += '<div class="qr" id="obqr"></div>';
             } else if (s.job_running && s.job === "start" && s.state === "NeedsLogin") {
                 html += '<div class="dline">' + esc(t("qrMaking")) + "</div>";
             }
-            if (s.state !== "Running" && !s.job_running) { acts += obButton("run:start", esc(t("connect")), "ok"); }
+            html += loginParts(s, "ob-");
+            if (s.state !== "Running" && !s.job_running && !confirmAsk(s) && !linkUsed(s) && !shortActive(s)) {
+                acts += obButton("run:start", esc(t("connect")), "ok");
+            }
             done = s.state === "Running";
             if (done && !s.tagged && s.key_expiry) {
                 html += '<div class="note">' + esc(expiryHint(s)) + "</div>";
@@ -899,6 +1018,7 @@
         if (a === "pick-mode") { obSub(openModeDialog); return; }
         if (a === "pick-quick") { obSub(openQuickDialog); return; }
         if (a === "ob-autostart") { pickAutostart("on"); drawOnboarding(); return; }
+        if (/^(sl|cf)-/.test(a)) { loginAction(a); return; }
         if (a.indexOf("run:") === 0) { run(a.substring(4)); return; }
         if (a.indexOf("probe:") === 0) {
             var url = a === "probe:input" ? $("oburl").value : ob.catalogs[parseInt(a.substring(6), 10)];
@@ -961,7 +1081,8 @@
                 return;
             }
             var busy = data && (data.job_running || data.state === "Starting" || data.state === "NoState" ||
-                                (data.login_url && data.state !== "Running") ||
+                                data.state === "Stopping" || (data.login_url && data.state !== "Running") ||
+                                shortActive(data) || data.confirm === "pending" ||
                                 (data.update && (data.update.state === "running" || data.update.checking)));
             schedule(busy ? 2500 : 10000);
         });

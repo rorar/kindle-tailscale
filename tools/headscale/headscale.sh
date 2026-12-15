@@ -27,11 +27,14 @@
 #   HS_PORT       port on 127.0.0.1 of the host and in the guest (18080)
 #   HS_USER       default user (demo)
 #   HS_URL_STYLE  lookalike (default): login links read
-#                 https://login.tailscale.com/register/<id>, the only form
-#                 the app shows today (launch.sh show_login_url); the link
-#                 opens nothing, approve it with "approve".
-#                 real: links read http://127.0.0.1:$HS_PORT/register/<id>
-#                 (for "tailscale up" by hand; the app shows no link then)
+#                 https://login.tailscale.com/register/<id>, like Tailscale's
+#                 (README pictures); the link opens nothing, approve it with
+#                 "approve".
+#                 real: links read http://127.0.0.1:$HS_PORT/register/<id>.
+#                 The app shows them too (it accepts the links of the
+#                 --login-server in extra_up_args), and a browser on the host
+#                 opens Headscale's register page with them (scenario
+#                 ts_shortlink).
 #   HS_BASE_DOMAIN  MagicDNS domain of the test tailnet (demo.example)
 #
 # Needs podman (rootless is enough), curl, ssh. See README.md here.

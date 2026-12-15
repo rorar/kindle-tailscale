@@ -21,11 +21,11 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 <sub>Bildschirmfotos aus dem Emulator (Paperwhite 4, Firmware 5.18.1, ohne Netz, nicht angemeldet). Der Gerätename ist der voreingestellte, kindle. Animation und Bibliothek auf Englisch.</sub>
 
 <p>
-<img src="docs/images/connect/connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code und den Anmeldelink, nach der Anmeldung Verbunden mit Adresse 100.64.0.2, Gerät kindle, Modus tun und dem Proxy für KOReader, dann Trennen">
+<img src="docs/images/connect/connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code, den Anmeldelink in Vierergruppen und den Knopf Kurzlink für dieses WLAN; Kurzlink erstellen? mit Link erstellen; der Kurzlink http://10.0.2.15:8765/ mit einem Code aus 5 Zeichen; der Link wurde im Browser geöffnet; Ist das dein Tailscale-Konto? demo, Ja, verbinden; Verbunden mit Adresse 100.64.0.3; Trennen, Trenne, Aus">
 <img src="docs/images/app/scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
 </p>
 
-<sub>Verbinden und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Die Adresse 100.64.0.2 stammt von diesem Server, und der Anmeldelink, geformt wie der von Tailscale, ist mit ihm erloschen.</sub>
+<sub>Verbinden mit dem Kurzlink und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Anmeldelink, Konto demo und Adresse stammen von diesem Server; ein Browser am PC hat den Kurzlink über das emulierte WLAN geöffnet.</sub>
 
 <p>
 <img src="docs/images/onboarding/assistant.de.gif" width="300" alt="Animation: der Einrichtungs-Assistent von Schritt 1 bis 9: Sprache, Kindle prüfen, Tailscale-Programme, Anmelden mit QR-Code, Verbunden, Netzwerkmodus, KOReader, Bücher-Server testen, Quick Actions, Autostart; am Ende ist die App verbunden">
@@ -40,7 +40,7 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 - **App „Tailscale“:** ein einziger Eintrag in der Bibliothek, der Zustand auf einen Blick mit Status-Symbol und ein Knopf zum Verbinden und Trennen
 - **Einrichtungs-Assistent:** 9 Schritte von der Sprache bis zum Autostart, mit Anmeldung, Netzwerkmodus, KOReader-Proxy und einem Test deines Bücher-Servers über Tailscale
-- **Anmeldung per QR-Code:** mit dem Handy scannen, oder per Auth-Key-Datei
+- **Anmeldung per QR-Code:** mit dem Handy scannen. Keine Kamera? Den Anmeldelink abtippen, groß und in Vierergruppen angezeigt, oder einen **Kurzlink** für dieses WLAN anfordern (`http://<Kindle>:8765/<Code>`, einmal, 5 Minuten; danach zeigt der Kindle das Konto und verbindet sich erst, wenn du es bestätigst). Oder per Auth-Key-Datei. Ein eigener Steuerserver (Headscale) geht auch.
 - **Gerätename:** gib dem Kindle einen eigenen Namen in deinem Tailnet, zum Beispiel kindle-anna, in der App und im Einrichtungs-Assistenten
 - **Quick Actions** auf Wunsch: bis zu 7 einzelne Einträge in der Bibliothek, einzeln wählbar in der App
 - **TUN für jedes Programm**, auch auf dem Paperwhite 4 (mitgeliefertes Kernel-Modul). Die App nutzt zuerst das eigene TUN des Kindle und lädt dann nichts herunter; unter **Einstellungen > Erweitert** lädt sie dein eigenes `tun.ko` oder gar kein Modul. Jedes Programm auf dem Kindle erreicht das Tailnet und seine Namen, ohne Proxy-Einstellung. Den **Netzwerkmodus** (Automatisch, TUN, Nur Proxy) wählst du in der App.

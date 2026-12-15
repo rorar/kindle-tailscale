@@ -15,6 +15,8 @@ Each person who connects the Kindle to a computer can read the USB storage (`/mn
 | `settings.txt` | `/mnt/us/kindle-tailscale/` | yes | Settings, no secrets |
 | `auth.key` (only for a short time) | `/mnt/us/kindle-tailscale/` | yes | The key stays there only until the next connect. |
 | `login-url.txt` (only for a short time) | `/mnt/us/kindle-tailscale/` | yes | One-time login link. Deleted after the login and at disconnect. |
+| Short link (only while it runs) | `/tmp/kindle-tailscale/shortlink/` (code with permissions 600) | no | Code, Wi-Fi address, port, the login link it leads to. Gone at restart. |
+| `login-confirm` (only after a login with the short link) | `/var/local/tailscale/` | no | That a login waits for your confirmation, and its account and tailnet. Deleted at **Yes, connect** and at sign-out. |
 | KOReader backups | `/mnt/us/kindle-tailscale/koreader-backup/` | yes | Up to 5 copies of the KOReader settings with time stamp, and `proxy.prev` with the 2 old proxy values. The copies contain all KOReader settings, also the user names and passwords of OPDS catalogs. |
 | Device key (`tailscaled.state`) | `/var/local/tailscale/` (permissions 700, root) | no | Identity of the Kindle in the tailnet |
 | Update log and time of the last check | `/var/local/tailscale/update.log`, `update.checked` | no | Version numbers and times, no secrets |
@@ -30,6 +32,16 @@ The USB storage uses FAT. FAT does not overwrite deleted files immediately. For 
 **KOReader backups:** KOReader keeps its settings in `/mnt/us/koreader/settings.reader.lua`, also in the USB storage. The backups have the same content and the same protection as this original file. Each person with USB access can read both. Delete old backups if you do not need them. The uninstallation does not delete them.
 
 The app makes the QR code itself on the Kindle, with `qrcode.js` by Kazuhiko Arase (MIT license). The login link goes to no third-party service.
+
+## Short link
+
+The short link (see "Login without a camera" in [user-guide.md](user-guide.md)) is the only part of the package that listens on the Wi-Fi. It exists only after you tap **Create link**.
+
+- **Where:** busybox `tcpsvd` on the Wi-Fi address of the Kindle (not `0.0.0.0`), port 8765 (or the next free one up to 8768), and one firewall rule `INPUT -i wlan0 -p tcp -s <subnet> -d <address> --dport <port> -j ACCEPT`. Each request also checks that the caller is in the subnet. A Kindle without netfilter (Kindle 8) has no firewall at all; there only this check limits the callers.
+- **What it answers:** `GET /<code>` once with `302 Found` to the login link, and only if that link still is the current login link and points to `login.tailscale.com` or to the `--login-server` of `extra_up_args`. Everything else gets a short error page. The path is only compared with the code; it never reaches a shell command.
+- **Guessing:** 5 characters of 31 are 28.6 million codes. After 10 wrong codes the link closes. A caller has less than 1 chance in 2.8 million.
+- **End:** first use, 5 minutes, 10 wrong codes, login done, Wi-Fi changed, app closed, **Close link**, **Disconnect**, sign-out. A controller that was killed is cleaned up by the next status of the app, by the next request to the link, or at **Disconnect**. The rule is only in memory and the state in `/tmp`: a restart leaves nothing.
+- **What it cannot protect:** The link and the answer are plain `http`. Whoever can read the traffic of the Wi-Fi (an open Wi-Fi, or a WPA2 network whose password they know) sees the login link and can log in with it first. Then the Kindle would be logged in to their account. For this reason a login through the short link is held: when the link is used, tailscaled gets `--shields-up` (no incoming connections); when the login is done, the app notes account and tailnet and disconnects within about 2 seconds (`tailscale down`, the login stays); the tailnet DNS is not used; **Connect**, the autostart and the quick action do not connect. Only **Yes, connect** after you saw the account connects; **No, sign out** signs out. Whoever can change the traffic (for example ARP spoofing) can also send your browser to the login link of another device; you would then approve that device in your tailnet. The Kindle then does not connect: if it still shows "The link was opened" after your login, remove the new device in the admin console of Tailscale. Use the short link only in a Wi-Fi you trust. The QR code and the typed address (`https`) do not have these limits.
 
 ## What the package does as root
 

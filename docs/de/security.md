@@ -15,6 +15,8 @@ Der USB-Speicher (`/mnt/us`) ist für jeden lesbar, der den Kindle an einen Comp
 | `settings.txt` | `/mnt/us/kindle-tailscale/` | ja | Einstellungen, keine Geheimnisse |
 | `auth.key` (nur kurz) | `/mnt/us/kindle-tailscale/` | ja | Der Key liegt dort nur bis zum nächsten Verbinden. |
 | `login-url.txt` (nur kurz) | `/mnt/us/kindle-tailscale/` | ja | Einmaliger Anmelde-Link. Gelöscht nach der Anmeldung und beim Trennen. |
+| Kurzlink (nur solange er läuft) | `/tmp/kindle-tailscale/shortlink/` (Code mit Rechten 600) | nein | Code, WLAN-Adresse, Port, der Anmelde-Link, zu dem er führt. Weg beim Neustart. |
+| `login-confirm` (nur nach einer Anmeldung mit dem Kurzlink) | `/var/local/tailscale/` | nein | Dass eine Anmeldung auf deine Bestätigung wartet, mit Konto und Tailnet. Gelöscht bei **Ja, verbinden** und beim Abmelden. |
 | KOReader-Sicherungen | `/mnt/us/kindle-tailscale/koreader-backup/` | ja | Bis zu 5 Kopien der KOReader-Einstellungen mit Zeitstempel, und `proxy.prev` mit den 2 alten Proxy-Werten. Die Kopien enthalten alle KOReader-Einstellungen, auch Benutzernamen und Passwörter von OPDS-Katalogen. |
 | Geräteschlüssel (`tailscaled.state`) | `/var/local/tailscale/` (Rechte 700, root) | nein | Identität des Kindle im Tailnet |
 | Update-Log und Zeit der letzten Prüfung | `/var/local/tailscale/update.log`, `update.checked` | nein | Versionsnummern und Zeiten, keine Geheimnisse |
@@ -30,6 +32,16 @@ Der USB-Speicher nutzt FAT. FAT überschreibt gelöschte Dateien nicht sofort. E
 **KOReader-Sicherungen:** KOReader legt seine Einstellungen in `/mnt/us/koreader/settings.reader.lua` ab, also ebenfalls im USB-Speicher. Die Sicherungen haben denselben Inhalt und denselben Schutz wie diese Originaldatei. Jeder mit USB-Zugang kann beide lesen. Lösche alte Sicherungen, wenn du sie nicht brauchst. Die Deinstallation löscht sie nicht.
 
 Den QR-Code erzeugt die App selbst auf dem Kindle, mit `qrcode.js` von Kazuhiko Arase (MIT-Lizenz). Der Anmelde-Link geht an keinen fremden Dienst.
+
+## Kurzlink
+
+Der Kurzlink (siehe „Anmelden ohne Kamera“ in [user-guide.md](user-guide.md)) ist der einzige Teil des Pakets, der im WLAN lauscht. Es gibt ihn erst, wenn du auf **Link erstellen** tippst.
+
+- **Wo:** busybox `tcpsvd` auf der WLAN-Adresse des Kindle (nicht `0.0.0.0`), Port 8765 (oder der nächste freie bis 8768), und eine Firewall-Regel `INPUT -i wlan0 -p tcp -s <Subnetz> -d <Adresse> --dport <Port> -j ACCEPT`. Jede Anfrage prüft zusätzlich, ob der Aufrufer im Subnetz ist. Ein Kindle ohne Netfilter (Kindle 8) hat gar keine Firewall; dort begrenzt nur diese Prüfung die Aufrufer.
+- **Was er antwortet:** `GET /<Code>` einmal mit `302 Found` zum Anmelde-Link, und nur, wenn dieser Link noch der aktuelle Anmelde-Link ist und auf `login.tailscale.com` oder auf den `--login-server` aus `extra_up_args` zeigt. Alles andere bekommt eine kurze Fehlerseite. Der Pfad wird nur mit dem Code verglichen; er erreicht nie einen Shell-Befehl.
+- **Raten:** 5 Zeichen aus 31 sind 28,6 Millionen Codes. Nach 10 falschen Codes schließt der Link. Ein Aufrufer hat weniger als 1 Chance zu 2,8 Millionen.
+- **Ende:** erste Nutzung, 5 Minuten, 10 falsche Codes, Anmeldung fertig, WLAN gewechselt, App geschlossen, **Link schließen**, **Trennen**, Abmelden. Einen abgeschossenen Steuerprozess räumt der nächste Status der App, die nächste Anfrage an den Link oder **Trennen** auf. Die Regel steht nur im Arbeitsspeicher, der Zustand in `/tmp`: Ein Neustart lässt nichts übrig.
+- **Was er nicht schützen kann:** Link und Antwort sind einfaches `http`. Wer den Verkehr im WLAN mitlesen kann (ein offenes WLAN, oder ein WPA2-Netz, dessen Passwort er kennt), sieht den Anmelde-Link und kann sich zuerst damit anmelden. Dann wäre der Kindle bei seinem Konto angemeldet. Deshalb wird eine Anmeldung über den Kurzlink festgehalten: Sobald der Link benutzt wird, bekommt tailscaled `--shields-up` (keine eingehenden Verbindungen); ist die Anmeldung fertig, merkt sich die App Konto und Tailnet und trennt innerhalb von etwa 2 Sekunden (`tailscale down`, die Anmeldung bleibt); das DNS des Tailnets wird nicht benutzt; **Verbinden**, der Autostart und die Quick Action verbinden nicht. Erst **Ja, verbinden**, nachdem du das Konto gesehen hast, verbindet; **Nein, abmelden** meldet ab. Wer den Verkehr verändern kann (etwa per ARP-Spoofing), kann deinen Browser auch zum Anmelde-Link eines anderen Geräts schicken; du würdest dann dieses Gerät in dein Tailnet aufnehmen. Der Kindle verbindet sich dann nicht: Zeigt er nach deiner Anmeldung weiter „Der Link wurde geöffnet“, entferne das neue Gerät in der Admin-Konsole von Tailscale. Nutze den Kurzlink nur in einem WLAN, dem du vertraust. QR-Code und abgetippte Adresse (`https`) haben diese Grenzen nicht.
 
 ## Was das Paket als root tut
 

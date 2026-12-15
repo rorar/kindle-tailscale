@@ -104,13 +104,33 @@ case "\$1" in
     ],
 \$tags
 \$exp
+    "UserID": 7,
     "Online": true
+  },
+  "MagicDNSSuffix": "demo.example",
+  "CurrentTailnet": {
+    "Name": "demo.example",
+    "MagicDNSSuffix": "demo.example",
+    "MagicDNSEnabled": true
+  },
+  "User": {
+    "3": {
+      "ID": 3,
+      "LoginName": "other@demo.example"
+    },
+    "7": {
+      "ID": 7,
+      "LoginName": "demo@demo.example",
+      "DisplayName": "Demo"
+    }
   }
 }
 EOJ
         ;;
     ip) echo 100.64.0.1 ;;
     logout) echo NeedsLogin >"\$STUB/state"; echo logout >>"\$STUB/calls" ;;
+    set) shift; echo "set \$*" >>"\$STUB/calls" ;;
+    down) echo Stopped >"\$STUB/state"; echo down >>"\$STUB/calls" ;;
     up)
         shift
         echo "\$*" >"\$STUB/up_args"
@@ -120,7 +140,7 @@ EOJ
         esac
         if [ -f "\$STUB/up_prints_url" ]; then
             echo "To authenticate, visit:"
-            echo "	https://login.tailscale.com/a/0123456789abcdef"
+            if [ -f "\$STUB/up_url" ]; then echo "	\$(cat "\$STUB/up_url")"; else echo "	https://login.tailscale.com/a/0123456789abcdef"; fi
             sleep 30
             exit 1
         fi
@@ -1500,6 +1520,318 @@ check "cancel ends the taildrop job" '! kill -0 "$JOB" 2>/dev/null'
 check "cancel says so" 'grep -q "abgebrochen" "$R/tmp/kindle-tailscale/job.out"'
 kill "$DAEMON_STUB" 2>/dev/null
 rm -f "$STUB/taildrop_slow"
+unset AK_TOKEN AK_PORT AK_API
+
+# ---------------------------------------------------------------- short login link
+
+# The short link of the login (lib.sh "short link", launch.sh
+# shortlink-serve, app/shortlink-http.sh) and the confirmation of the
+# account after it; the disconnect glitch of 2026-12-14.
+setup shortlink
+make_ts_stubs "$R/mnt/us/kindle-tailscale/bin" "$PIN"
+cp "$PKG_DIR/settings.default" "$R/mnt/us/kindle-tailscale/settings.txt"
+# Wi-Fi 10.0.2.15/24 (ip), a firewall that keeps its rules (iptables),
+# nothing listens (netstat), a listener that waits (tcpsvd).
+echo "10.0.2.15/24" >"$STUB/wlan"
+cat >"$R/stubs/ip" <<'EOF'
+#!/bin/sh
+[ -f "$STUB/wlan" ] && printf '3: wlan0    inet %s brd 10.0.2.255 scope global wlan0\\       valid_lft forever\n' "$(cat "$STUB/wlan")"
+exit 0
+EOF
+cat >"$R/stubs/iptables" <<'EOF'
+#!/bin/sh
+echo "iptables $*" >>"$STUB/calls"
+op=$1; shift
+case "$op" in
+    -L) [ ! -e "$KT_ROOT/proc/net/no_netfilter" ] ;;
+    -I|-A) echo "$*" >>"$STUB/rules" ;;
+    -C) grep -qxF -- "$*" "$STUB/rules" 2>/dev/null ;;
+    -D) grep -qxF -- "$*" "$STUB/rules" 2>/dev/null || exit 1
+        awk -v r="$*" '$0 == r && !d { d = 1; next } { print }' "$STUB/rules" >"$STUB/rules.n"
+        mv "$STUB/rules.n" "$STUB/rules" ;;
+esac
+EOF
+printf '#!/bin/sh\ncat "$STUB/listen" 2>/dev/null\n' >"$R/stubs/netstat"
+printf '#!/bin/sh\necho "tcpsvd $*" >>"$STUB/calls"\nexec sleep 300\n' >"$R/stubs/tcpsvd"
+chmod 755 "$R/stubs/ip" "$R/stubs/iptables" "$R/stubs/netstat" "$R/stubs/tcpsvd"
+SLD=$R/tmp/kindle-tailscale/shortlink
+LOGIN=https://login.tailscale.com/a/0123456789abcdef
+RULE="-i wlan0 -p tcp -s 10.0.2.0/24 -d 10.0.2.15 --dport 8765 -j ACCEPT"
+ALPHA=23456789abcdefghjkmnpqrstuvwxyz
+
+# A running "tailscaled" that needs a login, and its login link.
+mkdir -p "$R/tmp/kindle-tailscale" "$R/var/local/tailscale"
+sleep 600 &
+echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
+touch "$STUB/daemon"
+echo NeedsLogin >"$STUB/state"
+echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+
+CODES=$( (. "$PKG_DIR/lib.sh"; i=0; while [ $i -lt 300 ]; do sl_code; i=$((i + 1)); done) )
+check "codes: 300 codes of 5 characters, only from the alphabet without 0 o 1 l i" '[ "$(printf "%s\n" "$CODES" | grep -c "^[$ALPHA]\{5\}\$")" = 300 ] && ! printf "%s" "$CODES" | grep -q "[01ilo]"'
+check "codes: different, and every character can come" '[ "$(printf "%s\n" "$CODES" | sort -u | wc -l)" -ge 298 ] && [ "$(printf "%s" "$CODES" | fold -w1 | sort -u | tr -d "\n")" = "$ALPHA" ]'
+check "addresses: network, subnet and mask" '[ "$(lib ip_net 10.0.2.15 24)" = 10.0.2.0 ] && [ "$(lib ip_net 172.20.5.9 20)" = 172.20.0.0 ] && [ "$(lib ip_net 172.20.37.9 20)" = 172.20.32.0 ] && [ "$(lib ip_net 192.168.1.200 25)" = 192.168.1.128 ] && lib ip_in_net 10.0.2.2 10.0.2.0 24 && ! lib ip_in_net 10.0.3.2 10.0.2.0 24 && ! lib ip_in_net 10.0.2.256 10.0.2.0 24 && [ "$(lib mask_prefix 255.255.240.0)" = 20 ]'
+check "Wi-Fi address: 10.0.2.15/24" '[ "$(lib wifi_addr)" = "10.0.2.15 24" ]'
+echo "203.0.113.7/24" >"$STUB/wlan"
+check "Wi-Fi address: a public address is refused" '! lib wifi_addr'
+echo "10.1.2.3/8" >"$STUB/wlan"
+check "Wi-Fi address: a network larger than /16 is refused" '! lib wifi_addr'
+rm -f "$STUB/wlan"
+printf '#!/bin/sh\nprintf "wlan0 Link encap:Ethernet\\n inet addr:192.168.1.23  Bcast:192.168.1.255  Mask:255.255.255.0\\n"\n' >"$R/stubs/ifconfig"
+chmod 755 "$R/stubs/ifconfig"
+check "Wi-Fi address: from ifconfig when ip has none" '[ "$(lib wifi_addr)" = "192.168.1.23 24" ]'
+rm -f "$R/stubs/ifconfig"
+check "Wi-Fi address: none without Wi-Fi" '! lib wifi_addr'
+echo "10.0.2.15/24" >"$STUB/wlan"
+
+check "login links: Tailscale's" 'lib valid_login_url "$LOGIN" && [ "$(lib login_host_of "$LOGIN")" = login.tailscale.com ]'
+for bad in "http://login.tailscale.com/a/0123" "https://login.tailscale.com.evil.example/a/0123" "https://evil.example/a/0123" "https://login.tailscale.com/a/01<b>" "https://login.tailscale.com/" "https://user@login.tailscale.com/a/1" "https://login.tailscale.com/a/x y"; do
+    check "login links: '$bad' is refused" '! lib valid_login_url "'"$bad"'"'
+done
+lib set_setting extra_up_args "--login-server=http://127.0.0.1:18090"
+check "login links: the configured login server (Headscale) too, only that one" 'lib valid_login_url http://127.0.0.1:18090/register/hskey-authreq-Ab12_x && lib valid_login_url "$LOGIN" && ! lib valid_login_url http://127.0.0.1:18091/register/x && ! lib valid_login_url https://127.0.0.1:18090/register/x'
+lib set_setting extra_up_args "--login-server https://hs.demo.example/ --accept-routes"
+check "login links: --login-server with a space and a path" 'lib valid_login_url https://hs.demo.example/register/x && ! lib valid_login_url http://hs.demo.example/register/x'
+lib set_setting extra_up_args ""
+
+# The controller: ready, the firewall rule, the listener on the Wi-Fi
+# address only.
+slwait() { # STATE SECONDS
+    _w=0
+    while [ "$(cat "$SLD/state" 2>/dev/null)" != "$1" ] && [ "$_w" -lt "$2" ]; do sleep 1; _w=$((_w + 1)); done
+    [ "$(cat "$SLD/state" 2>/dev/null)" = "$1" ]
+}
+slpid() { cat "$SLD/$1" 2>/dev/null; }
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+hreq() { # PATH [FROM] [METHOD]: one request to the short link, the answer
+    # (busybox tcpsvd names the caller in TCPREMOTEADDR=ip:port)
+    printf '%s %s HTTP/1.1\r\nHost: 10.0.2.15:8765\r\nUser-Agent: test\r\n\r\n' "${3:-GET}" "$1" |
+        TCPREMOTEADDR=${2:-10.0.2.2}:40123 sh "$PKG_DIR/app/shortlink-http.sh"
+}
+hcode() { hreq "$@" | head -n 1 | cut -d" " -f2; }
+slstart() { # [ARGS]: a new link
+    : >"$STUB/rules"
+    sh "$PKG_DIR/launch.sh" shortlink-serve "$@" >/dev/null 2>&1 &
+    SLC=$!
+    slwait ready 10
+}
+slgone() { # no listener, no rule, no controller, no code
+    ! alive "$1" && ! alive "$2" && [ ! -s "$STUB/rules" ] && [ ! -e "$SLD/code" ] && [ ! -e "$SLD/tcpsvd.pid" ]
+}
+
+check "short link: ready within 10 s" 'slstart'
+TCP=$(slpid tcpsvd.pid)
+CODE=$(cat "$SLD/code")
+check "short link: the firewall opens one port, for the own subnet, on the Wi-Fi address only" '[ "$(cat "$STUB/rules")" = "INPUT $RULE" ]'
+check "short link: the listener binds the Wi-Fi address (not 0.0.0.0), port 8765" 'grep -q "^tcpsvd -c 8 -C 4 10.0.2.15 8765 sh .*/app/shortlink-http.sh" "$STUB/calls" && alive "$TCP"'
+check "short link: the code is private and not on USB storage" '[ "$(ls -l "$SLD/code" | cut -c1-10)" = "-rw-------" ] && ! grep -rq "$CODE" "$R/mnt/us" 2>/dev/null'
+export AK_TOKEN=0123456789abcdef AK_PORT=45000 AK_API="$PKG_DIR/app/api.sh"
+req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
+check "status: the short link, its target and time" 'grep -q "\"short\":{\"state\":\"ready\",\"link\":\"http://10.0.2.15:8765/$CODE\",\"code\":\"$CODE\",\"left\":[0-9]*,\"host\":\"login.tailscale.com\",\"reason\":\"\"}" "$R/status.json" && grep -q "\"login_url\":\"$LOGIN\",\"login_host\":\"login.tailscale.com\"" "$R/status.json"'
+if command -v python3 >/dev/null 2>&1; then
+    check "status with a short link parses as JSON" 'python3 -I -c "import json,sys; json.load(open(sys.argv[1]))" "$R/status.json"'
+else
+    skip "short link: status parses as JSON" "python3"
+fi
+check "request from another subnet: 403, not counted" '[ "$(hcode "/$CODE" 10.0.3.9)" = 403 ] && [ ! -e "$SLD/fails" ] && [ -e "$SLD/code" ]'
+check "POST: 405, not counted" '[ "$(hcode "/$CODE" 10.0.2.2 POST)" = 405 ] && [ ! -e "$SLD/fails" ]'
+check "/favicon.ico: 404, not counted" '[ "$(hcode /favicon.ico)" = 404 ] && [ ! -e "$SLD/fails" ]'
+check "a wrong code: 404 and counted" '[ "$(hcode /abcde)" = 404 ] && [ "$(wc -l <"$SLD/fails" | tr -d " ")" = 1 ] && [ -e "$SLD/code" ]'
+UPPER=$(printf '%s' "$CODE" | tr a-z A-Z)
+hreq "/$UPPER/" >"$R/answer"
+check "the code (any case, with /): 302 to the login link, nothing else" 'head -n 1 "$R/answer" | grep -q "^HTTP/1.0 302 Found" && [ "$(grep -c "^Location:" "$R/answer")" = 1 ] && grep -q "^Location: $LOGIN$(printf "\r")\$" "$R/answer" && grep -q "Cache-Control: no-store" "$R/answer"'
+check "the page names the target" 'grep -q "Continue to the login at <a href=\"$LOGIN\">login.tailscale.com</a>" "$R/answer"'
+check "before the link leaves: shields up, the login waits for a confirmation" 'grep -q "^set --shields-up=true" "$STUB/calls" && [ -f "$R/var/local/tailscale/login-confirm" ]'
+check "the code works once: the second request gets 410" '[ "$(hcode "/$CODE")" = 410 ]'
+check "after the use: listener, firewall rule and code gone within 3 s" 'n=0; while [ -e "$SLD/tcpsvd.pid" ] && [ $n -lt 6 ]; do sleep 1; n=$((n + 1)); done; slgone "$TCP" && [ "$(cat "$SLD/state")" = used ]'
+check "the controller waits for the login (no listener)" 'alive "$SLC" && [ ! -e "$SLD/tcpsvd.pid" ]'
+req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
+check "status: used, the confirmation pending" 'grep -q "\"short\":{\"state\":\"used\"" "$R/status.json" && grep -q "\"confirm\":\"pending\"" "$R/status.json"'
+
+# The login completes (by whoever): the Kindle disconnects at once and asks.
+echo Running >"$STUB/state"
+check "the login: the controller disconnects at once (down) and ends" 'n=0; while alive "$SLC" && [ $n -lt 8 ]; do sleep 1; n=$((n + 1)); done; ! alive "$SLC" && grep -qx down "$STUB/calls" && [ "$(cat "$STUB/state")" = Stopped ]'
+req "/api/status?t=$AK_TOKEN" | tail -n 1 >"$R/status.json"
+check "status: confirm ask, with the account and the tailnet" 'grep -q "\"confirm\":\"ask\",\"confirm_login\":\"demo@demo.example\",\"confirm_tailnet\":\"demo.example\"" "$R/status.json" && grep -q "\"state\":\"Stopped\"" "$R/status.json"'
+# lfun NAME: a function of launch.sh (which runs an action when sourced).
+lfun() { sed -n "/^$1() {/,/^}/p" "$PKG_DIR/launch.sh"; }
+upargs() { ( . "$PKG_DIR/lib.sh"; eval "$(lfun up_args)"; up_args ); }
+check "while it waits: tailscale up has --shields-up" 'upargs | grep -q -- " --shields-up"'
+printf 'nameserver 100.100.100.100\nnameserver 10.0.2.3\n' >"$R/var/run/resolv.conf"
+echo "nameserver 10.0.2.3" >"$R/tmp/kindle-tailscale/resolv.wifi"
+check "while it waits: the resolver of the tailnet set at the TUN start goes" '( . "$PKG_DIR/lib.sh"; login_dns_off ) && [ "$(cat "$R/var/run/resolv.conf")" = "nameserver 10.0.2.3" ] && [ ! -e "$R/tmp/kindle-tailscale/resolv.wifi" ]'
+dnsapply() { ( . "$PKG_DIR/lib.sh"; RESOLV=$R/var/run/resolv.conf; RESOLV_SAVED=$R/resolv.saved; eval "$(lfun dns_apply)"; dns_apply ); }
+check "while it waits: the tailnet DNS is not set" 'dnsapply && ! grep -q 100.100.100.100 "$R/var/run/resolv.conf"'
+echo Running >"$STUB/state"
+: >"$STUB/calls"
+: >"$STUB/runs"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "start (autostart, quick action) does not connect while it waits" 'grep -q "confirm the account in the app" "$R/out" && grep -qx down "$STUB/calls" && ! grep -q "^up" "$STUB/runs" && [ "$(cat "$STUB/state")" = Stopped ]'
+check "login-confirm with another answer is refused" '[ "$(code "/api/login-confirm?v=maybe&t=$AK_TOKEN")" = 400 ]'
+: >"$STUB/runs"
+check "Yes (login-confirm v=yes) runs as a job" '[ "$(code "/api/login-confirm?v=yes&t=$AK_TOKEN")" = 202 ]'
+n=0
+while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done
+check "Yes: the confirmation is gone, Tailscale connects without --shields-up" '[ ! -e "$R/var/local/tailscale/login-confirm" ] && grep -q "^up .*--reset" "$STUB/runs" && ! grep -q "shields-up" "$STUB/up_args" && [ "$(cat "$STUB/state")" = Running ]'
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+sleep 600 &
+echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
+touch "$STUB/daemon"
+printf 'since=1\nheld=1\nlogin=other@demo.example\ntailnet=other.example\n' >"$R/var/local/tailscale/login-confirm"
+echo Stopped >"$STUB/state"
+check "No (login-confirm v=no) signs out and forgets the confirmation" '[ "$(code "/api/login-confirm?v=no&t=$AK_TOKEN")" = 202 ] && n=0 && while kill -0 "$(cat "$R/tmp/kindle-tailscale/job.pid")" 2>/dev/null && [ "$n" -lt 40 ]; do sleep 1; n=$((n + 1)); done && grep -qx logout "$STUB/calls" && [ ! -e "$R/var/local/tailscale/login-confirm" ]'
+echo NeedsLogin >"$STUB/state"
+echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+touch "$STUB/daemon"
+
+# Expiry, wrong codes, Close link, the app closing, a killed controller.
+KTS_SL_TTL=3 slstart
+TCP=$(slpid tcpsvd.pid)
+CODE=$(cat "$SLD/code")
+check "expiry: after its time the link is closed, listener and rule gone" 'slwait expired 8 && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
+check "expiry: the code no longer works (410)" '[ "$(hcode "/$CODE")" = 410 ] && [ ! -e "$R/var/local/tailscale/login-confirm" ]'
+slstart
+TCP=$(slpid tcpsvd.pid)
+CODE=$(cat "$SLD/code")
+i=0
+while [ "$i" -lt 10 ]; do hcode "/wrong$i" >/dev/null; i=$((i + 1)); done
+check "10 wrong codes close the link" 'slwait fails 5 && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
+check "after that the right code gets 410" '[ "$(hcode "/$CODE")" = 410 ]'
+sleep 600 &
+APPSRV=$!
+echo "$APPSRV" >"$R/tmp/kindle-tailscale/app-server.pid"
+check "the app makes a short link (api shortlink)" '[ "$(code "/api/shortlink?t=$AK_TOKEN")" = 200 ] && slwait ready 10'
+SLC=$(slpid pid)
+TCP=$(slpid tcpsvd.pid)
+check "Close link (api shortlink-close) ends it" 'req "/api/shortlink-close?t=$AK_TOKEN" | tail -n 1 | grep -q "\"short\":{\"state\":\"closed\"" && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
+slstart app
+TCP=$(slpid tcpsvd.pid)
+kill "$APPSRV"
+check "the app closes (its server ends): the link closes" 'slwait app 6 && n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
+rm -f "$R/tmp/kindle-tailscale/app-server.pid"
+slstart
+TCP=$(slpid tcpsvd.pid)
+kill -9 "$SLC"; wait "$SLC" 2>/dev/null
+sleep 1
+check "a killed controller leaves listener and rule ..." 'alive "$TCP" && [ -s "$STUB/rules" ]'
+req "/api/status?t=$AK_TOKEN" >/dev/null
+check "... which the next status removes" 'slgone "$SLC" "$TCP" && [ "$(cat "$SLD/state")" = closed ]'
+slstart
+TCP=$(slpid tcpsvd.pid)
+CODE=$(cat "$SLD/code")
+kill -9 "$SLC"; wait "$SLC" 2>/dev/null
+sleep 1
+check "a killed controller: the next request gets 410 and cleans up" '[ "$(hcode "/$CODE")" = 410 ] && slgone "$SLC" "$TCP"'
+slstart
+TCP=$(slpid tcpsvd.pid)
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+check "Disconnect (stop) closes a short link" 'n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done; slgone "$SLC" "$TCP"'
+sleep 600 &
+echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
+touch "$STUB/daemon"
+echo NeedsLogin >"$STUB/state"
+echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+
+# Only to the login link of the moment, only to an allowed host.
+slstart
+CODE=$(cat "$SLD/code")
+echo "https://login.tailscale.com/a/ffffffffffff" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+check "a newer login link: the old short link gets 410, no redirect" '[ "$(hcode "/$CODE")" = 410 ] && ! hreq "/$CODE" | grep -q "^Location"'
+shortlink_close_t() {
+    ( . "$PKG_DIR/lib.sh"; shortlink_close closed )
+    n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done
+}
+shortlink_close_t
+echo "https://evil.example/a/0123456789ab" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+: >"$STUB/rules"
+sh "$PKG_DIR/launch.sh" shortlink-serve >/dev/null 2>&1
+check "a login link to another host: no short link, no rule, no listener" '[ "$(cat "$SLD/state")" = error ] && [ "$(cat "$SLD/reason")" = nologin ] && [ ! -s "$STUB/rules" ] && [ ! -e "$SLD/tcpsvd.pid" ]'
+echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+rm -f "$STUB/wlan"
+sh "$PKG_DIR/launch.sh" shortlink-serve >/dev/null 2>&1
+check "without Wi-Fi: no short link (nowifi)" '[ "$(cat "$SLD/state")" = error ] && [ "$(cat "$SLD/reason")" = nowifi ] && [ ! -s "$STUB/rules" ]'
+echo "10.0.2.15/24" >"$STUB/wlan"
+echo "tcp 0 0 0.0.0.0:8765 0.0.0.0:* LISTEN" >"$STUB/listen"
+slstart
+check "port 8765 taken: the next one (8766)" '[ "$(cat "$SLD/port")" = 8766 ] && grep -q -- "--dport 8766" "$STUB/rules"'
+shortlink_close_t
+rm -f "$STUB/listen"
+
+# Kindle 8: no netfilter, so no firewall. The listener checks the subnet.
+mkdir -p "$R/proc/net" && : >"$R/proc/net/no_netfilter"
+: >"$STUB/calls"
+slstart
+CODE=$(cat "$SLD/code")
+check "no netfilter: the link works without an iptables rule" '! grep -q "^iptables -[IDA]" "$STUB/calls" && grep -q "no iptables; the listener checks the subnet" "$R/tmp/kindle-tailscale/kindle-tailscale.log"'
+check "no netfilter: another subnet is refused, the own one gets the link" '[ "$(hcode "/$CODE" 192.168.1.9)" = 403 ] && [ "$(hcode "/$CODE" 10.0.2.77)" = 302 ]'
+rm -f "$R/proc/net/no_netfilter" "$R/var/local/tailscale/login-confirm"
+n=0; while alive "$SLC" && [ $n -lt 4 ]; do sleep 1; n=$((n + 1)); done
+kill "$SLC" 2>/dev/null
+
+# Headscale: the login link of the configured login server.
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+lib set_setting extra_up_args "--login-server=http://127.0.0.1:18090"
+touch "$STUB/up_prints_url"
+echo "http://127.0.0.1:18090/register/hskey-authreq-Ab12Cd34" >"$STUB/up_url"
+rm -f "$R/mnt/us/kindle-tailscale/login-url.txt"
+echo NeedsLogin >"$STUB/state"
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "Headscale: start shows the login link of the configured login server" 'grep -qx "http://127.0.0.1:18090/register/hskey-authreq-Ab12Cd34" "$R/out" && grep -qx "http://127.0.0.1:18090/register/hskey-authreq-Ab12Cd34" "$R/mnt/us/kindle-tailscale/login-url.txt"'
+echo "http://198.51.100.9/register/hskey-authreq-x" >"$STUB/up_url"
+rm -f "$R/mnt/us/kindle-tailscale/login-url.txt"
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+KTS_NO_AUTO_UPDATE=1 sh "$PKG_DIR/launch.sh" start >"$R/out" 2>&1
+check "a link of another server is not shown" 'grep -q "No login link" "$R/out" && [ ! -e "$R/mnt/us/kindle-tailscale/login-url.txt" ]'
+rm -f "$STUB/up_prints_url" "$STUB/up_url"
+lib set_setting extra_up_args ""
+sh "$PKG_DIR/launch.sh" stop >/dev/null 2>&1
+
+# The disconnect glitch: while "launch.sh stop" ends tailscaled, the status
+# said Starting (tailscale status answers nothing then) and showed the
+# login link of the last login.
+sleep 600 &
+echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
+touch "$STUB/daemon" "$STUB/status_fails"
+echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+check "a tailscaled that answers nothing yet: Starting, without the old login link" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"state\":\"Starting\",.*\"login_url\":\"\""'
+# The cause in the emulator (frames of Disconnect): "launch.sh stop" runs
+# "tailscaled -cleanup" after the daemon ended, and daemon_pid took it for
+# the daemon (pidof): state "" -> "Starting".
+kill "$(cat "$R/tmp/kindle-tailscale/tailscaled.pid")"
+rm -f "$R/tmp/kindle-tailscale/tailscaled.pid" "$STUB/status_fails"
+mkdir -p "$R/cl"
+printf '#!/bin/sh\ntrap "exit 0" TERM\nwhile :; do sleep 1; done\n' >"$R/cl/tailscaled"
+chmod 755 "$R/cl/tailscaled"
+sh "$R/cl/tailscaled" -cleanup &
+CLEAN=$!
+sleep 1
+printf '#!/bin/sh\necho %s\n' "$CLEAN" >"$R/stubs/pidof"
+check "tailscaled -cleanup is not the daemon: Stopped, not Starting" '! lib daemon_pid && req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"running\":false,\"state\":\"Stopped\""'
+kill "$CLEAN"
+printf '#!/bin/sh\necho "pidof $*" >>"$STUB/calls"\nexit 1\n' >"$R/stubs/pidof"
+sleep 600 &
+echo $! >"$R/tmp/kindle-tailscale/tailscaled.pid"
+touch "$STUB/status_fails"
+# The marker of "launch.sh stop": its PID, and that process is launch.sh
+# (a PID that was used again by another program is no marker).
+sleep 600 &
+echo $! >"$R/tmp/kindle-tailscale/stopping"
+check "a marker whose PID is another program is ignored" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"state\":\"Starting\""'
+kill "$(cat "$R/tmp/kindle-tailscale/stopping")"; sleep 2
+sh -c 'trap "exit 0" TERM; while :; do sleep 1; done' launch.sh &
+echo $! >"$R/tmp/kindle-tailscale/stopping"
+check "while stop ends it: Stopping, no login link" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"state\":\"Stopping\",.*\"login_url\":\"\""'
+kill "$(cat "$R/tmp/kindle-tailscale/stopping")"; sleep 2
+rm -f "$STUB/status_fails"
+echo Running >"$STUB/state"
+check "connected: the login link of the last login is deleted" 'req "/api/status?t=$AK_TOKEN" | tail -n 1 | grep -q "\"state\":\"Running\",.*\"login_url\":\"\"" && [ ! -e "$R/mnt/us/kindle-tailscale/login-url.txt" ]'
+echo "$LOGIN" >"$R/mnt/us/kindle-tailscale/login-url.txt"
+sh "$PKG_DIR/launch.sh" stop >"$R/out" 2>&1
+check "stop removes the login link and its marker" '[ ! -e "$R/mnt/us/kindle-tailscale/login-url.txt" ] && [ ! -e "$R/tmp/kindle-tailscale/stopping" ] && grep -q "Tailscale stopped" "$R/out"'
+# stop_order: the lines of do_stop that write the marker, remove the
+# login link and end tailscaled, in this order.
+stop_order() { lfun do_stop | awk '$0 == "    echo $$ >\"$RUN_DIR/stopping\"" { printf "marker " } $0 == "    rm -f \"$LOGIN_URL_FILE\"" { printf "url " } $0 == "    kill_daemon" { printf "kill " }'; }
+check "stop writes its marker and removes the login link before it ends tailscaled" '[ "$(stop_order)" = "marker url kill " ]'
 unset AK_TOKEN AK_PORT AK_API
 
 # ---------------------------------------------------------------- app launch

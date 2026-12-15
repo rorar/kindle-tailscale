@@ -127,7 +127,7 @@ You have 2 methods. The method with the QR code is easier.
 
 To change the device name, tap the button in the row "Device name", see [user-guide.md](user-guide.md).
 
-Without a phone camera: Type the link below the QR code on a computer. The link is also in the file `kindle-tailscale/login-url.txt` in the USB storage.
+Without a phone camera: Type the address below the QR code in a browser on any computer, without the gaps. Or tap **Short link for this Wi-Fi …** and type the short address on a computer in the same Wi-Fi; afterwards confirm your account on the Kindle with **Yes, connect**. See "Login without a camera" in [user-guide.md](user-guide.md). The link is also in the file `kindle-tailscale/login-url.txt` in the USB storage.
 
 **Method B, with auth key:**
 

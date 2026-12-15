@@ -62,15 +62,23 @@ It accepts Tailscale v1.80 and newer, so the pinned Tailscale of
   `http://127.0.0.1:18080`. That is the login server:
   `extra_up_args=--login-server=http://127.0.0.1:18080` in the guest's
   `settings.txt`.
-- **Login links (`HS_URL_STYLE`):** the app shows a login link and QR code only
-  for links of the form `https://login.tailscale.com/...` (`show_login_url` in
-  `launch.sh`). With `lookalike` (default), Headscale hands out links of the
-  form `https://login.tailscale.com/register/<id>`. Headscale builds its links
-  from `server_url`, and the clients do not use `server_url` for anything else,
-  so the app shows the link and QR code as with Tailscale. The link opens
-  nothing: approve the login with `headscale.sh approve URL`. With `real`, the
-  links read `http://127.0.0.1:18080/register/<id>`. That is right for
-  `tailscale up` by hand, but the app then says that no login link came.
+- **Login links (`HS_URL_STYLE`):** the app shows login links to
+  `login.tailscale.com` and to the `--login-server` of `extra_up_args`
+  (`valid_login_url` in `lib.sh`). With `lookalike` (default), Headscale hands
+  out links of the form `https://login.tailscale.com/register/<id>`. Headscale
+  builds its links from `server_url`, and the clients do not use `server_url`
+  for anything else, so the app shows the link and QR code as with Tailscale
+  (for the README pictures). The link opens nothing: approve the login with
+  `headscale.sh approve URL`. With `real`, the links read
+  `http://127.0.0.1:18080/register/<id>`: the app shows them too, and a browser
+  on the host opens Headscale's register page with them. The scenario
+  `ts_shortlink` uses `real`: a browser on the host opens the app's short link
+  through the guest's Wi-Fi (a QEMU port forward to `10.0.2.15:8765`) and
+  follows it to that page.
+- **Wi-Fi in the guest:** the firmware's wifid finds no Internet behind the
+  access point `Kindle-QEMU`, drops the connection and takes the address off
+  `wlan0` after a minute. For the short link, `ts_shortlink` stops wifid and
+  associates `wlan0` by hand (`wpa_cli`, `10.0.2.15/24`).
 - **Taps:** `media.sh tap` sends the tap through QEMU (`input-send-event`).
   Never write touch events into `/dev/input` of the guest: out-of-range
   tracking IDs damage the memory of the Kindle's X server.
@@ -171,13 +179,20 @@ ist mit dem Digest seines Images festgelegt und nimmt Tailscale ab v1.80 an.
   SSH-Port des Gasts eine umgekehrte Weiterleitung. Im Gast ist Headscale dann
   `http://127.0.0.1:18080`, als
   `extra_up_args=--login-server=http://127.0.0.1:18080` in `settings.txt`.
-- Die App zeigt Link und QR-Code nur für Links der Form
-  `https://login.tailscale.com/...` (`show_login_url` in `launch.sh`). Mit
-  `HS_URL_STYLE=lookalike` (Standard) verteilt Headscale Links dieser Form.
-  Der Link öffnet nichts; die Anmeldung bestätigt
-  `headscale.sh approve URL`. Mit `real` lauten die Links
-  `http://127.0.0.1:18080/register/<id>`, für `tailscale up` von Hand. Die App
-  meldet dann, dass kein Anmeldelink kam.
+- Die App zeigt Anmeldelinks zu `login.tailscale.com` und zum
+  `--login-server` aus `extra_up_args` (`valid_login_url` in `lib.sh`). Mit
+  `HS_URL_STYLE=lookalike` (Standard) verteilt Headscale Links der Form
+  `https://login.tailscale.com/register/<id>` (für die README-Bilder). Der
+  Link öffnet nichts; die Anmeldung bestätigt `headscale.sh approve URL`. Mit
+  `real` lauten die Links `http://127.0.0.1:18080/register/<id>`: Die App
+  zeigt sie auch, und ein Browser am Host öffnet damit die Registrierseite
+  von Headscale. Das Szenario `ts_shortlink` nutzt `real`: Ein Browser am Host
+  öffnet den Kurzlink der App über das WLAN des Gasts (QEMU-Weiterleitung auf
+  `10.0.2.15:8765`) und landet auf dieser Seite.
+- WLAN im Gast: wifid der Firmware findet hinter dem Zugangspunkt
+  `Kindle-QEMU` kein Internet, trennt und nimmt `wlan0` nach einer Minute die
+  Adresse. Für den Kurzlink stoppt `ts_shortlink` wifid und verbindet `wlan0`
+  von Hand (`wpa_cli`, `10.0.2.15/24`).
 - Tippen nur mit `media.sh tap` (QEMU `input-send-event`), nie mit
   Touch-Ereignissen in `/dev/input` des Gasts.
 
