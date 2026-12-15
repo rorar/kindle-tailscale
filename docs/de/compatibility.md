@@ -24,14 +24,15 @@ Die Liste der Modelle mit der Quelle jedes Eintrags (echtes Gerät, Emulator, Fi
 | TUN | Modelle | Was das Paket tut |
 | --- | --- | --- |
 | im Kernel eingebaut | MediaTek-Kindles ab 2021: Paperwhite 5, Kindle 11. Gen. (2022 und 2024), Scribe (2022 und 2024), Paperwhite 6, Colorsoft | nutzt es; kein Modul, kein Download |
-| Modul des Pakets | i.MX-Kindles mit Linux 4.1.15: Paperwhite 4, Kindle 10. Gen., Oasis 2 und 3 | lädt ein `tun.ko`, das zum Kernel passt, nur in den Arbeitsspeicher. Das Paket bringt das Modul des Paperwhite 4 mit 5.18.1 mit; es passt auch zu 5.18.1.1.1 |
-| keines, nur Proxy | alles andere mit Linux 3.2 oder neuer, zum Beispiel Kindle 8. Gen. (Linux 3.10) | Proxy-Modus; TUN nur mit einem Modul, das für den Kernel gebaut ist |
+| Modul des Pakets oder der Modul-Liste | i.MX-Kindles mit Linux 4.1.15: Paperwhite 4, Kindle 10. Gen., Oasis 2 und 3 | lädt ein `tun.ko`, das zum Kernel passt, nur in den Arbeitsspeicher. Das Paket bringt das Modul des Paperwhite 4 mit 5.18.1 mit; es passt auch zu 5.18.1.1.1. Für andere Firmware-Versionen lädt **Modul suchen** eines aus der Modul-Liste des Releases (die Liste steht in [devices.md](devices.md)) |
+| Modul der Modul-Liste, experimentell | Kindle 8. Gen. (Linux 3.10), und mit Linux 3.0 (experimentell, siehe unten) Paperwhite 2 und 3, Kindle 7. Gen., Voyage, Oasis 1 | Proxy-Modus; TUN mit einem Modul, das **Modul suchen** lädt, nur für die Firmware-Versionen der Liste |
+| keines, nur Proxy | alles andere mit Linux 3.2 oder neuer, und jede Firmware-Version ohne Modul in der Liste | Proxy-Modus |
 
 **Was „passt“ heißt:** Ein Modul passt zu einem Kernel, wenn der Kernel es annimmt: dieselbe vermagic (Kernel-Version und -Optionen) und für jede Kernel-Funktion, die das Modul aufruft, dieselbe Prüfsumme (CRC) wie der Kernel. Der Text von `/proc/version` enthält auch die Build-Zeit; zwei Firmware-Versionen mit derselben Kernel-Quelle (Paperwhite 4: 5.18.1 und 5.18.1.1.1) haben verschiedene Texte, aber dieselben Prüfsummen. Das Paket liest die Prüfsummen des laufenden Kernels aus den Kernel-Modulen des Systems in `/lib/modules`, vergleicht, und erst dann läuft `insmod`. Der Kernel prüft jede Prüfsumme noch einmal und lehnt ein Modul, das nicht passt, ohne Schaden ab. Im Emulator lehnten die Kernel älterer Paperwhite-4-Firmware und beider Oasis-Modelle das Modul von 5.18.1 ab („disagrees about version of symbol module_layout“), der Kindle 8 ebenso („version magic“), und Paperwhite 4 und Kindle 10. Gen. mit 5.18.1.1.1 luden es und liefen im TUN-Modus (in den Emulator-Tests von Hand eingefügt).
 
 **Unsichere Punkte, nicht auf einem Gerät geprüft:**
 
-- Der Kindle 8. Gen. (Linux 3.10.53) hat kein Netfilter im Kernel. Der TUN-Modus hängt nicht von `iptables` ab: Ohne Netfilter setzt das Paket keine Firewall-Regeln und schreibt eine Zeile ins Log. TUN braucht auf diesem Modell ein Modul, das noch niemand gebaut hat.
+- Der Kindle 8. Gen. (Linux 3.10.53) hat kein Netfilter im Kernel. Der TUN-Modus hängt nicht von `iptables` ab: Ohne Netfilter setzt das Paket keine Firewall-Regeln und schreibt eine Zeile ins Log. Mit dem Modul der Liste (5.16.2.1.1) lief im Emulator der TUN-Modus mit Anmeldung, Ping und HTTP; auf einem Gerät nicht getestet.
 - Kindle 1, Kindle Keyboard und Kindle 4: Ihre Kernel-Versionen sind nicht bekannt; sie haben kein KPM, das Paket läuft dort ohnehin nicht.
 - MediaTek-Kindles: TUN ist laut ihrer Kernel-Konfiguration eingebaut und ging im Emulator; auf einem echten Gerät nicht versucht.
 

@@ -56,7 +56,7 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 
 ## Devices
 
-**Rule:** supported is every Kindle with a jailbreak and KPM (platform `kindlepw2` or `kindlehf`) and Linux 3.2 or newer (Tailscale is written in Go, which names 3.2 as its minimum). On such a Kindle the proxy mode always works: KOReader and other programs with a proxy setting reach the tailnet. TUN mode (every program) depends on the kernel. Linux 3.0 is experimental (group 4). An older kernel is refused with the reason.
+**Rule:** supported is every Kindle with a jailbreak and KPM (platform `kindlepw2` or `kindlehf`) and Linux 3.2 or newer (Tailscale is written in Go, which names 3.2 as its minimum). On such a Kindle the proxy mode always works: KOReader and other programs with a proxy setting reach the tailnet. TUN mode (every program) depends on the kernel. Linux 3.0 is experimental (group 5). An older kernel is refused with the reason.
 
 How each entry was checked:
 
@@ -64,7 +64,7 @@ How each entry was checked:
 - **emulator**: tested in an emulator with Amazon's original firmware and a jailbreak (install, proxy mode, TUN mode, app server), not on a real device of this model.
 - **firmware**: read from Amazon's update package (kernel version and configuration), not run.
 
-Four groups and the refused rest:
+Five groups and the refused rest:
 
 **1. TUN built into the kernel** (MediaTek, 2021 and later): no module, TUN works out of the box.
 
@@ -78,32 +78,39 @@ Four groups and the refused rest:
 | Kindle Colorsoft (2024), 5.20.3 | 5.15.41 | emulator |
 | Kindle Scribe (2024), 5.20.3 | 4.9.77 | emulator |
 
-**2. TUN with a module of the package** (i.MX, Linux 4.1.15, no TUN in the kernel): the package loads a `tun.ko` built for the kernel, into memory only.
+**2. TUN with a module** (i.MX, Linux 4.1.15, no TUN in the kernel): the package loads a `tun.ko` built for the kernel, into memory only. The Paperwhite 4 module is in the package; for the other builds the app offers **Look for a module**: it loads the module list of the release, checks size and SHA-256, and connects again in TUN mode. Each module is built from Amazon's firmware and GPL source and matches the kernel's own symbol CRCs.
 
 | Model | Linux | Checked |
 | --- | --- | --- |
 | Kindle Paperwhite 4 (10th gen., 2018), firmware 5.18.1 | 4.1.15 | **device**: module in the package, TUN mode tested |
-| Kindle Paperwhite 4, firmware 5.18.1.1.1 | 4.1.15 | emulator: the same module fits by vermagic and CRCs and loads without a download |
-| Kindle 10th gen. (2019), 5.18.1.1.1 | 4.1.15 | emulator: the module of the Paperwhite 4 fits its kernel by vermagic and CRCs and loads without a download |
-| Kindle Paperwhite 4, older firmware (5.16.x, 5.17.x), Kindle 10th gen. 5.11.1 | 4.1.15 | emulator: proxy mode; the module of 5.18.1 does not fit these kernels (the kernel refuses it), a module for them is not built yet |
-| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | emulator: proxy mode; no module yet |
-| Kindle Oasis 3 (2019), 5.18.2.1.1 | 4.1.15 | emulator: proxy mode; no module yet |
+| Kindle Paperwhite 4, 5.18.1.1.1; Kindle 10th gen. (2019), 5.18.1.1.1 | 4.1.15 | emulator: the same module fits by vermagic and CRCs and loads without a download |
+| Kindle Paperwhite 4, 5.13.7 to 5.17.1.0.3; Kindle 10th gen. 5.11.1 | 4.1.15 | emulator: module downloaded, TUN mode with a real login |
+| Kindle Paperwhite 4, 5.10.2, 5.10.3 | 4.1.15 | firmware: the module of Kindle 10th gen. 5.11.1 fits by CRCs (the emulator does not boot these versions) |
+| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | emulator: module downloaded, TUN mode with a real login |
+| Kindle Oasis 3 (2019), 5.12.1.1, 5.18.2.1.1 | 4.1.15 | emulator: module downloaded, TUN mode with a real login |
 
-**3. Maybe, or later**
+**3. Experimental: TUN on Kindle 8 and on Linux 3.0** (download in the app, as group 2)
+
+| Model | Linux | Checked |
+| --- | --- | --- |
+| Kindle 8th gen. (2016), 5.16.2.1.1 | 3.10.53 | emulator: module downloaded, TUN mode with a real login. The kernel has no netfilter, so the package sets no firewall rules. Not tested on a device |
+| Kindle Paperwhite 2, Kindle 7th gen. (5.12.2.2), Paperwhite 3 (5.16.2.1.1), Voyage (5.13.6), Oasis 1 (5.16.2.1.1) | 3.0.35 | emulator: module downloaded, TUN mode with a real login, after allowing the old kernel (group 5). Not tested on a device |
+
+**4. Maybe, or later**
 
 | Model | Why | Checked |
 | --- | --- | --- |
-| Kindle 8th gen. (2016), 5.16.2.1.1 | Linux 3.10: proxy mode works. TUN would need a module, and the kernel has no netfilter (the package then sets no firewall rules); not tried | emulator (proxy mode), TUN unverified |
 | Kindle 2026, Paperwhite 2026, Colorsoft 2026 | Linux 5.15 with TUN built in, but no jailbreak yet | firmware |
 | Kindle Scribe 3, Scribe Colorsoft (2025) | 64-bit kernel 6.6 without TUN; no jailbreak yet | firmware |
+| Other firmware versions of the models in groups 2 and 3 | a 4.1.15 build with the same symbol CRCs takes a module of the list without its own entry; other builds need a device report | – |
 
-**4. Experimental: Linux 3.0** (below the minimum of Go): the package installs with a warning ("Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested."), and Tailscale starts only after you allow it once in the app (two steps) or with `launch.sh allow-old-kernel`. Proxy mode only, no TUN.
+**5. Experimental: Linux 3.0** (below the minimum of Go): the package installs with a warning ("Experimental: this Kindle has Linux 3.0. Tailscale is released for Linux 3.2 and newer only. It may run, but it is not tested."), and Tailscale starts only after you allow it once in the app (two steps) or with `launch.sh allow-old-kernel`. Proxy mode, and TUN mode with the downloaded module (group 3).
 
 | Model | Linux | Checked |
 | --- | --- | --- |
 | Kindle Paperwhite 2, 3, Kindle 7th gen., Voyage, Oasis 1 | 3.0.35 | emulator: tested with a real login (PW3, firmware 5.16.2.1.1): connection, book server through the proxy, 12 minutes stable including a Wi-Fi outage. Not tested: a real device, standby, running for hours |
 
-**5. Not supported**
+**6. Not supported**
 
 | Model | Why | Checked |
 | --- | --- | --- |

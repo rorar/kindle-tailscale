@@ -211,9 +211,9 @@ A Kindle without TUN in the kernel needs a module for its exact kernel build. `t
 2. Run `curl -sI <URL>`. The `ETag` is the MD5 and `Content-Length` is the size.
 3. Add the line and run `sh tests/run.sh`. The tests check the format of every line.
 
-**Needs:** `docker` or `podman`, `curl`, `python3`, GNU `nm`, `md5sum`, `sha256sum`. The container is Ubuntu 16.04 with `gcc-arm-linux-gnueabihf` (GCC 5.4.0), see `tools/kmod/Dockerfile`.
+**Needs:** `docker` or `podman`, `curl`, `python3`, GNU `nm`, `md5sum`, `sha256sum`. The container is Ubuntu 16.04 with `gcc-arm-linux-gnueabihf` (GCC 5.4.0) and `gcc-4.9-arm-linux-gnueabihf` (GCC 4.9.3), see `tools/kmod/Dockerfile`. Linux 4.1.15 is built with GCC 5.4.0 (the shipped Paperwhite 4 module is rebuilt byte for byte). A kernel source with `include/linux/compiler-gcc4.h` but no `compiler-gcc5.h` (Linux 3.0.35 and 3.10.53 of the Paperwhite 2 and 3, Kindle 7 and 8, Voyage, Oasis 1) does not build with GCC 5; the script takes GCC 4.9 there, the major version of Amazon's own kernels.
 
-> **Caution:** A module that does not fit the kernel can freeze the Kindle. Before a module goes into a release or into the module index, load it on a device with this kernel build and check that the app shows "Mode: tun". The Paperwhite 4 module had this test, see its `SOURCE.txt`.
+> **Caution:** A module that does not fit the kernel can freeze the Kindle. Before a module goes into the package, load it on a device with this kernel build and check that the app shows "Mode: tun". The Paperwhite 4 module had this test, see its `SOURCE.txt`. A module of the module index only (folder `kmod/`) needs at least the emulator test `ts_kmod` on that firmware (see "Module index" below): `insmod`, TUN mode, a real login and traffic over `tailscale0`.
 
 1. Save the device report on the computer, for example as `device-report.tar.gz`.
 2. Run the script:
@@ -230,9 +230,9 @@ A Kindle without TUN in the kernel needs a module for its exact kernel build. `t
 
 1. It checks the report and unpacks it into `tools/kmod/work/report/`.
 2. It downloads the source archive into `tools/kmod/work/src/`, if it is not there yet, and checks the MD5. A wrong MD5 stops the script.
-3. It unpacks the `linux-*.tar.*` from the archive.
+3. It unpacks the `linux-*.tar.*` from the archive (`linux-4.1.15.tar.gz`, `linux-3.0.35.tar.gz`; the 5.10.x archives name it `linux-rex.tar.gz`).
 4. It takes `config.gz` from the report as `.config` and sets `CONFIG_TUN=m` with `scripts/config`.
-5. It builds the kernel objects in the container with `make -k`. The kernel image itself does not need to link, because Amazon's archive lacks some files. With docker the container runs with the user ID of the caller.
+5. It builds the kernel objects in the container with `make -k`. The kernel image itself does not need to link, because Amazon's archive lacks some files. With docker the container runs with the user ID of the caller. A kernel without `CONFIG_MODVERSIONS` (Linux 3.0.35 and 3.10.53) checks only the vermagic of a module and has no CRCs to collect: there the script runs `make modules_prepare` instead, a few seconds. Before Linux 3.7 `olddefconfig` is missing; the script then runs `oldnoconfig`, which does the same for a complete configuration.
 6. `verify-crcs.py symvers` writes a `Module.symvers` from the `__crc_` symbols of the built objects.
 7. It builds `tun.c` as an external module in the container folder `/tunext` and strips the debug data with `strip --strip-debug`. The path ends up in `tun.ko`. With `/tunext`, the same report and source give a byte-identical module.
 8. `verify-crcs.py check` compares the module with the report. A difference stops the script.
@@ -245,6 +245,8 @@ A Kindle without TUN in the kernel needs a module for its exact kernel build. `t
 - Each import of `tun.ko` that the modules of the report also import has the same CRC as on the device.
 - No import of `tun.ko` has the CRC 0.
 - `module_layout` is among the imports that it checked against the device.
+- If the report has `kcrcs` (reports from a firmware package): every import of `tun.ko` is exported by the kernel with the same CRC. This is the check that `insmod` makes, so it covers all 110 imports, not only those the modules of the report also use.
+- A kernel without `CONFIG_MODVERSIONS`: neither its modules nor `tun.ko` have CRCs; only the vermagic is checked.
 
 If one check fails, the script prints "ERROR" and the symbols and ends with exit code 1. It then writes nothing into `package/kmod/`. If the report has no modules, the check fails with "no reference modules in the report". `verify-crcs.py vermagic <module>` prints the vermagic of one module.
 
@@ -265,11 +267,11 @@ sh tools/kmod/build-tun.sh report.tar.gz 5.18.1_4417610025
 **What the script does:**
 
 1. KindleTool unpacks the package: the signing envelope `SP01` around the recovery package `FB03`, whose payload holds `boot.img` and `rootfs.img.gz`.
-2. `tools/kmod/kimage.py` splits the Android `boot.img`, unpacks the compressed kernel (gzip, xz, or LZO with `lzop`), and reads the banner (`proc_version`) and the embedded configuration (`config.gz`, as `/proc/config.gz`).
-3. `debugfs` reads the root file system without mounting it: all modules of `/lib/modules/<uname -r>/`, the first line of `/etc/prettyversion.txt` (`firmware`), and the first line of `/etc/version.txt` (`version`).
+2. `tools/kmod/kimage.py` splits the Android `boot.img` (or takes the U-Boot `uImage` of the older packages), unpacks the compressed kernel (gzip, xz, or LZO with `lzop`), and reads the banner (`proc_version`) and the embedded configuration (`config.gz`, as `/proc/config.gz`). With `CONFIG_MODVERSIONS=y`, `kimage.py kcrcs` also reads the kernel's own export tables (`__ksymtab`, `__kcrctab`, `__ksymtab_strings`) and writes `kcrcs`: one line `NAME 0xCRC` per exported symbol, about 8300 for Linux 4.1.15.
+3. `debugfs` reads the root file system without mounting it: the modules of `/lib/modules/<uname -r>/` (without those over 2 MB: the 5.10.x packages ship `bcmdhd.ko` with debug data, 7 MB, and a report may have 10 MB), the first line of `/etc/prettyversion.txt` (`firmware`), and the first line of `/etc/version.txt` (`version`).
 4. It writes the report with sorted names and a fixed time, so the same package always gives the same bytes. The last line names the build, for example `build 4417610025`.
 
-The script handles packages with an Android `boot.img` (i.MX devices such as the Paperwhite 4). Other packages, for example of MediaTek devices from the Kindle 11 on, stop with an error. Peak disk use is about 2.5 times the package. For the Paperwhite 4 with 5.18.1 the report equals the device report: `proc_version`, `config.gz`, and the modules of the device report are byte-identical, and the `tun.ko` built from it is byte-identical to the shipped one.
+The script handles the i.MX packages: an Android `boot.img` (Paperwhite 4, Kindle 10, Oasis 2 and 3) or a `uImage` (Paperwhite 2 and 3, Kindle 7 and 8, Voyage, Oasis 1). Other packages, for example of MediaTek devices from the Kindle 11 on, stop with an error. Peak disk use is about 2.5 times the package. For the Paperwhite 4 with 5.18.1 the report equals the device report: `proc_version`, `config.gz`, and the modules of the device report are byte-identical, and the `tun.ko` built from it is byte-identical to the shipped one.
 
 **The table `tools/kmod/firmware.tsv`:** one line per package, columns separated by a TAB: `key`, `model`, `firmware`, `url`, `sha256`, `size`, `source`. The key is `<model>_<firmware>`, for example `pw4_5.18.1`. `source` is the key of the matching line in `sources.tsv`. `tools/kmod/firmware-of.sh <key>` prints the line. To add a firmware version:
 
@@ -277,7 +279,7 @@ The script handles packages with an Android `boot.img` (i.MX devices such as the
 2. Run `tools/kmod/report-from-firmware.sh` on it. The last line names the build, for example `build 4769680023`; with the firmware version it gives the source key `5.18.1.1.1_4769680023`.
 3. If `sources.tsv` has no line for this key yet, add it first, see above.
 4. Add the line to `firmware.tsv` and run `sh tests/run.sh`. The tests check that every line is well-formed and names a line of `sources.tsv`.
-5. Compare the report with that of the previous version, see the example below. Only if `proc_version` differs is a new module needed.
+5. Compare the report with that of the previous version, see the example below. Only if `proc_version` differs is a new entry needed; a new module only if the kernel's CRCs of the imports of `tun.ko` differ (see "Which kernels share a module" below).
 
 **Example 5.18.1.1.1:** the Paperwhite 4 package 5.18.1.1.1 has the same kernel configuration and the same 61 modules, byte for byte, as 5.18.1. Only the build time in the banner differs: `#1 SMP PREEMPT Thu May 21 05:14:34 UTC 2026` instead of `Fri Mar 14 08:45:24 UTC 2025`. `/proc/version` thus has another SHA-256, and the app finds the 5.18.1 module no longer: 5.18.1.1.1 needs its own folder in `package/kmod/` or its own entry in the module index, after an `insmod` test on a device with 5.18.1.1.1. The workflow built the module for 5.18.1.1.1 from its own source archive: folder `4.1.15-lab126_3e4c7426`, all CRCs equal to the modules of the package, and the `tun.ko` is byte-identical to the 5.18.1 module.
 
@@ -306,20 +308,30 @@ The workflow builds KindleTool with `tools/kmod/build-kindletool.sh` (in the Act
 
 The workflow checks the inputs, takes the report from `kmod-reports` (or makes it from the firmware package), downloads the source archive and checks size and MD5, runs `tools/kmod/build-tun.sh`, and runs `verify-crcs.py check` again. The source archive stays in the Actions cache under its MD5. If the repository already has a module for this kernel, the workflow compares both: the vermagic must be equal, and the summary says whether the bytes are equal. The artifact `tun-<folder>` holds `tun.ko`, `sha256`, `proc_version`, `config.gz`, `firmware`, `SOURCE.txt`, and `verify-crcs.txt`. It stays 30 days.
 
-A maintainer tests the module on a device and takes it over with a pull request into `package/kmod/<folder>/`. Only a module with an `insmod` test on a real device goes into the package or the module index.
+A maintainer tests the module and takes it over with a pull request: into `package/kmod/<folder>/` (in the package) after an `insmod` test on a real device, or into `kmod/<folder>/` (module index only) after at least the emulator test `ts_kmod`. The workflow compares its module with the one in `package/kmod/` or `kmod/`: "byte-identical" is the check that the committed module is the one Amazon's source gives.
 
-**Cost:** The repository is private, so the run time counts against the free minutes for Actions. The first Paperwhite 4 build on GitHub took 14 minutes, 12 of them for the kernel objects. The source archive takes 394 MB in the cache. A build from a firmware package takes about as long: KindleTool 9 seconds, download and report about 20 seconds.
+**All firmware keys at once** (each run builds one module; the source archives stay in the Actions cache):
+
+```sh
+for k in $(grep -v '^#' tools/kmod/firmware.tsv | cut -f1); do
+    gh workflow run build-tun.yml --ref <branch> -f from=firmware -f firmware="$k"
+done
+gh run list --workflow build-tun.yml --branch <branch>
+gh run download <run-id> -D <folder>     # the artifact tun-<folder>
+```
+
+**Cost:** For a public repository the Actions minutes are free; for a private one they count against the free minutes. The first Paperwhite 4 build on GitHub took 14 minutes, 12 of them for the kernel objects. The source archive takes 394 MB in the cache. A build from a firmware package takes about as long: KindleTool 9 seconds, download and report about 20 seconds.
 
 ### Module index
 
 Each release has a file `kmod-index.json` and one asset `tun-<folder>.ko` per module. The app uses it on a Kindle that has no TUN of its own and no module in the package that fits. `tools/kmod/make-index.sh` writes both:
 
 ```sh
-bash tools/kmod/make-index.sh -o dist/kmod                 # from package/kmod/
-bash tools/kmod/make-index.sh -o dist/kmod path/to/modules # from unpacked artifacts
+bash tools/kmod/make-index.sh -o dist/kmod package/kmod kmod   # the release
+bash tools/kmod/make-index.sh -o dist/kmod path/to/modules     # from unpacked artifacts
 ```
 
-The script takes every subfolder with `tun.ko`, `proc_version`, and `sha256`. It stops if `sha256` does not match `tun.ko`, if the folder name is not `<uname -r>_<id>`, or if two folders are for the same `/proc/version`. Without `-o` it prints the index. With `-u <URL>` every entry also gets `url`. The output has no time stamp, and the entries are sorted by `proc_version_sha256`, so the same modules always give the same file. For `vermagic` and `imports` it runs `tools/kmod/verify-crcs.py` (`python3`).
+`package/kmod/` holds the modules in the package, `kmod/` those of the module index only. The script takes every subfolder with `tun.ko`, `proc_version`, and `sha256`, and every subfolder with `proc_version` and a file `module`: the name of a module folder in one of the folders given. Such a folder is another kernel build that takes the same `tun.ko`; it gets its own entry (so the app finds it by the exact `/proc/version`) with the asset of that module. It stops if `sha256` does not match `tun.ko`, if the folder name is not `<uname -r>_<id>`, or if two folders are for the same `/proc/version`. Without `-o` it prints the index. With `-u <URL>` every entry also gets `url`. The output has no time stamp, and the entries are sorted by `proc_version_sha256`, so the same modules always give the same file. For `vermagic` and `imports` it runs `tools/kmod/verify-crcs.py` (`python3`).
 
 Format, version 2 (since 0.9.0):
 
@@ -364,13 +376,28 @@ What the app does with it, only after the user taps a button:
 
 The JSON has one key and one value per line, so the app can read it with `sed` or `awk`. The order of the keys in an entry is fixed as in the example above.
 
+### Which kernels share a module
+
+Amazon builds the kernel again for every firmware, so every firmware has its own `/proc/version`. A module still fits several of them:
+
+- **Linux 4.1.15** (`CONFIG_MODVERSIONS=y`): `insmod` compares the CRC of every symbol the module imports with the kernel's own table. Two kernels with the same vermagic and the same CRCs for all imports of `tun.ko` take the same module. Check it with the report of the other firmware: `python3 -I tools/kmod/verify-crcs.py check kmod/<folder>/tun.ko <unpacked report> /nonexistent` must end without "ERROR" and say "different: 0, not exported: 0". The Paperwhite 4 builds 5.13.7 to 5.17.1.0.3, for example, all take the module of 5.17.1.0.3.
+- **Linux 3.0.35 and 3.10.53** (no modversions): only the vermagic is checked, which says nothing about the layout of the kernel's structures. Each build gets a module from its own source; a folder with `module` only if its own source gives the same `tun.ko` byte for byte (Paperwhite 3 5.16.2.1.1 and Paperwhite 2 5.12.2.2).
+
+For a shared kernel build, write `kmod/<uname -r>_<id>/` with `proc_version` (the banner from the report), `firmware`, `module` (the name of the module folder) and a `SOURCE.txt` that names the check.
+
+### Test in the emulator: ts_kmod
+
+`tests/emulator/run.sh -m <row> ts_install ts_kmod` (optional scenario, needs podman) tests a module of the index on Amazon's firmware: it copies the index and its modules into the guest (`kmod_url=file:///...`), opens the app, checks `tun_reason` `no_match`, taps **Look for a module** (`/api/kmod-fetch`), and checks that the module is stored for this `/proc/version`, that `insmod` worked (`tun_reason` `ok`) and that tailscaled runs in TUN mode. Then it logs in at a throwaway Headscale (`tools/headscale/headscale.sh`) and sends `tailscale ping`, ICMP and HTTP over `tailscale0` to a second node in the guest, relayed by the DERP server of Headscale through the SSH tunnel. On Linux 3.0 it allows the old kernel first.
+
+The index comes from `KTS_KMOD_SOURCE`: by default `dist/kmod` of the checkout (`make-index.sh -o dist/kmod package/kmod kmod`), without one the release of the package version (what the app reads); for another published release, its download folder, for example `KTS_KMOD_SOURCE=https://github.com/rorar/kindle-tailscale/releases/download/v0.11.0`. The host downloads the index and the modules (the guest has no Internet). The scenario sets `kmod` and `oldkmod` of `run.sh` contain it, for rows of `firmware.tsv` that test the download every night.
+
 ## Release
 
 1. Increase the version in `package/manifest.json`.
 2. Add to `CHANGELOG.md`. If the user must restart the Kindle or the app after this update, put the marker into the section of the version (HTML comments; see "Actions after an update" below).
 3. Check, test, build.
 4. Search the files in `dist/` and the unpacked package for personal data: email addresses, home paths, real IP addresses, tailnet names.
-5. Write the module index: `bash tools/kmod/make-index.sh -o dist/kmod`.
+5. Write the module index: `bash tools/kmod/make-index.sh -o dist/kmod package/kmod kmod`.
 6. Check the release files: `cd dist/repo && sha256sum -c SHA256SUMS`. `tools/build.sh` writes there what KPM and the app's update check read: `manifest.v2.json`, `kindle-tailscale_<version>.kpkg`, `changes-<version>.txt` (the section of the version in `CHANGELOG.md` as plain text, "What is new" in the app) and `SHA256SUMS`.
 7. Commit, tag `v<version>`, create the GitHub release for the tag and upload as single assets: every file of `dist/repo/` (not as a ZIP: the app reads `releases/latest/download/manifest.v2.json`, and KPM finds the `.kpkg` next to it because the URL in the manifest is relative), `dist/kts-install.sh`, and all files in `dist/kmod/` (`kmod-index.json` and `tun-*.ko`). Mark it as the latest release.
 8. Check: `curl -fsSL https://github.com/rorar/kindle-tailscale/releases/latest/download/manifest.v2.json` shows the new version; on a Kindle with the version before, **Check now** in **App updates** offers it.

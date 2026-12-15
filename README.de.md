@@ -56,7 +56,7 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 ## Geräte
 
-**Regel:** Unterstützt ist jeder Kindle mit Jailbreak und KPM (Plattform `kindlepw2` oder `kindlehf`) und Linux 3.2 oder neuer (Tailscale ist in Go geschrieben, und Go nennt 3.2 als Minimum). Auf so einem Kindle geht der Proxy-Modus immer: KOReader und andere Programme mit Proxy-Einstellung erreichen das Tailnet. Der TUN-Modus (jedes Programm) hängt vom Kernel ab. Linux 3.0 ist experimentell (Gruppe 4). Ein älterer Kernel wird mit Grund abgelehnt.
+**Regel:** Unterstützt ist jeder Kindle mit Jailbreak und KPM (Plattform `kindlepw2` oder `kindlehf`) und Linux 3.2 oder neuer (Tailscale ist in Go geschrieben, und Go nennt 3.2 als Minimum). Auf so einem Kindle geht der Proxy-Modus immer: KOReader und andere Programme mit Proxy-Einstellung erreichen das Tailnet. Der TUN-Modus (jedes Programm) hängt vom Kernel ab. Linux 3.0 ist experimentell (Gruppe 5). Ein älterer Kernel wird mit Grund abgelehnt.
 
 Wie jeder Eintrag geprüft wurde:
 
@@ -64,7 +64,7 @@ Wie jeder Eintrag geprüft wurde:
 - **Emulator**: in einem Emulator mit Amazons Original-Firmware und Jailbreak getestet (Installation, Proxy-Modus, TUN-Modus, App-Server), nicht auf einem echten Gerät dieses Modells.
 - **Firmware**: aus Amazons Update-Paket gelesen (Kernel-Version und -Konfiguration), nicht ausgeführt.
 
-Vier Gruppen und der abgelehnte Rest:
+Fünf Gruppen und der abgelehnte Rest:
 
 **1. TUN im Kernel eingebaut** (MediaTek, ab 2021): kein Modul, TUN geht sofort.
 
@@ -78,32 +78,39 @@ Vier Gruppen und der abgelehnte Rest:
 | Kindle Colorsoft (2024), 5.20.3 | 5.15.41 | Emulator |
 | Kindle Scribe (2024), 5.20.3 | 4.9.77 | Emulator |
 
-**2. TUN mit einem Modul des Pakets** (i.MX, Linux 4.1.15, kein TUN im Kernel): Das Paket lädt ein `tun.ko`, das für den Kernel gebaut ist, nur in den Arbeitsspeicher.
+**2. TUN mit einem Modul** (i.MX, Linux 4.1.15, kein TUN im Kernel): Das Paket lädt ein `tun.ko`, das für den Kernel gebaut ist, nur in den Arbeitsspeicher. Das Modul des Paperwhite 4 ist im Paket; für die anderen Builds bietet die App **Modul suchen** an: Sie lädt die Modul-Liste des Releases, prüft Größe und SHA-256 und verbindet neu im TUN-Modus. Jedes Modul ist aus Amazons Firmware und GPL-Quelle gebaut und passt zu den Symbol-CRCs des Kernels selbst.
 
 | Modell | Linux | Geprüft |
 | --- | --- | --- |
 | Kindle Paperwhite 4 (10. Gen., 2018), Firmware 5.18.1 | 4.1.15 | **Gerät**: Modul im Paket, TUN-Modus getestet |
-| Kindle Paperwhite 4, Firmware 5.18.1.1.1 | 4.1.15 | Emulator: dasselbe Modul passt nach vermagic und CRCs und lädt ohne Download |
-| Kindle 10. Gen. (2019), 5.18.1.1.1 | 4.1.15 | Emulator: das Modul des Paperwhite 4 passt nach vermagic und CRCs zu seinem Kernel und lädt ohne Download |
-| Kindle Paperwhite 4, ältere Firmware (5.16.x, 5.17.x), Kindle 10. Gen. 5.11.1 | 4.1.15 | Emulator: Proxy-Modus; das Modul von 5.18.1 passt nicht zu diesen Kerneln (der Kernel lehnt es ab), ein Modul für sie ist noch nicht gebaut |
-| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | Emulator: Proxy-Modus; noch kein Modul |
-| Kindle Oasis 3 (2019), 5.18.2.1.1 | 4.1.15 | Emulator: Proxy-Modus; noch kein Modul |
+| Kindle Paperwhite 4, 5.18.1.1.1; Kindle 10. Gen. (2019), 5.18.1.1.1 | 4.1.15 | Emulator: dasselbe Modul passt nach vermagic und CRCs und lädt ohne Download |
+| Kindle Paperwhite 4, 5.13.7 bis 5.17.1.0.3; Kindle 10. Gen. 5.11.1 | 4.1.15 | Emulator: Modul geladen, TUN-Modus mit echter Anmeldung |
+| Kindle Paperwhite 4, 5.10.2, 5.10.3 | 4.1.15 | Firmware: das Modul des Kindle 10. Gen. 5.11.1 passt nach CRCs (der Emulator startet diese Versionen nicht) |
+| Kindle Oasis 2 (2017), 5.16.2.1.1 | 4.1.15 | Emulator: Modul geladen, TUN-Modus mit echter Anmeldung |
+| Kindle Oasis 3 (2019), 5.12.1.1, 5.18.2.1.1 | 4.1.15 | Emulator: Modul geladen, TUN-Modus mit echter Anmeldung |
 
-**3. Vielleicht, oder später**
+**3. Experimentell: TUN auf dem Kindle 8 und auf Linux 3.0** (Download in der App, wie Gruppe 2)
+
+| Modell | Linux | Geprüft |
+| --- | --- | --- |
+| Kindle 8. Gen. (2016), 5.16.2.1.1 | 3.10.53 | Emulator: Modul geladen, TUN-Modus mit echter Anmeldung. Der Kernel hat kein Netfilter, das Paket setzt darum keine Firewall-Regeln. Nicht auf einem Gerät getestet |
+| Kindle Paperwhite 2, Kindle 7. Gen. (5.12.2.2), Paperwhite 3 (5.16.2.1.1), Voyage (5.13.6), Oasis 1 (5.16.2.1.1) | 3.0.35 | Emulator: Modul geladen, TUN-Modus mit echter Anmeldung, nachdem der alte Kernel erlaubt ist (Gruppe 5). Nicht auf einem Gerät getestet |
+
+**4. Vielleicht, oder später**
 
 | Modell | Warum | Geprüft |
 | --- | --- | --- |
-| Kindle 8. Gen. (2016), 5.16.2.1.1 | Linux 3.10: Proxy-Modus geht. TUN bräuchte ein Modul, und der Kernel hat kein Netfilter (das Paket setzt dann keine Firewall-Regeln); nicht versucht | Emulator (Proxy-Modus), TUN ungeprüft |
 | Kindle 2026, Paperwhite 2026, Colorsoft 2026 | Linux 5.15 mit eingebautem TUN, aber noch kein Jailbreak | Firmware |
 | Kindle Scribe 3, Scribe Colorsoft (2025) | 64-Bit-Kernel 6.6 ohne TUN; noch kein Jailbreak | Firmware |
+| Andere Firmware-Versionen der Modelle aus Gruppe 2 und 3 | Ein 4.1.15-Build mit denselben Symbol-CRCs nimmt ein Modul der Liste auch ohne eigenen Eintrag; andere Builds brauchen einen Geräte-Bericht | – |
 
-**4. Experimentell: Linux 3.0** (unter dem Minimum von Go): Das Paket installiert sich mit einer Warnung („Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“), und Tailscale startet erst, wenn du es einmal erlaubst: in der App (zwei Schritte) oder mit `launch.sh allow-old-kernel`. Nur Proxy-Modus, kein TUN.
+**5. Experimentell: Linux 3.0** (unter dem Minimum von Go): Das Paket installiert sich mit einer Warnung („Experimentell: Dieser Kindle hat Linux 3.0. Tailscale ist offiziell erst ab 3.2 freigegeben. Es kann laufen, ist aber nicht geprüft.“), und Tailscale startet erst, wenn du es einmal erlaubst: in der App (zwei Schritte) oder mit `launch.sh allow-old-kernel`. Proxy-Modus, und TUN-Modus mit dem geladenen Modul (Gruppe 3).
 
 | Modell | Linux | Geprüft |
 | --- | --- | --- |
 | Kindle Paperwhite 2, 3, Kindle 7. Gen., Voyage, Oasis 1 | 3.0.35 | Emulator: mit echter Anmeldung getestet (PW3, Firmware 5.16.2.1.1): Verbindung, Bücher-Server über den Proxy, 12 Minuten stabil inkl. WLAN-Unterbrechung. Nicht getestet: echtes Gerät, Standby, mehrstündiger Betrieb |
 
-**5. Nicht unterstützt**
+**6. Nicht unterstützt**
 
 | Modell | Warum | Geprüft |
 | --- | --- | --- |
