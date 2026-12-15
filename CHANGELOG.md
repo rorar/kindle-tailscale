@@ -6,6 +6,20 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+TUN modules for the Kindles without TUN, in the module list of the release (no change of the app: **Look for a module** of 0.11.0 reads the list of the release v0.11.0, where the new list and modules can be added).
+
+### Added
+
+- **Module list with 23 kernel builds** (`kmod/`, published as `kmod-index.json` and `tun-*.ko` of the release): Paperwhite 4 5.10.2, 5.10.3, 5.13.7 to 5.17.1.0.3, 5.18.1, 5.18.1.1.1; Kindle 10th gen. 5.11.1, 5.18.1.1.1; Oasis 2 5.16.2.1.1; Oasis 3 5.12.1.1, 5.18.2.1.1 (Linux 4.1.15); experimental: Kindle 8th gen. 5.16.2.1.1 (Linux 3.10.53, no netfilter); Paperwhite 2 and Kindle 7th gen. 5.12.2.2, Paperwhite 3 5.16.2.1.1, Voyage 5.13.6, Oasis 1 5.16.2.1.1 (Linux 3.0.35). 9 new modules, each built from Amazon's firmware package and its own GPL source, on GitHub (`build-tun.yml`) and locally with the same bytes; a kernel build without a module of its own takes one whose imports all have the same CRC in its kernel (or, without modversions, whose own source gives the same bytes). Tested in the emulator on Amazon's firmware (see `docs/en/devices.md`): download in the app, `insmod`, TUN mode, a real login at a throwaway Headscale, ping and HTTP over `tailscale0`. Built but not listed, because the emulator cannot run their firmware: Paperwhite 4 5.10.1.2, Oasis 2 5.9.2, Kindle 8th gen. 5.8.2.1, Oasis 1 5.7.4.
+- `tools/kmod/kimage.py kcrcs`: the CRC table of the kernel itself (what `insmod` checks), in the reports from firmware packages; `verify-crcs.py check` compares every import of `tun.ko` with it.
+- Emulator scenario `ts_kmod` (optional; sets `kmod` and `oldkmod`): the app's module download against a local index or a published release (`KTS_KMOD_SOURCE`), then a login and traffic over `tailscale0`. `tools/headscale/headscale.sh` now has the DERP server of Headscale in its map, so two nodes in the emulator reach each other (`TS_DEBUG_USE_DERP_HTTP=1`).
+
+### Changed (tools)
+
+- `tools/kmod/report-from-firmware.sh` reads the `uImage` of the older packages (Paperwhite 2 and 3, Kindle 7 and 8, Voyage, Oasis 1) and leaves modules over 2 MB out of the report.
+- `tools/kmod/build-tun.sh` builds Linux 3.0.35 and 3.10.53 (GCC 4.9, `modules_prepare` without modversions, `oldnoconfig`, `linux-rex.tar.gz`); the Paperwhite 4 module is still rebuilt byte for byte.
+- `tools/kmod/make-index.sh` takes several folders (`package/kmod kmod`) and folders with a file `module` (another kernel build, the same asset).
+
 ## [0.11.0] - 2026-12-14
 
 <!-- update-action: none -->
