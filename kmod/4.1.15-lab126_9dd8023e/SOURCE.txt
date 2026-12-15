@@ -1,6 +1,8 @@
 tun.ko for Linux version 4.1.15-lab126 (builder@eink-builds) (gcc version 4.9.1 (GCC) ) #1 SMP PREEMPT Thu Nov 28 11:38:31 UTC 2024
-Source: https://fireos-eink-src.s3.amazonaws.com/7EK4pEtfz52TcGK5HZKRNjh8WC/Kindle_src_5.17.1.0.3_4351860007.tar.gz (MD5 80245334f9808ca7a1c96f62e8cb6643)
+Source: https://fireos-eink-src.s3.amazonaws.com/7EK4pEtfz52TcGK5HZKRNjh8WC/Kindle_src_5.17.1.0.3_4351860007.tar.gz (MD5 80245334f9808ca7a1c96f62e8cb6643, key 5.17.1.0.3_4351860007 in tools/kmod/sources.tsv)
 Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
 Compiler: arm-linux-gnueabihf-gcc 5.4.0 (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
 Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.
 License: GPL-2.0 (Linux kernel source).
+Build check: GitHub Actions build-tun.yml (from=firmware) run 49391993273 and a local build-tun.sh give the same bytes.
+Emulator test (tests/emulator/run.sh ts_kmod, 2026-12-14/15): Paperwhite 4 5.17.1.0.3: downloaded by the app (exact match), insmod, TUN mode, login at Headscale (100.64.0.1 on tailscale0), tailscale ping, ICMP ping and HTTP over tailscale0 to a second node: passed

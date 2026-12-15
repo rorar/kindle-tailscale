@@ -6,3 +6,4 @@ that module imports (tools/kmod/kimage.py kcrcs), all equal, and the same
 vermagic (tools/kmod/verify-crcs.py check). A kernel without
 CONFIG_MODVERSIONS is only taken when its own source gives the same tun.ko,
 byte for byte.
+Emulator test (tests/emulator/run.sh ts_kmod, 2026-12-14/15): Kindle 10th gen. 5.11.1: downloaded by the app (exact match), insmod, TUN mode, login at Headscale (100.64.0.1 on tailscale0), tailscale ping, ICMP ping and HTTP over tailscale0 to a second node: passed

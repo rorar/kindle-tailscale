@@ -1,0 +1,2 @@
+vermagic: 3.10.53-lab126 preempt mod_unload ARMv7 p2v8
+kernel without CONFIG_MODVERSIONS: no CRCs to compare, vermagic only (45 reference modules)

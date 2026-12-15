@@ -1,6 +1,0 @@
-tun.ko for Linux version 4.1.15-lab126 (jenkins-official@sjc10-jbuild08) (gcc version 4.9.1 (GCC) ) #1 SMP PREEMPT Tue Oct 16 15:54:38 PDT 2018
-Source: https://fireos-eink-src.s3.amazonaws.com/mTecQoXsf2o3gyrDO1xkxwnQrS/Kindle_src_5.10.1.2_3360340004.tar.gz (MD5 28b7f042b363016ba32bb55461bc6704)
-Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
-Compiler: arm-linux-gnueabihf-gcc 5.4.0 (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
-Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.
-License: GPL-2.0 (Linux kernel source).

@@ -1,0 +1,4 @@
+module imports checked against the kernel's CRC table: 110 of 110, different: 0, not exported: 0
+vermagic: 4.1.15-lab126 SMP preempt mod_unload modversions ARMv7 p2v8
+build CRCs shared with the device: 1006, different: 0
+module imports: 110, checked against the device: 71, different: 0

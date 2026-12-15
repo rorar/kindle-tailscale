@@ -1,6 +1,8 @@
 tun.ko for Linux version 3.0.35-lab126 (builder@eink-builds) (gcc version 4.9.1 (GCC) ) #6 PREEMPT Tue Aug 1 12:57:50 UTC 2023
-Source: https://fireos-eink-src.s3.amazonaws.com/IJAabHUrIsbG0SRBZ86lg6gHjp/Kindle_src_5.16.2.1.1_4097550002.tar.gz (MD5 1ade7acf51ebbd3daab6747c3442bc88)
+Source: https://fireos-eink-src.s3.amazonaws.com/IJAabHUrIsbG0SRBZ86lg6gHjp/Kindle_src_5.16.2.1.1_4097550002.tar.gz (MD5 1ade7acf51ebbd3daab6747c3442bc88, key 5.16.2.1.1_4097550002 in tools/kmod/sources.tsv)
 Configuration: /proc/config.gz of the device (config.gz in this folder), CONFIG_TUN=m as the only change.
 Compiler: arm-linux-gnueabihf-gcc-4.9 (4.9.3) (Ubuntu 16.04, see Dockerfile), strip --strip-debug.
 Checked with tools/kmod/verify-crcs.py against the reference modules of the device report.
 License: GPL-2.0 (Linux kernel source).
+Build check: GitHub Actions build-tun.yml (from=firmware) run 49392071162 and a local build-tun.sh give the same bytes.
+Emulator test (tests/emulator/run.sh ts_kmod, 2026-12-14/15): Oasis 1 5.16.2.1.1 (after allow-old-kernel): downloaded by the app (exact match), insmod, TUN mode, login at Headscale (100.64.0.1 on tailscale0), tailscale ping, ICMP ping and HTTP over tailscale0 to a second node: passed
