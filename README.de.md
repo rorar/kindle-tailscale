@@ -25,8 +25,10 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 ## 2. Tailscale Connect & Settings
 
+<p>
 <img src="docs/images/connect/connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code, den Anmeldelink in Vierergruppen und den Knopf Kurzlink für dieses WLAN; Kurzlink erstellen? mit Link erstellen; der Kurzlink http://10.0.2.15:8765/tslogin; der Link wurde im Browser geöffnet; Ist das dein Tailscale-Konto? demo, Ja, verbinden; Verbunden mit Adresse 100.64.0.3; Trennen, Trenne, Aus">
 <img src="docs/images/app/scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
+</p>
 
 <sub>Verbinden mit dem Kurzlink und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Anmeldelink, Konto demo und Adresse stammen von diesem Server; ein Browser am PC hat den Kurzlink über das emulierte WLAN geöffnet.</sub>
 
@@ -47,8 +49,10 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 ## 4. Sneak Preview V1.0.0
 
+<p>
 <img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-main.png" width="260" alt="Sneak Preview v1.0.0: App-Hauptansicht">
 <img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-settings.png" width="260" alt="Sneak Preview v1.0.0: App-Einstellungsansicht">
+</p>
 
 ## Funktionen
 

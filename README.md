@@ -25,8 +25,10 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 
 ## 2. Tailscale Connect & Settings
 
+<p>
 <img src="docs/images/connect/connect.gif" width="300" alt="Animation: Connect, the app shows a QR code, the login link in groups of four and the button Short link for this Wi-Fi; Create a short link? with Create link; the short link http://10.0.2.15:8765/tslogin; the link was opened in a browser; Is this your Tailscale account? demo, Yes, connect; Connected with address 100.64.0.2; Disconnect, Disconnecting, Off">
 <img src="docs/images/app/scroll.gif" width="300" alt="Animation: the app page from top to bottom: state, Disconnect, Taildrop, target folder, Tailscale programs, app updates, proxy in KOReader, autostart, quick actions, device name, network mode, Tailscale SSH, sign out, language, setup assistant, info">
+</p>
 
 <sub>Connecting with the short link and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the login link, the account demo and the address come from that server; a browser on the PC opened the short link through the emulated Wi-Fi.</sub>
 
@@ -47,8 +49,10 @@ The package downloads the Tailscale programs from pkgs.tailscale.com and checks 
 
 ## 4. Sneak Preview V1.0.0
 
+<p>
 <img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-main.png" width="260" alt="Sneak Preview v1.0.0: app main view">
 <img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-settings.png" width="260" alt="Sneak Preview v1.0.0: app settings view">
+</p>
 
 ## Features
 
