@@ -8,53 +8,98 @@ kindle-tailscale connects a jailbroken Kindle to your [Tailscale](https://tailsc
 
 The package downloads the Tailscale programs from pkgs.tailscale.com and checks them. It does not contain them.
 
-<p>
-<img src="docs/images/app/main.png" width="260" alt="The app Tailscale: state Off, device name kindle, Connect, Taildrop, target folder, Tailscale programs, app updates, autostart, quick actions">
-<img src="docs/images/settings/advanced.png" width="260" alt="Settings, Advanced: TUN module Automatic, Do not use tun.ko, Own tun.ko">
-<img src="docs/images/settings/taildrop-folder.png" width="260" alt="Folder for Taildrop: folder picker with One level up, New folder, Rename, Choose this folder">
-</p>
-<p>
-<img src="docs/images/app/start.gif" width="260" alt="Animation: the app opens with its loading screen, shows the state, then Change opens the folder picker for Taildrop">
-<img src="docs/images/library/tiles.png" width="390" alt="Library tiles of Tailscale and Kindle Devkit; the round mark at the bottom right shows an app update (arrow: available, check mark: updated)">
-</p>
-
 <sub>Screenshots from the emulator (Paperwhite 4, firmware 5.18.1, no network, not logged in). The device name is the default, kindle.</sub>
 
-<p>
-<img src="docs/images/connect/connect.gif" width="300" alt="Animation: Connect, the app shows a QR code, the login link in groups of four and the button Short link for this Wi-Fi; Create a short link? with Create link; the short link http://10.0.2.15:8765/tslogin; the link was opened in a browser; Is this your Tailscale account? demo, Yes, connect; Connected with address 100.64.0.2; Disconnect, Disconnecting, Off">
+## Preview
+
+<img src="docs/images/app/start.gif" width="300" alt="Animation: the app opens with its loading screen, shows the state, then Change opens the folder picker for Taildrop">
+<img src="docs/images/app/connect.gif" width="300" alt="Animation: Connect, the app shows a QR code, the login link in groups of four and the button Short link for this Wi-Fi; Create a short link? with Create link; the short link http://10.0.2.15:8765/tslogin; the link was opened in a browser; Is this your Tailscale account? demo, Yes, connect; Connected with address 100.64.0.2; Disconnect, Disconnecting, Off">
+<img src="docs/images/app/assistant.gif" width="300" alt="Animation: the setup assistant from step 1 to 9: language, check of the Kindle, Tailscale programs, login with QR code, Connected, network mode, KOReader, book server test, quick actions, autostart; at the end the app is connected">
 <img src="docs/images/app/scroll.gif" width="300" alt="Animation: the app page from top to bottom: state, Disconnect, Taildrop, target folder, Tailscale programs, app updates, proxy in KOReader, autostart, quick actions, device name, network mode, Tailscale SSH, sign out, language, setup assistant, info">
-</p>
 
 <sub>Connecting with the short link and the whole page, recorded in the emulator with a local test control server (Headscale) instead of a Tailscale account: the login link, the account demo and the address come from that server; a browser on the PC opened the short link through the emulated Wi-Fi.</sub>
 
-<p>
-<img src="docs/images/onboarding/assistant.gif" width="300" alt="Animation: the setup assistant from step 1 to 9: language, check of the Kindle, Tailscale programs, login with QR code, Connected, network mode, KOReader, book server test, quick actions, autostart; at the end the app is connected">
+<details>
+<summary>Screenshots</summary>
+
+<img src="docs/images/app/main.png" width="260" alt="The app Tailscale: state Off, device name kindle, Connect, Taildrop, target folder, Tailscale programs, app updates, autostart, quick actions">
+<img src="docs/images/library/tiles.png" width="390" alt="Library tiles of Tailscale and Kindle Devkit; the round mark at the bottom right shows an app update (arrow: available, check mark: updated)">
+<img src="docs/images/settings/advanced.png" width="260" alt="Settings, Advanced: TUN module Automatic, Do not use tun.ko, Own tun.ko">
+<img src="docs/images/settings/taildrop-folder.png" width="260" alt="Folder for Taildrop: folder picker with One level up, New folder, Rename, Choose this folder">
+
+</details>
+
+## 1. Onboarding
+
+kindle-tailscale connects a jailbroken Kindle to your [Tailscale](https://tailscale.com) network. KOReader can then reach your book servers over a fixed, encrypted connection, at home and on the road.
+
+### Setup assistant
+
+The setup assistant has 9 steps, from the language to the autostart:
+
+1. Language
+2. Check this Kindle (kernel new enough, Tailscale programs present, KOReader not installed — optional)
+3. Tailscale programs
+4. Log in (QR code and login link)
+5. Connected
+6. Network mode
+7. KOReader
+8. Book server test
+9. Quick actions and autostart
+
+At the end, the app is connected.
+
+<details>
+<summary>Setup assistant screenshots</summary>
+
 <img src="docs/images/onboarding/check.png" width="200" alt="Setup assistant, step 2 of 9, Check this Kindle: kernel new enough, Tailscale programs present, KOReader not installed (optional, a dashed box)">
 <img src="docs/images/onboarding/login.png" width="200" alt="Setup assistant, step 4 of 9, Log in: Login needed, device name kindle, QR code and login link">
 <img src="docs/images/onboarding/connected.png" width="200" alt="Setup assistant, step 4 of 9, Log in: Connected, device name kindle, the login does not expire">
-</p>
 
-<sub>The setup assistant, recorded the same way.</sub>
+</details>
 
-## Features
+### Login
 
-- **App "Tailscale":** one single entry in the library, the state at a glance with a status icon, and one button to connect and disconnect
-- **Setup assistant:** 9 steps from the language to the autostart, with login, network mode, KOReader proxy, and a test of your book server through Tailscale
-- **Login with a QR code:** scan it with your phone. No camera? Type the login link, shown large in groups of four, or ask for a **short link** for this Wi-Fi (`http://<Kindle>:8765/tslogin`, once, 5 minutes; afterwards the Kindle shows the account and connects only when you confirm it). Or use an auth key file. Your own control server (Headscale) works too.
-- **Device name:** give the Kindle its own name in your tailnet, for example kindle-anna, in the app and in the setup assistant
-- **Quick actions** if you want them: up to 7 single entries in the library, each one selectable in the app
+Scan the QR code with your phone. No camera? Type the login link, shown large in groups of four, or ask for a **short link** for this Wi-Fi (`http://<Kindle>:8765/tslogin`, once, 5 minutes; afterwards the Kindle shows the account and connects only when you confirm it). Or use an auth key file. Your own control server (Headscale) works too.
+
+### Device name
+
+Give the Kindle its own name in your tailnet, for example kindle-anna, in the app and in the setup assistant.
+
+### First connection
+
+After this, Tailscale should add the Kindle to your [Machines](https://login.tailscale.com/admin/machines) page on the Tailscale admin console. You can now see the IP address assigned by Tailscale for your Kindle and use it to `ssh root@<kindle-ip>`!
+
+**Recommended:** In the [Tailscale admin console](https://login.tailscale.com/admin/machines), find your Kindle, click the three-dot menu, and select **Disable key expiry**. After this one-time step, the Kindle reconnects to your tailnet on every reboot without needing the `auth.key` file again. The auth key is only needed for the very first registration.
+
+**Note:** Make sure the Kindle screen is on, else the Kindle sleeps the Wi-Fi. You also cannot connect to the Kindle via SSH when it is connected to a PC using the cable.
+
+## 2. App Connect & Settings
+
+### Connect and disconnect
+
+The app "Tailscale" is a single entry in the library, with the state at a glance (status icon) and one button to connect and disconnect. Click **Check Tailscale status** to see whether the client is `Running` or `Stopped`. If you see `Stopped`, click **Start Tailscale** and check again.
+
+Note: This only checks via the `tailscale` binary. There is no output if `tailscaled` is stopped.
+
+### Quick actions
+
+Up to 7 single entries in the library, each one selectable in the app.
+
+### Settings
+
 - **TUN for every program**, also on the Paperwhite 4 (bundled kernel module). The app uses the Kindle's own TUN first and downloads nothing then; **Settings > Advanced** can load your own `tun.ko` or no module at all. Every program on the Kindle reaches the tailnet and its names, without a proxy setting. You choose the **network mode** (Automatic, TUN, Proxy only) in the app.
 - **Proxy for KOReader** on `127.0.0.1:1055`, SOCKS5 and HTTP. The app enters it in KOReader, with backup and undo.
-- **Taildrop:** send files from your phone to the Kindle. The app waits up to 5 minutes, and you can cancel the wait. You choose the target folder in the app (default `/mnt/us/taildrop`). Not possible on a Kindle with an ACL tag.
-- **Update** of the Tailscale programs, with checksum, also offline
-- **Automatic update** once a week, with a check: if the new version does not work, the old one comes back. Go back to one of 2 kept versions, or download an older one.
-- **App updates:** the app checks for a newer version of itself (only with Wi-Fi, weekly by default), shows "Update available" in a banner at the top and a mark on its library tile, says before the install if the Kindle must be restarted afterwards (and reminds you with a warning sign on the tile until it was), and updates itself through KPM, with the way back if the new version does not work. Tailscale stays connected during an app update.
+- **Autostart** if you want it, with confirmation and a kill switch.
 - **Languages:** German and English, automatically like the Kindle. A new language is one file and a flag image.
-- **Autostart** if you want it, with confirmation and a kill switch
-- **No continuous service** with root rights: the app server runs only while the app is open. No change to the root file system without your consent
-- Node key **outside USB storage**
+- **No continuous service** with root rights: the app server runs only while the app is open. No change to the root file system without your consent.
+- Node key **outside USB storage**.
 
-## Devices
+### Taildrop target folder
+
+Choose the directory in which to receive files from Taildrop in the app (default `/mnt/us/taildrop`). You can change it anytime in the settings.
+
+### Devices
 
 **Rule:** supported is every Kindle with a jailbreak and KPM (platform `kindlepw2` or `kindlehf`) and Linux 3.2 or newer (Tailscale is written in Go, which names 3.2 as its minimum). On such a Kindle the proxy mode always works: KOReader and other programs with a proxy setting reach the tailnet. TUN mode (every program) depends on the kernel. Linux 3.0 is experimental (group 5). An older kernel is refused with the reason.
 
@@ -119,6 +164,33 @@ Five groups and the refused rest:
 | Kindle 2, Kindle DX | no Wi-Fi, Linux 2.6.22 | firmware |
 
 All details, the evidence and how to check your own Kindle: [docs/en/devices.md](docs/en/devices.md) and [docs/en/compatibility.md](docs/en/compatibility.md).
+
+## 3. Taildrop
+
+[Taildrop](https://tailscale.com/docs/features/taildrop?tab=linux) lets you send files from your phone to the Kindle.
+
+- The app waits up to 5 minutes for incoming files, and you can cancel the wait.
+- You choose the target folder in the app (default `/mnt/us/taildrop`).
+- Not possible on a Kindle with an ACL tag.
+
+**How to receive:**
+
+1. Configure the directory in which to receive files in the app settings. Defaults to `/mnt/us/taildrop`.
+2. Send files from your source machine to your Kindle.
+3. Click on **Receive Taildrop Files** to get the files.
+
+NOTE: If you re-send a file, Taildrop refuses to overwrite it. This results in a non-zero exit code. Please always check your library (or the configured folder) before checking the logs at `/mnt/us/extensions/tailscale/bin/taildrop_receive_files_log.txt`.
+
+## 4. Sneak Preview v1.0.0
+
+The next major release v1.0.0 is in preparation. Planned highlights:
+
+- **Exit-Node:** route your Kindle's traffic through a chosen tailnet node
+- **Devices & Ping:** view tailnet devices and ping them from the app
+- **Settings:** expanded settings panel
+- **Split-Tunneling:** choose which apps or destinations go through Tailscale
+
+v1.0.0 is being prepared (no release yet). A full completeness check will follow.
 
 ## Which document fits you?
 
