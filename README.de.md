@@ -8,33 +8,52 @@ kindle-tailscale verbindet einen Kindle mit Jailbreak mit deinem [Tailscale](htt
 
 Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. Es enthält sie nicht.
 
-<p>
-<img src="docs/images/app/main.de.png" width="260" alt="Die App Tailscale: Zustand Aus, Gerätename kindle, Verbinden, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Autostart, Quick Actions">
-<img src="docs/images/settings/advanced.de.png" width="260" alt="Einstellungen, Erweitert: TUN-Modul Automatisch, tun.ko nicht verwenden, Eigenes tun.ko verwenden">
-<img src="docs/images/settings/taildrop-folder.de.png" width="260" alt="Ordner für Taildrop: Ordnerauswahl mit Eine Ebene nach oben, Neuer Ordner, Umbenennen, Diesen Ordner wählen">
-</p>
-<p>
-<img src="docs/images/app/start.gif" width="260" alt="Animation (Englisch): die App öffnet mit dem Ladebildschirm, zeigt den Zustand, dann öffnet Ändern die Ordnerauswahl für Taildrop">
-<img src="docs/images/library/tiles.png" width="390" alt="Kacheln von Tailscale und Kindle Devkit in der Bibliothek; die runde Marke unten rechts zeigt ein App-Update (Pfeil: verfügbar, Haken: aktualisiert)">
-</p>
+## 1. Onboarding
 
-<sub>Bildschirmfotos aus dem Emulator (Paperwhite 4, Firmware 5.18.1, ohne Netz, nicht angemeldet). Der Gerätename ist der voreingestellte, kindle. Animation und Bibliothek auf Englisch.</sub>
-
-<p>
-<img src="docs/images/connect/connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code, den Anmeldelink in Vierergruppen und den Knopf Kurzlink für dieses WLAN; Kurzlink erstellen? mit Link erstellen; der Kurzlink http://10.0.2.15:8765/tslogin; der Link wurde im Browser geöffnet; Ist das dein Tailscale-Konto? demo, Ja, verbinden; Verbunden mit Adresse 100.64.0.3; Trennen, Trenne, Aus">
-<img src="docs/images/app/scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
-</p>
-
-<sub>Verbinden mit dem Kurzlink und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Anmeldelink, Konto demo und Adresse stammen von diesem Server; ein Browser am PC hat den Kurzlink über das emulierte WLAN geöffnet.</sub>
-
-<p>
 <img src="docs/images/onboarding/assistant.de.gif" width="300" alt="Animation: der Einrichtungs-Assistent von Schritt 1 bis 9: Sprache, Kindle prüfen, Tailscale-Programme, Anmelden mit QR-Code, Verbunden, Netzwerkmodus, KOReader, Bücher-Server testen, Quick Actions, Autostart; am Ende ist die App verbunden">
+
+<details>
+<summary>Bildschirmfotos</summary>
+
 <img src="docs/images/onboarding/check.de.png" width="200" alt="Einrichtungs-Assistent, Schritt 2 von 9, Diesen Kindle prüfen: Kernel neu genug, Tailscale-Programme vorhanden, KOReader nicht installiert (optional, gestricheltes Kästchen)">
 <img src="docs/images/onboarding/login.de.png" width="200" alt="Einrichtungs-Assistent, Schritt 4 von 9, Anmelden: Anmeldung nötig, Gerätename kindle, QR-Code und Anmeldelink">
 <img src="docs/images/onboarding/connected.de.png" width="200" alt="Einrichtungs-Assistent, Schritt 4 von 9, Anmelden: Verbunden, Gerätename kindle, die Anmeldung läuft nicht ab">
-</p>
+
+</details>
 
 <sub>Der Einrichtungs-Assistent, genauso aufgenommen.</sub>
+
+## 2. Tailscale Connect & Settings
+
+<img src="docs/images/connect/connect.de.gif" width="300" alt="Animation: Verbinden, die App zeigt einen QR-Code, den Anmeldelink in Vierergruppen und den Knopf Kurzlink für dieses WLAN; Kurzlink erstellen? mit Link erstellen; der Kurzlink http://10.0.2.15:8765/tslogin; der Link wurde im Browser geöffnet; Ist das dein Tailscale-Konto? demo, Ja, verbinden; Verbunden mit Adresse 100.64.0.3; Trennen, Trenne, Aus">
+<img src="docs/images/app/scroll.de.gif" width="300" alt="Animation: die Seite der App von oben bis unten: Zustand, Trennen, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Proxy in KOReader, Autostart, Quick Actions, Gerätename, Netzwerkmodus, Tailscale-SSH, Vom Tailnet abmelden, Sprache, Einrichtungs-Assistent, Über">
+
+<sub>Verbinden mit dem Kurzlink und die ganze Seite, aufgenommen im Emulator mit einem lokalen Test-Steuerserver (Headscale) statt eines Tailscale-Kontos: Anmeldelink, Konto demo und Adresse stammen von diesem Server; ein Browser am PC hat den Kurzlink über das emulierte WLAN geöffnet.</sub>
+
+## 3. Taildrop
+
+<img src="docs/images/app/start.gif" width="260" alt="Animation (Englisch): die App öffnet mit dem Ladebildschirm, zeigt den Zustand, dann öffnet Ändern die Ordnerauswahl für Taildrop">
+
+<details>
+<summary>Bildschirmfotos</summary>
+
+<img src="docs/images/app/main.de.png" width="260" alt="Die App Tailscale: Zustand Aus, Gerätename kindle, Verbinden, Taildrop, Zielordner, Tailscale-Programme, App-Updates, Autostart, Quick Actions">
+<img src="docs/images/settings/advanced.de.png" width="260" alt="Einstellungen, Erweitert: TUN-Modul Automatisch, tun.ko nicht verwenden, Eigenes tun.ko verwenden">
+<img src="docs/images/settings/taildrop-folder.de.png" width="260" alt="Ordner für Taildrop: Ordnerauswahl mit Eine Ebene nach oben, Neuer Ordner, Umbenennen, Diesen Ordner wählen">
+
+</details>
+
+<sub>Bildschirmfotos aus dem Emulator (Paperwhite 4, Firmware 5.18.1, ohne Netz, nicht angemeldet). Der Gerätename ist der voreingestellte, kindle. Animation und Bibliothek auf Englisch.</sub>
+
+## 4. Sneak Preview V1.0.0
+
+<details>
+<summary>Bildschirmfotos</summary>
+
+<img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-main.png" width="260" alt="Sneak Preview v1.0.0: App-Hauptansicht">
+<img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-settings.png" width="260" alt="Sneak Preview v1.0.0: App-Einstellungsansicht">
+
+</details>
 
 ## Funktionen
 
