@@ -47,13 +47,8 @@ Die Tailscale-Programme lädt das Paket von pkgs.tailscale.com und prüft sie. E
 
 ## 4. Sneak Preview V1.0.0
 
-<details>
-<summary>Bildschirmfotos</summary>
-
 <img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-main.png" width="260" alt="Sneak Preview v1.0.0: App-Hauptansicht">
 <img src="docs/images/app/sneak-preview-v1.0.0/sneak-preview-v1.0.0-app-settings.png" width="260" alt="Sneak Preview v1.0.0: App-Einstellungsansicht">
-
-</details>
 
 ## Funktionen
 
